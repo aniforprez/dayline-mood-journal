@@ -17,7 +17,8 @@ robolectric = "4.18.1"
 turbine = "1.2.1"
 ktlintPlugin = "14.2.0"
 detekt = "1.23.8"
-composeRules = "0.6.8"
+# 0.4.x is the last line built against detekt 1.x; 0.5+ pulls in detekt 2 alphas and does nothing here.
+composeRules = "0.4.28"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
@@ -45,7 +46,8 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
-detekt-compose-rules = { module = "io.nlopez.compose.rules:detekt", version.ref = "composeRules" }
+detekt-cli = { module = "io.gitlab.arturbosch.detekt:detekt-cli", version.ref = "detekt" }
+detekt-compose-rules ={ module = "io.nlopez.compose.rules:detekt", version.ref = "composeRules" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

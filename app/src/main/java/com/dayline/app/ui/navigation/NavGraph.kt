@@ -41,12 +41,13 @@ private val topLevelDestinations =
     )
 
 @Composable
-fun NavGraph() {
+fun NavGraph(modifier: Modifier = Modifier) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
     Scaffold(
+        modifier = modifier,
         bottomBar = {
             NavigationBar {
                 topLevelDestinations.forEach { destination ->

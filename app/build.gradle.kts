@@ -51,6 +51,10 @@ android {
         checkDependencies = true
         // aapt2 only resolves adaptive icons from mipmap-anydpi-v26, even though minSdk is 26.
         disable += "ObsoleteSdkInt"
+        // Would fail the build whenever upstream publishes anything (and flags the deliberately pinned
+        // detekt compose rules); dependency bumps are done on purpose instead.
+        disable += "NewerVersionAvailable"
+        disable += "GradleDependency"
     }
 
     testOptions {
@@ -78,19 +82,43 @@ detekt {
     source.setFrom("src/main/java", "src/test/java", "src/androidTest/java")
 }
 
-// detekt 1.23 embeds a Kotlin 2.0 compiler whose JDK probing throws on the "25.0.x" version string and
-// which cannot take a JVM target above 22. Analyse as JVM 17 (our bytecode target) and expose a parseable
-// java.version only while the detekt task itself runs.
+// detekt 1.23 embeds a Kotlin 2.0 compiler that throws when running on JDK 25+ (it cannot parse the
+// "25.0.x" version string). So the plugin's in-daemon detekt tasks are disabled and `detekt` instead runs the
+// detekt CLI in a separate JVM on an already-installed JDK 22 (found via toolchain detection; never downloaded).
+// Remove this once detekt supports JDK 25.
+val detektCli = configurations.create("detektCli")
+
 tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
-    jvmTarget = "17"
-    var originalJavaVersion: String? = null
-    doFirst {
-        originalJavaVersion = System.getProperty("java.version")
-        System.setProperty("java.version", "21.0.0")
+    enabled = false
+}
+
+val detektCliRun =
+    tasks.register<JavaExec>("detektCli") {
+        group = "verification"
+        description = "Runs detekt (with the compose rules) in a forked JDK 22 JVM."
+        val reportFile = layout.buildDirectory.file("reports/detekt/detekt.txt")
+        val sources = files("src/main/java", "src/test/java", "src/androidTest/java").filter { it.exists() }
+        inputs.files(sources).withPropertyName("sources").skipWhenEmpty()
+        inputs.file(rootProject.file("config/detekt/detekt.yml")).withPropertyName("config")
+        outputs.file(reportFile)
+        classpath = detektCli
+        mainClass.set("io.gitlab.arturbosch.detekt.cli.Main")
+        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(22)) })
+        args(
+            "--input",
+            sources.files.joinToString(","),
+            "--config",
+            rootProject.file("config/detekt/detekt.yml").absolutePath,
+            "--build-upon-default-config",
+            "--jvm-target",
+            "17",
+            "--report",
+            "txt:${reportFile.get().asFile.absolutePath}",
+        )
     }
-    doLast {
-        originalJavaVersion?.let { System.setProperty("java.version", it) }
-    }
+
+tasks.named("detekt") {
+    dependsOn(detektCliRun)
 }
 
 dependencies {
@@ -115,7 +143,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-    detektPlugins(libs.detekt.compose.rules)
+    detektCli(libs.detekt.cli)
+    detektCli(libs.detekt.compose.rules)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
