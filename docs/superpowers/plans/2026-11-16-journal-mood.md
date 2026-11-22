@@ -1,0 +1,749 @@
+# Journal + Mood Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** build an Android journal + mood tracker that replaces Writeaday, local-first and free.
+
+**Architecture:** native Kotlin + Jetpack Compose, Room for storage, a repository over DAOs, one ViewModel per screen, and a single-activity nav host. The app has no Realm dependency. Writeaday data comes in through a separate desktop converter (`tools/writeaday-converter/`, Task 14) that turns a `.realm` file into a Dayline JSON backup, which the app then merges in.
+
+**Tech stack:** Kotlin, Jetpack Compose (BOM), Navigation Compose, Room + KSP, Material 3, ViewModel + Coroutines/Flow, Jetpack DataStore (Preferences), androidx.biometric, AlarmManager (platform), kotlinx.serialization (JSON backup), ktlint + detekt + Android lint. Tests: JUnit, Robolectric, kotlinx-coroutines-test, Turbine, Compose UI test. Converter only (separate build): Realm Kotlin (Infomaniak fork) on the JVM.
+
+**Spec:** `docs/superpowers/specs/2026-11-16-journal-mood-design.md`
+
+## Global Constraints
+
+- Package: `com.dayline.app`; app name **Dayline**.
+- minSdk 26, compileSdk/targetSdk 37 (Android 17, stable since June 2026; above Play's current API 36 floor), JDK 17.
+- Kotlin: latest stable (2.4.21 as of 2026-11), with the matching KSP, Compose compiler plugin, and the latest stable AGP that supports API 37. Keep Kotlin, AGP, and targetSdk current: when a new stable lands, bump in its own `chore:` commit with the full check passing. Nothing in the app may hold Kotlin back; anything that needs an older Kotlin lives outside the app build (see Task 14).
+- No server, no account, no ads, no subscription. All data on-device.
+- Entry text is plain; no title, no rich text.
+- Mood levels are `1..5`, rendered as 😞 😕 😐 🙂 🤩.
+- Date/time are stored as `java.time.LocalDate` / `java.time.LocalTime` with TypeConverters; day boundaries use the system zone.
+- Every task runs the full check before committing: `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest`.
+- Execution: subagent-driven, linear. One branch per task off `main`, a fresh subagent implements, a fresh reviewer approves, then merge. No worktrees.
+- Settings have one owner: `SettingsStore` (DataStore). Nothing else persists settings.
+- All data stays on the device: Android cloud backup excludes the database and DataStore.
+
+## Spec Deviations
+
+The plan departs from the spec in these places. The plan wins; update the spec when convenient.
+
+- **Settings storage:** the spec lists a `settings` table. Settings live in DataStore instead (one small key-value record does not need a table, and keeping both would give two sources of truth).
+- **Reminder scheduling:** the spec says "WorkManager with an exact daily alarm". WorkManager cannot fire at an exact time, so the reminder uses AlarmManager (`setExactAndAllowWhileIdle`), re-armed on each fire and after reboot. WorkManager is not used.
+- **Clearing the day mood:** the spec's `day_moods.level` is nullable with "null = auto". Clearing deletes the row instead; `level` is non-null. A missing row means auto.
+- **Day boundaries:** the spec says "explicit zone"; the plan uses the system zone at the moment of writing, and the stored `LocalDate` never changes afterwards.
+- **App lock on return:** the spec only mentions the lock at start. The plan adds a "Re-lock after" setting: Immediately, 5 minutes (default), 15 minutes, or Only when the app restarts.
+- **JSON import:** the spec says import "restores" the export file. Import merges into existing data instead. Duplicates are skipped, existing data wins on conflicts, and importing the same file twice changes nothing.
+- **Writeaday import:** the spec has the app read the `.realm` file with the Realm SDK. The Realm Kotlin SDK stopped at 3.0.0 (Oct 2024, Kotlin 2.0.x), and the community forks reach Kotlin 2.2.x at most. So a separate desktop converter reads the `.realm` file and writes a Dayline JSON backup, which the app merges in. The app stays on the latest Kotlin and ships no Realm native library.
+- **Export destination:** the spec says the share sheet. Export uses the system "save to" picker (SAF `CreateDocument`), which reaches Drive, Files, and other providers without a `FileProvider`.
+
+## Environment Setup (do this once, before Task 1)
+
+The machine has nothing installed (macOS).
+
+- [ ] Install JDK 17: `brew install --cask temurin@17`; set `JAVA_HOME` to the Temurin 17 path.
+- [ ] Install Android Studio (stable) from developer.android.com.
+- [ ] In Studio: SDK Platforms → Android 17 (API 37); SDK Tools → Android SDK Build-Tools 37 (latest), Platform-Tools, Android Emulator, Android SDK Command-line Tools.
+- [ ] Accept licenses: `yes | ~/Library/Android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses`.
+- [ ] Create devices: an emulator on API 37 (Device Manager → Pixel 8) plus one on API 29, to cover the older lock authenticator path. A physical phone with USB debugging also works.
+- [ ] Verify: `adb devices` lists the device and `java -version` reports 17. (`./gradlew --version` runs in Task 1, once the wrapper exists.)
+
+## Review Focus
+
+These are the conditions the spec implies but no single screen's happy path exercises. Each is pinned by a test in the task that owns the code.
+
+- **Empty states:** a day with no entries and no check-ins renders a calm empty state, not a crash or a blank screen. *(Tasks 5, 6, 8, 9)*
+- **Day boundary:** an entry written at 23:59 and one at 00:01 land on the correct `LocalDate`; a check-in's `date` matches its `time`; Home's "today" rolls over at midnight while the app is open. *(Tasks 2, 5)*
+- **Auto day mood:** with no `day_moods` row, the effective mood is the latest check-in of the day; with a row, the explicit value wins; clearing (deleting the row) returns to auto. *(Task 3)*
+- **One-to-one link:** linking a check-in to an entry that already has a different check-in removes the previous link (never two check-ins on one entry, never two entries on one check-in); deleting an entry unlinks its check-in. Enforced by a unique index, not only by repository code. *(Task 2)*
+- **Import with odd data:** a backup or `.realm` row with a null/missing field or an unknown level imports without crashing and is skipped or defaulted, with the count shown to the user. *(Task 12 for JSON, Task 14 for `.realm` in the converter)*
+- **Merge import:** importing into a non-empty database keeps everything already there. Duplicates are skipped and counted. Importing the same file twice adds nothing. *(Task 12)*
+- **Lock:** enabling the lock never triggers the credential prompt on the settings screen, on a plain navigation, or on return from the app's own file pickers. It appears at cold start, and on return from the background once the "Re-lock after" period has passed. The lock cannot be enabled when the device has no screen lock. *(Task 11)*
+- **Shortcut through the lock:** the app shortcut and the quick-settings tile pass through the lock gate (when enabled) and then open the editor for today; the lock never swallows the deep link. *(Task 13)*
+- **Export round-trip:** export → import on a clean database reproduces every entry, check-in, day mood, and link. *(Task 12)*
+- **Reminder:** the reminder is re-armed after a device reboot and does not fire more than once per day. *(Task 10)*
+
+---
+
+### Task 1: Scaffold and tooling
+
+**Files:**
+- Create: `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `.editorconfig`
+- Create: `app/build.gradle.kts`, `app/proguard-rules.pro`, `app/src/main/AndroidManifest.xml`
+- Create: `app/src/main/java/com/dayline/app/MainActivity.kt`
+- Create: `app/src/main/java/com/dayline/app/ui/theme/{Color,Theme,Type}.kt`
+- Create: `app/src/main/java/com/dayline/app/ui/navigation/{Routes,NavGraph}.kt`
+- Create: `app/src/main/res/values/{strings,themes}.xml`, `app/src/main/res/mipmap-*/ic_launcher.xml` (adaptive icon)
+- Create: `.github/workflows/ci.yml`
+- Modify: none
+
+**Interfaces:**
+- Produces: `Routes` with `HOME`, `CALENDAR`, `MOOD`, `SETTINGS`, `DAY`, `EDITOR`, `SEARCH`, `LOCK`, `IMPORT`, `EXPORT`, `ONBOARDING`; `NavGraph` composable; `DaylineTheme`.
+
+- [ ] **Step 1: `git init` and add the tooling**
+
+Create the Gradle project with Compose, Navigation, Room (KSP), Material 3, DataStore, androidx.biometric, kotlinx.serialization (plugin + JSON). Add test dependencies: JUnit, Robolectric, kotlinx-coroutines-test, Turbine, Compose UI test. Use the latest stable Kotlin, KSP, AGP, and Compose BOM per Global Constraints, declared in a version catalog (`gradle/libs.versions.toml`). Never add Realm to the app build. Add ktlint (`org.jlleitschuh.gradle.ktlint`), detekt (`io.gitlab.arturbosch.detekt`) with the compose ruleset, and Android lint config. Add `.editorconfig` (4-space indent, 120 col, trailing commas). Add a `ci.yml` that runs `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest`.
+
+- [ ] **Step 2: Skeleton app builds and runs**
+
+`MainActivity` extends `FragmentActivity` (required by `BiometricPrompt` in Task 11), sets `DaylineTheme`, and hosts `NavGraph` with four empty destinations. `Routes` is defined. App installs on the emulator and shows an empty Today screen with the bottom nav.
+
+- [ ] **Step 3: Verify the checks pass**
+
+Run: `./gradlew ktlintCheck detekt lintDebug`
+Expected: BUILD SUCCESSFUL (ktlint auto-format with `./gradlew ktlintFormat` if needed).
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A
+git commit -m "chore: scaffold Dayline with Compose, Room, lint and detekt"
+```
+
+---
+
+### Task 2: Data layer
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/data/db/{EntryEntity,MoodCheckinEntity,DayMoodEntity}.kt`
+- Create: `app/src/main/java/com/dayline/app/data/db/{EntryDao,MoodCheckinDao,DayMoodDao}.kt`
+- Create: `app/src/main/java/com/dayline/app/data/db/{AppDatabase,Converters}.kt`
+- Create: `app/src/main/java/com/dayline/app/data/JournalRepository.kt`
+- Test: `app/src/test/java/com/dayline/app/data/db/*Test.kt`, `app/src/test/java/com/dayline/app/data/JournalRepositoryTest.kt`
+
+**Interfaces:**
+- Produces:
+```kotlin
+@Entity(tableName = "entries")
+data class EntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val date: LocalDate,
+    val time: LocalTime,
+    val text: String,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+)
+
+@Entity(
+    tableName = "mood_checkins",
+    foreignKeys = [ForeignKey(
+        entity = EntryEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["entryId"],
+        onDelete = ForeignKey.SET_NULL,
+    )],
+    indices = [Index(value = ["entryId"], unique = true)],  // one check-in per entry
+)
+data class MoodCheckinEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val date: LocalDate,
+    val time: LocalTime,
+    val level: Int,            // 1..5
+    val entryId: Long? = null,
+)
+
+@Entity(tableName = "day_moods", primaryKeys = ["date"])
+data class DayMoodEntity(val date: LocalDate, val level: Int)  // no row = auto
+```
+- `JournalRepository` methods: `entriesFor(date): Flow<List<EntryEntity>>`, `checkinsFor(date): Flow<List<MoodCheckinEntity>>`, `allEntries(): Flow<List<EntryEntity>>`, `search(q): Flow<List<EntryEntity>>`, `addEntry(date, time, text, checkinId: Long? = null): Long`, `updateEntry(entry)`, `deleteEntry(entry)`, `addCheckin(date, time, level, entryId: Long? = null): Long`, `deleteCheckin(checkin)`, `setDayMood(date, level: Int)`, `clearDayMood(date)`, `link(entryId: Long, checkinId: Long?)`, `entryCount(): Int`, `checkinCount(): Int`, `entriesBetween(start, end): Flow<List<EntryEntity>>`, `checkinsBetween(start, end): Flow<List<MoodCheckinEntity>>`, `dayMood(date): Flow<DayMoodEntity?>`, `isEmpty(): Boolean`, `findEntry(date, time, text): EntryEntity?`, `findCheckin(date, time, level): MoodCheckinEntity?`, `inTransaction(block: suspend () -> T): T` (used by the merge import).
+- Settings are not in Room; see `SettingsStore` (Task 4).
+
+- [ ] **Step 1: Write the failing tests**
+
+Room tests on an in-memory database, run under Robolectric (they live in `src/test`):
+- Insert/read entry; `entriesFor(date)` returns only that date ordered by time.
+- `search("move")` matches case-insensitively. (SQLite `LIKE` folds ASCII only; non-ASCII case-folding is out of scope and noted in a test comment.)
+- `addCheckin` then `link(entryId, checkinId)` sets the link.
+- Re-linking: link check-in A to entry 1, then check-in B to entry 1 → A is unlinked, B is linked. Link A to entry 2 after linking it to entry 1 → entry 1 has no check-in.
+- Deleting an entry sets its check-in's `entryId` to null (the check-in survives).
+- Day boundary: entries added for 23:59 on day N and 00:01 on day N+1 come back from `entriesFor` on the right dates.
+- `setDayMood` then `clearDayMood` leaves no row.
+- `entryCount`/`checkinCount` return totals.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: FAIL (entities/DAOs/repository do not exist).
+
+- [ ] **Step 3: Implement the entities, DAOs, database, converters, repository**
+
+Add `Converters` for `LocalDate`, `LocalTime`, `Instant`. `AppDatabase` includes the three entities and exposes the DAOs; foreign keys are enforced. `JournalRepository` wraps the DAOs; `link(entryId, checkinId)` clears any existing link on both sides before setting the new one, inside one transaction (the unique index is the backstop). Callers compute the `date` and `time` together from one `LocalDateTime.now()` in the system zone, so they cannot disagree.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: add Room entities, DAOs and JournalRepository"
+```
+
+---
+
+### Task 3: Domain logic
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/domain/MoodResolver.kt`
+- Create: `app/src/main/java/com/dayline/app/domain/DayOverview.kt`
+- Test: `app/src/test/java/com/dayline/app/domain/MoodResolverTest.kt`
+
+**Interfaces:**
+- Consumes: `MoodCheckinEntity`, `DayMoodEntity` from Task 2.
+- Produces:
+```kotlin
+object MoodResolver {
+    /** Explicit day mood wins; otherwise the latest check-in of the day. */
+    fun resolveDayMood(checkins: List<MoodCheckinEntity>, dayMood: DayMoodEntity?): Int?
+}
+
+data class DayOverview(
+    val date: LocalDate,
+    val entryCount: Int,
+    val moodLevel: Int?,      // effective day mood
+    val isExplicit: Boolean,  // true when the user set it
+)
+```
+- `DayOverviewBuilder.build(date, entries, checkins, dayMood): DayOverview` in the same file (used by Home, Calendar, Mood).
+
+- [ ] **Step 1: Write the failing tests**
+
+- No check-ins and no day mood → `null`.
+- Two check-ins, no day mood → the latest one's level.
+- Two check-ins and an explicit day mood → the explicit level, `isExplicit = true`.
+- Explicit day mood cleared (row deleted, so `dayMood` is null) → falls back to latest, `isExplicit = false`.
+- Two check-ins at the same time → the one with the higher `id` (written later) wins.
+- `DayOverviewBuilder` counts entries and reports the effective mood.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: FAIL (no `MoodResolver`).
+
+- [ ] **Step 3: Implement `MoodResolver` and `DayOverviewBuilder`**
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: resolve effective day mood and day overview"
+```
+
+---
+
+### Task 4: Theme and navigation shell
+
+**Files:**
+- Modify: `app/src/main/java/com/dayline/app/ui/theme/Theme.kt`
+- Modify: `app/src/main/java/com/dayline/app/ui/navigation/NavGraph.kt`
+- Create: `app/src/main/java/com/dayline/app/ui/settings/SettingsStore.kt` (DataStore-backed; the only owner of settings)
+- Create: `app/src/main/res/xml/{backup_rules,data_extraction_rules}.xml`
+- Modify: `app/src/main/AndroidManifest.xml` (reference the backup rules)
+- Test: `app/src/test/java/com/dayline/app/ui/settings/SettingsStoreTest.kt` (Robolectric)
+
+**Interfaces:**
+- Consumes: `Routes`, `DaylineTheme` from Task 1.
+- Produces:
+```kotlin
+data class AppSettings(
+    val reminderMinuteOfDay: Int? = null,  // null = off
+    val lockEnabled: Boolean = false,
+    val relockAfter: RelockAfter = RelockAfter.FIVE_MINUTES,
+    val theme: String = "system",          // system | light | dark
+    val onboardingDone: Boolean = false,
+)
+
+enum class RelockAfter(val minutes: Int?) {  // null = only on a cold start
+    IMMEDIATELY(0), FIVE_MINUTES(5), FIFTEEN_MINUTES(15), APP_RESTART(null),
+}
+```
+- `SettingsStore` with `settings(): Flow<AppSettings>`, `setTheme(theme: String)`, `setReminderMinuteOfDay(minute: Int?)`, `setLockEnabled(enabled: Boolean)`, `setRelockAfter(value: RelockAfter)`, `setOnboardingDone()`; `NavGraph` accepts a `SettingsStore` and passes `theme` into `DaylineTheme`.
+
+- [ ] **Step 1: Write the failing test**
+
+`SettingsStore` round-trips theme, reminder, lock, re-lock period, and onboarding values through DataStore (Robolectric). A fresh store returns the `AppSettings()` defaults. An unknown stored `relockAfter` value falls back to the default.
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement theme and settings store**
+
+`DaylineTheme` supports system/light/dark and optional dynamic color (Material You) on API 31+. `NavGraph` wires the four tabs plus the day/editor/search/lock/import/export routes. `SettingsStore` is injected via a simple `ServiceLocator` (`DaylineApp`). `backup_rules.xml` (API ≤30) and `data_extraction_rules.xml` (API 31+) exclude the Room database and DataStore files from cloud backup; device-to-device transfer may include them. Data leaves the device only through the user's own JSON export.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: add theme, settings store and navigation shell"
+```
+
+---
+
+### Task 5: Home — week strip and today feed
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/ui/home/{HomeViewModel,HomeScreen,WeekStrip}.kt`
+- Test: `app/src/test/java/com/dayline/app/ui/home/HomeViewModelTest.kt`
+- Test: `app/src/androidTest/java/com/dayline/app/ui/home/HomeScreenTest.kt`
+
+**Interfaces:**
+- Consumes: `JournalRepository` (Task 2), `DayOverviewBuilder` (Task 3), `Routes` (Task 1).
+- Produces: `HomeViewModel` with `state: StateFlow<HomeUi>`; `data class HomeUi(val week: List<DayOverview>, val todayEntries: List<EntryEntity>, val todayMood: Int?, val todayDate: LocalDate)`; `WeekStrip` composable taking `week: List<DayOverview>` and `onDayClick: (LocalDate) -> Unit`.
+
+- [ ] **Step 1: Write the failing tests**
+
+ViewModel: given a repository with entries/check-ins across the last 7 days, `state.week` has 7 `DayOverview`s ending today, pips reflect entry counts, and the effective mood is correct. With an injected `Clock`, advancing past midnight moves `todayDate` and the strip forward by one day without recreating the ViewModel. An empty repository yields an empty-state `HomeUi`. UI test: the strip shows 7 days; tapping a day emits the date; the empty state renders with no data.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement `HomeViewModel`, `WeekStrip`, `HomeScreen`**
+
+Week strip cells: weekday letter, mood emoji, entry pips (one per entry, capped at three, empty days show a faint pip). Below: today's mood row and today's entries. Empty state when there are no entries. `HomeViewModel` takes a `java.time.Clock` and re-derives "today" when the date changes (a ticker that wakes at the next midnight, plus a check on resume).
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: home screen with week strip and today feed"
+```
+
+---
+
+### Task 6: Day timeline and editor
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/ui/day/{DayViewModel,DayScreen,Timeline}.kt`
+- Create: `app/src/main/java/com/dayline/app/ui/editor/{EditorViewModel,EditorScreen}.kt`
+- Test: `app/src/test/java/com/dayline/app/ui/day/DayViewModelTest.kt`, `app/src/test/java/com/dayline/app/ui/editor/EditorViewModelTest.kt`
+- Test: `app/src/androidTest/java/com/dayline/app/ui/day/DayScreenTest.kt`
+
+**Interfaces:**
+- Consumes: `JournalRepository`, `MoodResolver` (Tasks 2–3).
+- Produces:
+```kotlin
+data class DayUi(
+    val date: LocalDate,
+    val dayMood: Int?,
+    val isExplicit: Boolean,
+    val items: List<DayItem>,   // sealed: MoodCheckinItem(level, time, linkedEntryId) | EntryItem(entry, moodLevel)
+)
+class DayViewModel(repository, date): StateFlow<DayUi>; fun setDayMood(level: Int); fun clearDayMood(); fun deleteEntry(id); fun deleteCheckin(id)
+class EditorViewModel(repository): fun load(entryId: Long); fun save(date, time, text, checkinId: Long?); fun attachCheckin(entryId, checkinId)
+```
+
+- [ ] **Step 1: Write the failing tests**
+
+DayViewModel: merges check-ins and entries into one chronological list; linked entries carry the check-in level; `setDayMood` writes `day_moods`; `clearDayMood()` deletes the row. EditorViewModel: `save` inserts and links; `attachCheckin` enforces one-to-one; changing an existing entry's date moves its linked check-in to the same date (time unchanged). DayViewModel on an empty day yields `items = []` and the UI test shows the empty state.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement the day screen and editor**
+
+Day: a day-mood card (effective emoji, "auto · from last check-in" or "set for the day", tappable to override or clear) and a timeline of check-ins (rows) and entries (cards). Linked items show the other's emoji. Editor: date/time, plain text, mood row (attach an existing check-in or add a new one). Empty day state.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: day timeline with day mood and entry editor"
+```
+
+---
+
+### Task 7: Calendar
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/ui/calendar/{CalendarViewModel,CalendarScreen}.kt`
+- Test: `app/src/test/java/com/dayline/app/ui/calendar/CalendarViewModelTest.kt`
+- Test: `app/src/androidTest/java/com/dayline/app/ui/calendar/CalendarScreenTest.kt`
+
+**Interfaces:**
+- Consumes: `JournalRepository.entriesBetween/checkinsBetween`, `DayOverviewBuilder`.
+- Produces: `CalendarUi(month: YearMonth, weeks: List<List<DayOverview?>>, selected: LocalDate?, selectedEntries: List<EntryEntity>)`; `CalendarViewModel.setMonth(YearMonth)`, `select(date)`.
+
+- [ ] **Step 1: Write the failing tests**
+
+Builds a month grid (nulls for days outside the month); a day with 2 entries shows 2 pips and its emoji; selecting a day emits its entries.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement the calendar**
+
+Month pager (`‹ November 2026 ›`), 7-column grid, each cell shows the date number, a small mood emoji, and entry pips. Below: the selected day's entries. Tapping an empty day opens the editor for that date (backfill). Tapping a day with entries opens the day screen.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: calendar month grid with pips, mood and backfill"
+```
+
+---
+
+### Task 8: Mood screen
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/ui/mood/{MoodViewModel,MoodScreen,TrendLine}.kt`
+- Test: `app/src/test/java/com/dayline/app/ui/mood/MoodViewModelTest.kt`
+- Test: `app/src/androidTest/java/com/dayline/app/ui/mood/MoodScreenTest.kt`
+
+**Interfaces:**
+- Consumes: `JournalRepository`, `MoodResolver`.
+- Produces: `MoodUi(month: YearMonth, days: List<Pair<LocalDate, Int?>>, selected: LocalDate?, trend: List<Int?>)`; `TrendLine` composable taking `levels: List<Int?>`.
+
+- [ ] **Step 1: Write the failing tests**
+
+`days` maps each date of the month to its effective mood (null when none); `trend` is the ordered list of levels for the month; a month with no data yields all nulls without crashing.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement the mood screen**
+
+Emoji month grid (each day its emoji, empty days blank), selected day detail, trend line (SVG/Canvas) for the visible month, pager. No averages.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: mood emoji grid with month trend line"
+```
+
+---
+
+### Task 9: Search
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/ui/search/{SearchViewModel,SearchScreen}.kt`
+- Test: `app/src/test/java/com/dayline/app/ui/search/SearchViewModelTest.kt`
+- Test: `app/src/androidTest/java/com/dayline/app/ui/search/SearchScreenTest.kt`
+
+**Interfaces:**
+- Consumes: `JournalRepository.search`.
+- Produces: `SearchUi(query: String, results: List<EntryEntity>)`.
+
+- [ ] **Step 1: Write the failing tests**
+
+Empty query → empty results; query "move" → matching entries newest first; no match → empty state.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement search**
+
+One text field, results with date, time, and mood emoji; tapping a result opens the day screen.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: search across entries"
+```
+
+---
+
+### Task 10: Settings, theme and reminder
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/ui/settings/{SettingsViewModel,SettingsScreen}.kt`
+- Create: `app/src/main/java/com/dayline/app/reminder/{ReminderScheduler,ReminderReceiver,ReminderBootReceiver}.kt`
+- Modify: `app/src/main/AndroidManifest.xml` (receivers; `USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM` with `maxSdkVersion="32"`, `RECEIVE_BOOT_COMPLETED`, `POST_NOTIFICATIONS`)
+- Test: `app/src/test/java/com/dayline/app/ui/settings/SettingsViewModelTest.kt`, `app/src/test/java/com/dayline/app/reminder/ReminderSchedulerTest.kt` (Robolectric `ShadowAlarmManager`)
+
+**Interfaces:**
+- Consumes: `SettingsStore` (Task 4), `JournalRepository`.
+- Produces: `ReminderScheduler.schedule(minuteOfDay: Int?)`, `ReminderScheduler.cancel()`; `SettingsViewModel` exposing `state` and `setReminder(minute: Int?)`, `setTheme(theme)`, `setLockEnabled(enabled)`, `setRelockAfter(value)`, `export()`, `openImport()`.
+
+- [ ] **Step 1: Write the failing tests**
+
+- `ReminderScheduler.schedule(21*60)` stores the value and sets one alarm for the next 21:00 (today if still ahead, else tomorrow); `cancel()` clears both.
+- The receiver posts a notification and arms exactly one alarm for the next day.
+- Once per day: firing the receiver twice for the same date posts one notification (the last-fired date is recorded). Rescheduling replaces the alarm (same `PendingIntent` request code) rather than adding a second.
+- The boot receiver re-arms from the stored value, and does nothing when the reminder is off.
+- When exact alarms are unavailable, the scheduler falls back to an inexact alarm and still arms.
+- SettingsViewModel round-trips reminder, theme, lock, and re-lock period.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement settings and reminder**
+
+Settings rows: daily reminder time (time picker), app lock, "Re-lock after" (a single-choice dialog, shown only while the lock is on), theme, import, export, version, donate. The import row explains that Writeaday data is converted first with the desktop converter (Task 14), with a link to its instructions. Reminder via AlarmManager `setExactAndAllowWhileIdle`, one alarm at a time, re-armed by `ReminderReceiver` after each fire; `ReminderBootReceiver` (`BOOT_COMPLETED`) re-arms after reboot. A reminder app qualifies for `USE_EXACT_ALARM` on API 33+; on API 31–32 declare `SCHEDULE_EXACT_ALARM` and check `canScheduleExactAlarms()`, falling back to `setAndAllowWhileIdle` when it is denied. Notification permission requested on API 33+ when the user turns the reminder on. Tapping the notification opens the editor for today (through the lock gate). No WorkManager.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: settings, theme switching and daily reminder"
+```
+
+---
+
+### Task 11: App lock
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/lock/{AppLockManager,LockViewModel}.kt`
+- Create: `app/src/main/java/com/dayline/app/ui/lock/LockScreen.kt`
+- Modify: `MainActivity.kt` (show the lock gate before the nav host when enabled)
+- Test: `app/src/test/java/com/dayline/app/lock/AppLockManagerTest.kt`
+- Test: `app/src/androidTest/java/com/dayline/app/ui/lock/LockScreenTest.kt`
+
+**Interfaces:**
+- Consumes: `androidx.biometric.BiometricPrompt`, `SettingsStore`.
+- Produces: `AppLockManager.isLocked(): StateFlow<Boolean>`, `AppLockManager.unlock(activity)`, `AppLockManager.canEnable(context): Boolean`, `AppLockManager.onBackground()`, `AppLockManager.onForeground()`, `AppLockManager.expectExternalActivity()` (called right before the app launches its own picker or system screen); `LockScreen` triggers the device-credential prompt. The enabled flag is read from and written to `SettingsStore` only; `AppLockManager` has no `setEnabled` of its own.
+
+- [ ] **Step 1: Write the failing tests**
+
+- `isLocked` is true at cold start when the lock is enabled, false when disabled.
+- The prompt uses `DEVICE_CREDENTIAL` (no custom PIN); authenticators are `BIOMETRIC_WEAK or DEVICE_CREDENTIAL` below API 30 and `BIOMETRIC_STRONG or DEVICE_CREDENTIAL` on API 30+.
+- Enabling the lock does not prompt on the settings screen, and navigating between screens never locks.
+- Re-lock period, tested with an injected `Clock` for each `RelockAfter` value:
+  - `FIVE_MINUTES`: back after 4:59 → unlocked; back after 5:00 → locked.
+  - `IMMEDIATELY`: any return from the background → locked.
+  - `APP_RESTART`: a 1-hour background → unlocked; a new process → locked.
+  - Changing the setting applies to the next background period.
+- After `expectExternalActivity()`, returning from the import/export picker does not lock, even with `IMMEDIATELY`. The exemption covers that one return only.
+- `canEnable` is false when `BiometricManager.canAuthenticate` reports no credential, and the Settings toggle stays off with an explanation.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement the lock**
+
+`LockScreen` shows a lock icon and calls `BiometricPrompt` with the API-dependent authenticators above (`BIOMETRIC_STRONG or DEVICE_CREDENTIAL` is unsupported on API 28–29). `MainActivity` (a `FragmentActivity`) shows the gate when `lockEnabled` is true and `isLocked` is true. `onBackground`/`onForeground` are driven by `ProcessLifecycleOwner`, so in-app navigation never counts as backgrounding. Opening a SAF picker or the exact-alarm settings screen does stop the app's activity. So every place the app launches one calls `expectExternalActivity()` first, which exempts the next return from re-locking. `onBackground` records the time, and `onForeground` locks when `relockAfter.minutes` is non-null and has elapsed. The prompt is never shown on navigation or settings. `FLAG_SECURE` is set whenever the lock is enabled (not only while locked), so the recents thumbnail never shows entries. A pending deep link (shortcut, tile, notification) is held while locked and opened after unlock.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: device-credential app lock"
+```
+
+---
+
+### Task 12: Backup — export and import JSON
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/data/backup/{BackupFormat,JournalExporter,JsonImporter}.kt`
+- Create: `app/src/main/java/com/dayline/app/ui/settings/{ExportScreen,ImportViewModel}.kt`
+- Test: `app/src/test/java/com/dayline/app/data/backup/RoundTripTest.kt`
+
+**Interfaces:**
+- Consumes: `JournalRepository`.
+- Produces:
+```kotlin
+data class Backup(val version: Int, val entries: List<BackupEntry>, val checkins: List<BackupCheckin>, val dayMoods: List<BackupDayMood>)
+object JournalExporter { fun export(repository): String /* JSON */ }
+object JsonImporter { fun parse(json: String): Backup; suspend fun import(repository, backup): ImportResult }
+data class ImportResult(
+    val entries: Int, val checkins: Int, val dayMoods: Int,  // newly added
+    val duplicates: Int,                                      // already present, skipped
+    val skipped: Int,                                         // invalid rows
+)
+```
+- Serialization: kotlinx.serialization, with `ignoreUnknownKeys = true`. Dates and times are ISO-8601 strings. `version = 1`. This format is the contract with the Writeaday converter (Task 14). A sample file lives at `app/src/test/resources/backup-v1-sample.json` and is the shared fixture.
+- Import semantics are a merge. It never deletes or overwrites existing data. It all runs in one `inTransaction` block, so a failure writes nothing.
+  - **Entries:** a duplicate is an existing entry with the same `date`, `time` and exact `text`. Duplicates are skipped, but their file ID is mapped to the existing entry's ID. Every other entry is inserted with a new ID.
+  - **Check-ins:** a duplicate is an existing check-in with the same `date`, `time` and `level`. Duplicates are skipped and mapped, the same as entries. Every other check-in is inserted with a new ID.
+  - **Links:** each link is rewritten through the old→new ID maps. If either side already has a different link in the database, the existing link wins and the file's link is dropped.
+  - **Day moods:** a file day mood is added only where the database has no row for that date. The existing row wins.
+  - The confirm dialog shows the counts before anything is written. For example: "Add 812 entries, 640 check-ins, 30 day moods · 12 already here · 2 invalid".
+
+- [ ] **Step 1: Write the failing tests**
+
+- Round-trip: seed a repository with entries, check-ins, a link, and a day mood; export to JSON; create a clean repository; import; assert counts and that the link and day mood survived.
+- Merge: import into a repository that already holds some of the same entries, plus different ones. Existing rows are untouched, new rows are added, and `duplicates` counts the overlap.
+- Idempotent: importing the same file twice → the second import adds 0 rows and reports everything as duplicates.
+- Conflicts: a file day mood for a date that already has one → the existing value stays. A file link onto an entry that already has a check-in → the existing link stays.
+- Malformed JSON → `parse` throws a typed exception that the ViewModel turns into an error message (not a crash).
+- Odd data: a check-in with level 0 or 7, an entry missing `text`, and a check-in linking to an entry ID not in the file → the bad rows are counted in `skipped`, a dangling link becomes unlinked, and the rest import.
+- A newer `version` than the app knows → a clear "update the app" error, nothing written.
+- A failure mid-import (forced in the test) leaves the database exactly as it was.
+- The shared fixture `backup-v1-sample.json` parses and imports.
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement export and JSON import**
+
+Export writes one JSON file (version, entries, checkins, dayMoods) through SAF `ActivityResultContracts.CreateDocument("application/json")`, named `dayline-backup-YYYY-MM-DD.json`. No `FileProvider` is needed. Import picks the file with `OpenDocument`, parses it, and runs a dry-run merge to compute the counts. It confirms with the user, then writes in a transaction. Both pickers are launched after `AppLockManager.expectExternalActivity()`.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: JSON export and import with round-trip"
+```
+
+---
+
+### Task 13: Shortcut, tile and onboarding
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/shortcut/{DaylineShortcuts,DaylineTileService,DeepLinks}.kt`
+- Create: `app/src/main/res/xml/shortcuts.xml`
+- Create: `app/src/main/java/com/dayline/app/ui/onboarding/{OnboardingScreen,OnboardingViewModel}.kt`
+- Modify: `app/src/main/AndroidManifest.xml` (shortcuts meta-data, deep-link intent filter, `TileService` with `BIND_QUICK_SETTINGS_TILE`)
+- Modify: `MainActivity.kt` (route deep links through the lock gate)
+- Test: `app/src/test/java/com/dayline/app/ui/onboarding/OnboardingViewModelTest.kt`, `app/src/test/java/com/dayline/app/shortcut/DeepLinksTest.kt`
+- Test: `app/src/androidTest/java/com/dayline/app/shortcut/NewEntryDeepLinkTest.kt`
+
+**Interfaces:**
+- Consumes: `Routes`, `JsonImporter`, `SettingsStore`, `AppLockManager`.
+- Produces: a static app shortcut "New entry" and a `DaylineTileService`, both firing the same `DeepLinks.newEntryIntent(context)`; `DeepLinks.parse(intent): Route?`; `OnboardingViewModel` with `shouldImport(): Boolean`, `finish()` (calls `SettingsStore.setOnboardingDone()`).
+
+- [ ] **Step 1: Write the failing tests**
+
+- `shouldImport` is true on first run (no data, onboarding not done) and false after `finish()`.
+- `DeepLinks.parse(newEntryIntent)` → `EDITOR` for today.
+- Instrumented: with the lock enabled, launching the new-entry intent shows the lock gate; after unlock the editor is open for today. With the lock off, it opens the editor directly. A deep link on first run skips onboarding and opens the editor.
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement shortcut, tile and onboarding**
+
+App shortcut ("New entry") and a quick-settings tile that deep-link to `EDITOR` for today. The tile launches with `startActivityAndCollapse(PendingIntent)` on API 34+ and `startActivityAndCollapse(Intent)` below. `MainActivity` handles the intent in both `onCreate` and `onNewIntent`. When locked, `MainActivity` holds the link and opens it after unlock (Task 11). First-run onboarding offers "Import a backup" or "Start fresh"; otherwise the app opens on Home. "Import a backup" opens the Task 12 JSON import. A line under it explains that Writeaday users run the desktop converter first (Task 14) and links to its instructions.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: app shortcut, quick-settings tile and onboarding"
+```
+
+---
+
+### Task 14: Writeaday converter (separate plan)
+
+A standalone desktop command-line tool that reads a Writeaday `.realm` backup and writes a Dayline JSON backup (Task 12's format, `version = 1`). The user then imports that file in the app, and the import merges. The tool has its own Gradle build and is **not** included in the app's `settings.gradle.kts`. That keeps the app on the latest Kotlin.
+
+**Files:**
+- Create: `tools/writeaday-converter/{settings.gradle.kts,build.gradle.kts,gradle/libs.versions.toml}` (own Gradle wrapper)
+- Create: `tools/writeaday-converter/src/main/kotlin/com/dayline/converter/{Main,RealmReader,WriteadayMapper,BackupWriter}.kt`
+- Create: `tools/writeaday-converter/src/main/kotlin/com/dayline/converter/model/*.kt` (Realm model classes that mirror Writeaday's schema)
+- Create: `tools/writeaday-converter/README.md` (how to export from Writeaday, run the tool, and import into Dayline)
+- Test: `tools/writeaday-converter/src/test/kotlin/com/dayline/converter/{WriteadayMapperTest,ContractTest}.kt` (against a fixture `.realm`)
+
+**Interfaces:**
+- Consumes: the user's `.realm` file; the backup JSON format from Task 12.
+- Produces: `writeaday-converter <input.realm> <output.json>`. It prints a summary: entries, check-ins and day moods written, and rows skipped with reasons. It also builds a runnable distribution (`./gradlew installDist`), so users don't need Gradle knowledge beyond one command.
+
+**Versions:**
+- Kotlin is pinned to the newest version the chosen Realm fork supports. The Infomaniak fork `com.infomaniak.realm.kotlin` 3.2.9 supports Kotlin 2.2.10. Prefer it over the official 3.0.0, which only supports Kotlin 2.0.x.
+- Target the JVM only (macOS, Linux and Windows desktops).
+- This pin never affects the app.
+
+**Format contract:** the converter keeps its own copy of the backup data classes. They are deliberately not shared, since the two builds use different Kotlin versions. `ContractTest` writes a backup from a fixture and checks it against `app/src/test/resources/backup-v1-sample.json`: the same keys, the same types, and `version = 1`. When the app's format changes, bump `version` and update both sides.
+
+**Note:** this is a separate second plan. It needs the user's actual `.realm` file to pin the schema, and it must not hold up the core app. The app's import path (Task 12) and the onboarding and Settings entry points (Tasks 10, 13) already exist.
+
+**Risk:** MongoDB has deprecated the Realm SDKs, so the fork may stop moving too. That only matters for this tool, which can stay frozen on whatever version opens the file. Writeaday's file may also use a newer file format or be encrypted.
+
+- [ ] **Step 0: Prove the file opens.** Open a copy of the user's `.realm` read-only with the pinned fork on the JVM. Record the file format version and whether it needs an encryption key. Stop and re-plan if it does not open.
+- [ ] **Step 1: Inspect the `.realm` with Realm Studio and record the schema** (class names, field names, types, primary key). Write the model classes from it.
+- [ ] **Step 2: Write the failing tests against a fixture `.realm`.** Include odd rows: a null text, a missing date, an out-of-range mood. They are skipped or defaulted and counted in the summary. Add `ContractTest`.
+- [ ] **Step 3: Implement `RealmReader`, `WriteadayMapper`, `BackupWriter`, and `Main`.**
+- [ ] **Step 4: Run tests to verify they pass.** Run `./gradlew test` in `tools/writeaday-converter`. Then do an end-to-end check: convert the user's real file, import it into the app on an emulator, and spot-check entries, moods and dates against Writeaday.
+- [ ] **Step 5: Add a CI job for the converter** (a separate job in `ci.yml` running `./gradlew test` in `tools/writeaday-converter`), then commit.
+
+---
+
+## Self-Review
+
+- **Spec coverage:** goals map to tasks — entries (2, 6), mood + day mood (2, 3, 6, 8), home/week strip (5), calendar (7), mood grid + trend (8), search (9), reminder (10), lock (11), Writeaday import via converter + JSON portability (12, 14), shortcut/tile (13). Non-goals are absent by design.
+- **Step scan:** each step is one action; UI code is described by signature and test, not transcribed.
+- **Type consistency:** `JournalRepository`, `SettingsStore`/`AppSettings`/`RelockAfter`, `MoodResolver`, `DayOverview`, `DayUi`, `MoodUi`, `Backup`/`ImportResult` are named identically across tasks. Settings exist only in `SettingsStore`. Day mood is set with `setDayMood(level: Int)` and cleared with `clearDayMood`.
+- **Review Focus → tests:**
+  - Empty states: Tasks 5, 6 (UI tests), 8 (all-null month), 9 (no match).
+  - Day boundary: Task 2 (23:59/00:01), Task 5 (midnight rollover).
+  - Auto day mood: Task 3.
+  - One-to-one link: Task 2 (re-link, delete unlinks), Task 6 (`attachCheckin`).
+  - Import with odd data: Task 12 (JSON), Task 14 (`.realm` in the converter, deferred with that plan).
+  - Merge import: Task 12 (merge, idempotent re-import, conflicts keep existing data).
+  - Lock: Task 11 (no prompt on settings, navigation, or picker return; every `RelockAfter` value; no credential).
+  - Shortcut through the lock: Task 13 (instrumented deep-link test).
+  - Export round-trip: Task 12.
+  - Reminder: Task 10 (boot re-arm, once per day).
+- **Spec deviations:** listed in their own section, so the spec can be brought in line.
+- **Proportion:** the plan is task-level; the code is not transcribed.
