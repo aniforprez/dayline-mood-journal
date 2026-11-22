@@ -1,0 +1,46 @@
+package com.dayline.app.data.db
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
+import java.time.LocalTime
+
+@Dao
+interface MoodCheckinDao {
+    @Insert
+    suspend fun insert(checkin: MoodCheckinEntity): Long
+
+    @Delete
+    suspend fun delete(checkin: MoodCheckinEntity)
+
+    @Query("SELECT * FROM mood_checkins WHERE date = :date ORDER BY time ASC, id ASC")
+    fun forDate(date: LocalDate): Flow<List<MoodCheckinEntity>>
+
+    @Query("SELECT * FROM mood_checkins WHERE date BETWEEN :start AND :end ORDER BY date ASC, time ASC, id ASC")
+    fun between(
+        start: LocalDate,
+        end: LocalDate,
+    ): Flow<List<MoodCheckinEntity>>
+
+    @Query("UPDATE mood_checkins SET entryId = NULL WHERE entryId = :entryId")
+    suspend fun unlinkEntry(entryId: Long)
+
+    @Query("UPDATE mood_checkins SET entryId = :entryId WHERE id = :checkinId")
+    suspend fun setEntry(
+        checkinId: Long,
+        entryId: Long?,
+    )
+
+    @Query("SELECT COUNT(*) FROM mood_checkins")
+    suspend fun count(): Int
+
+    @Query("SELECT * FROM mood_checkins WHERE date = :date AND time = :time AND level = :level LIMIT 1")
+    suspend fun find(
+        date: LocalDate,
+        time: LocalTime,
+        level: Int,
+    ): MoodCheckinEntity?
+}
