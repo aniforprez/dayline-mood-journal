@@ -1,0 +1,12 @@
+- **Project:** Dayline, an Android journal and mood app. Package `com.dayline.app`, Kotlin with Jetpack Compose and Room. The plan is in `docs/superpowers/plans/`, the spec in `docs/superpowers/specs/`, and the plan's Spec Deviations section wins over the spec.
+- **Versions:** latest stable Kotlin (2.4.21), compileSdk and targetSdk 37, minSdk 26, bytecode JVM 17. Gradle runs on Android Studio's bundled JDK 25 (`JAVA_HOME=/Applications/Android Studio.app/Contents/jbr/Contents/Home`).
+- **Check before every commit:** `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest`, plus `connectedDebugAndroidTest` when a task has UI tests (it needs the API 37 emulator running).
+- **Rules:**
+  - Settings are stored only in `SettingsStore` (DataStore).
+  - The app never depends on Realm; that lives in `tools/writeaday-converter`.
+  - No network, no accounts, all data stays on the device.
+  - Entry text is plain.
+  - Tests come first, then the code.
+  - Generated build files come only from their commands: the Gradle wrapper from `./gradlew wrapper --gradle-version <x>`, and any lockfiles or verification metadata from `--write-locks` / `--write-verification-metadata`. Only build scripts and `gradle/libs.versions.toml` are edited by hand, and a version bump is checked by building.
+- **Git:** one branch per task off `main`, Conventional Commit messages, and the `Co-Authored-By` line.
+- **Agent roles:** `.agents/implementer.md`, `.agents/reviewer.md`, and `.agents/final-reviewer.md` define the roles used when work is split across agents. An agent given one of these roles reads that file first.
