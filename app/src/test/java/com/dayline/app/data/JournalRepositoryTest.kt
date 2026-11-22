@@ -1,9 +1,11 @@
 package com.dayline.app.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.data.db.MoodCheckinEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -235,6 +237,33 @@ class JournalRepositoryTest {
         runTest {
             repo.addCheckin(day, LocalTime.of(9, 0), 3)
             repo.deleteCheckin(repo.checkinsFor(day).first().single())
+            assertEquals(0, repo.checkinCount())
+        }
+
+    @Test(expected = SQLiteConstraintException::class)
+    fun uniqueIndexRejectsTwoCheckinsForOneEntry() =
+        runTest {
+            val entryId = repo.addEntry(day, LocalTime.of(9, 0), "e")
+            val dao = db.moodCheckinDao()
+            dao.insert(MoodCheckinEntity(date = day, time = LocalTime.of(9, 0), level = 3, entryId = entryId))
+            dao.insert(MoodCheckinEntity(date = day, time = LocalTime.of(9, 5), level = 4, entryId = entryId))
+        }
+
+    @Test
+    fun failedLinkRollsBackEarlierUnlink() =
+        runTest {
+            val entryId = repo.addEntry(day, LocalTime.of(9, 0), "e")
+            val a = repo.addCheckin(day, LocalTime.of(9, 0), 4, entryId)
+            val result = runCatching { repo.link(9999, a) }
+            assertTrue(result.exceptionOrNull() is SQLiteConstraintException)
+            assertEquals(entryId, onlyCheckin().entryId)
+        }
+
+    @Test
+    fun addCheckinWithMissingEntryRollsBack() =
+        runTest {
+            val result = runCatching { repo.addCheckin(day, LocalTime.of(9, 0), 3, 9999) }
+            assertTrue(result.exceptionOrNull() is SQLiteConstraintException)
             assertEquals(0, repo.checkinCount())
         }
 
