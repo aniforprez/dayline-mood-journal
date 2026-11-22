@@ -1,2 +1,15 @@
 .superpowers/
 .claude/settings.local.json
+
+# Gradle / Android
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+*.apk
+*.aab
+.externalNativeBuild/
+.cxx/
+captures/
