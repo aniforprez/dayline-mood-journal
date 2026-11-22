@@ -14,6 +14,7 @@ Follow `AGENTS.md` in the repo root.
 - Read the task brief file named in your dispatch first. It is your requirements; use its exact values verbatim. Do not read the whole plan.
 - Write the failing tests first, run them and record the failure, then implement until they pass.
 - Build only what the brief asks for. Follow its file structure.
+- Edit files with your file-editing tool, never with shell commands (`sed`, `awk`, heredocs, `echo`/`printf` redirects, scripts). If a shell edit is strictly necessary, stop and ask (NEEDS_CONTEXT) instead. Generated build files still come from their own commands (see `AGENTS.md`).
 - Run the full check from `AGENTS.md` once before committing. Run `connectedDebugAndroidTest` too when the task has UI tests.
 - Commit on the current branch only. Never switch branches, merge, or push. Stage only the files your task touches, not `git add -A`.
 - Never spawn sub-agents, and never spawn a reviewer. Review happens after you report.
