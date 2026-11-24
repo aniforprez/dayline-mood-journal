@@ -38,7 +38,7 @@ ads. One-time donations are optional and only cover costs.
 ## Non-goals (for now)
 
 - Photos and attachments.
-- Cloud backup or sync.
+- Server-based sync (Android's own opt-in backup is allowed).
 - Tags and streaks.
 - Rich text, titles, formatting.
 - AI features (therapist, quotes, gratitude prompts).
@@ -58,7 +58,9 @@ ads. One-time donations are optional and only cover costs.
 - Native Kotlin + Jetpack Compose.
 - Room for storage; the Realm SDK is used only by the one-shot Writeaday importer.
 - No server, no account, no ads, no subscription.
-- All data stays on the device.
+- No custom server syncs or stores entries. Data leaves the device only through the
+  user's JSON export, Android's own cloud backup (opt-in, off by default), or
+  Android's phone-to-phone transfer.
 - Free and open to anyone; optional one-time donations.
 
 ## Approaches
@@ -144,8 +146,10 @@ check-in, or attach a check-in to an entry.
 
 - Reminder scheduling: WorkManager with an exact daily alarm, re-armed after
   reboot.
-- Theme follows the system, with light and dark, plus an optional Material You
-  dynamic color.
+- Two independent theme settings: a mode (system, light, dark) and a color theme
+  (wallpaper/Material You, or Dayline). Wallpaper is the default on Android 12+;
+  older phones use Dayline. Every color theme has light and dark versions, and more
+  can be added later.
 - Date/time storage uses `LocalDate`/`LocalTime` with an explicit zone for day
   boundaries; imported entries keep their original date.
 - Empty states are designed for: no entries, no mood, no search results, no

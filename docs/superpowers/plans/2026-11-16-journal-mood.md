@@ -15,14 +15,14 @@
 - Package: `com.dayline.app`; app name **Dayline**.
 - minSdk 26, compileSdk/targetSdk 37 (Android 17, stable since June 2026; above Play's current API 36 floor), JDK 17.
 - Kotlin: latest stable (2.4.21 as of 2026-11), with the matching KSP, Compose compiler plugin, and the latest stable AGP that supports API 37. Keep Kotlin, AGP, and targetSdk current: when a new stable lands, bump in its own `chore:` commit with the full check passing. Nothing in the app may hold Kotlin back; anything that needs an older Kotlin lives outside the app build (see Task 14).
-- No server, no account, no ads, no subscription. All data on-device.
+- No custom server, no app account, no ads, no subscription, no network calls from the app.
 - Entry text is plain; no title, no rich text.
 - Mood levels are `1..5`, rendered as 😞 😕 😐 🙂 🤩.
 - Date/time are stored as `java.time.LocalDate` / `java.time.LocalTime` with TypeConverters; day boundaries use the system zone.
 - Every task runs the full check before committing: `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest`.
 - Execution: subagent-driven, linear. One branch per task off `main`, a fresh subagent implements, a fresh reviewer approves, then merge. No worktrees.
 - Settings have one owner: `SettingsStore` (DataStore). Nothing else persists settings.
-- All data stays on the device: Android cloud backup excludes the database and DataStore.
+- Data leaves the device only through the user's JSON export, Android's opt-in cloud backup (off by default; blocked until Task 15), or Android's phone-to-phone transfer (Android 12+).
 
 ## Spec Deviations
 
@@ -256,19 +256,25 @@ data class AppSettings(
     val reminderMinuteOfDay: Int? = null,  // null = off
     val lockEnabled: Boolean = false,
     val relockAfter: RelockAfter = RelockAfter.FIVE_MINUTES,
-    val theme: String = "system",          // system | light | dark
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val colorTheme: ColorTheme = ColorTheme.WALLPAPER,
+    val cloudBackupEnabled: Boolean = false,  // no effect until Task 15
     val onboardingDone: Boolean = false,
 )
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+enum class ColorTheme { WALLPAPER, DAYLINE }  // WALLPAPER = Material You, Android 12+
 
 enum class RelockAfter(val minutes: Int?) {  // null = only on a cold start
     IMMEDIATELY(0), FIVE_MINUTES(5), FIFTEEN_MINUTES(15), APP_RESTART(null),
 }
 ```
-- `SettingsStore` with `settings(): Flow<AppSettings>`, `setTheme(theme: String)`, `setReminderMinuteOfDay(minute: Int?)`, `setLockEnabled(enabled: Boolean)`, `setRelockAfter(value: RelockAfter)`, `setOnboardingDone()`; `NavGraph` accepts a `SettingsStore` and passes `theme` into `DaylineTheme`.
+- `SettingsStore` with `settings(): Flow<AppSettings>`, `setThemeMode(value: ThemeMode)`, `setColorTheme(value: ColorTheme)`, `setCloudBackupEnabled(enabled: Boolean)`, `setReminderMinuteOfDay(minute: Int?)`, `setLockEnabled(enabled: Boolean)`, `setRelockAfter(value: RelockAfter)`, `setOnboardingDone()`. `MainActivity` collects the settings and passes `themeMode` and `colorTheme` into `DaylineTheme`, which wraps `NavGraph`.
 
 - [ ] **Step 1: Write the failing test**
 
-`SettingsStore` round-trips theme, reminder, lock, re-lock period, and onboarding values through DataStore (Robolectric). A fresh store returns the `AppSettings()` defaults. An unknown stored `relockAfter` value falls back to the default.
+`SettingsStore` round-trips every `AppSettings` field through DataStore (Robolectric), including setting the reminder back to null. A fresh store returns the `AppSettings()` defaults. An unknown stored `relockAfter`, `themeMode` or `colorTheme` value falls back to its default. Theme resolution: every `ColorTheme` yields a light and a dark scheme, `WALLPAPER` falls back to Dayline below API 31, and each `ThemeMode` resolves to the right light/dark choice. The Dayline schemes' text/background pairs meet a 4.5:1 contrast ratio.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -277,7 +283,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement theme and settings store**
 
-`DaylineTheme` supports system/light/dark and optional dynamic color (Material You) on API 31+. `NavGraph` wires the four tabs plus the day/editor/search/lock/import/export routes. `SettingsStore` is injected via a simple `ServiceLocator` (`DaylineApp`). `backup_rules.xml` (API ≤30) and `data_extraction_rules.xml` (API 31+) exclude the Room database and DataStore files from cloud backup; device-to-device transfer may include them. Data leaves the device only through the user's own JSON export.
+`DaylineTheme(themeMode, colorTheme)` uses Material You dynamic color for `WALLPAPER` on API 31+ and the Dayline schemes otherwise. Both Dayline schemes are complete (backgrounds and surfaces too), as a stand-in until a proper palette is designed. Adding a theme means one new `ColorTheme` entry plus its light and dark schemes. `NavGraph` wires the four tabs plus the day/editor/search/lock/import/export routes. `SettingsStore` is injected via a simple `ServiceLocator` (`DaylineApp`). `backup_rules.xml` (API ≤30) and `data_extraction_rules.xml` (API 31+) exclude everything from cloud backup. Phone-to-phone transfer includes the Room database and DataStore files on Android 12+, and stays blocked on older versions. Task 15 adds opt-in cloud backup.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -504,7 +510,7 @@ git commit -m "feat: search across entries"
 
 **Interfaces:**
 - Consumes: `SettingsStore` (Task 4), `JournalRepository`.
-- Produces: `ReminderScheduler.schedule(minuteOfDay: Int?)`, `ReminderScheduler.cancel()`; `SettingsViewModel` exposing `state` and `setReminder(minute: Int?)`, `setTheme(theme)`, `setLockEnabled(enabled)`, `setRelockAfter(value)`, `export()`, `openImport()`.
+- Produces: `ReminderScheduler.schedule(minuteOfDay: Int?)`, `ReminderScheduler.cancel()`; `SettingsViewModel` exposing `state` and `setReminder(minute: Int?)`, `setThemeMode(value)`, `setColorTheme(value)`, `setLockEnabled(enabled)`, `setRelockAfter(value)`, `export()`, `openImport()`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -513,7 +519,7 @@ git commit -m "feat: search across entries"
 - Once per day: firing the receiver twice for the same date posts one notification (the last-fired date is recorded). Rescheduling replaces the alarm (same `PendingIntent` request code) rather than adding a second.
 - The boot receiver re-arms from the stored value, and does nothing when the reminder is off.
 - When exact alarms are unavailable, the scheduler falls back to an inexact alarm and still arms.
-- SettingsViewModel round-trips reminder, theme, lock, and re-lock period.
+- SettingsViewModel round-trips reminder, theme mode, color theme, lock, and re-lock period. The color theme options leave out Wallpaper below API 31.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -522,7 +528,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement settings and reminder**
 
-Settings rows: daily reminder time (time picker), app lock, "Re-lock after" (a single-choice dialog, shown only while the lock is on), theme, import, export, version, donate. The import row explains that Writeaday data is converted first with the desktop converter (Task 14), with a link to its instructions. Reminder via AlarmManager `setExactAndAllowWhileIdle`, one alarm at a time, re-armed by `ReminderReceiver` after each fire; `ReminderBootReceiver` (`BOOT_COMPLETED`) re-arms after reboot. A reminder app qualifies for `USE_EXACT_ALARM` on API 33+; on API 31–32 declare `SCHEDULE_EXACT_ALARM` and check `canScheduleExactAlarms()`, falling back to `setAndAllowWhileIdle` when it is denied. Notification permission requested on API 33+ when the user turns the reminder on. Tapping the notification opens the editor for today (through the lock gate). No WorkManager.
+Settings rows: daily reminder time (time picker), app lock, "Re-lock after" (a single-choice dialog, shown only while the lock is on), theme mode, color theme (the selector lists the `ColorTheme` entries), import, export, version, donate. The import row explains that Writeaday data is converted first with the desktop converter (Task 14), with a link to its instructions. Reminder via AlarmManager `setExactAndAllowWhileIdle`, one alarm at a time, re-armed by `ReminderReceiver` after each fire; `ReminderBootReceiver` (`BOOT_COMPLETED`) re-arms after reboot. A reminder app qualifies for `USE_EXACT_ALARM` on API 33+; on API 31–32 declare `SCHEDULE_EXACT_ALARM` and check `canScheduleExactAlarms()`, falling back to `setAndAllowWhileIdle` when it is denied. Notification permission requested on API 33+ when the user turns the reminder on. Tapping the notification opens the editor for today (through the lock gate). No WorkManager.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
@@ -563,6 +569,7 @@ git commit -m "feat: settings, theme switching and daily reminder"
   - Changing the setting applies to the next background period.
 - After `expectExternalActivity()`, returning from the import/export picker does not lock, even with `IMMEDIATELY`. The exemption covers that one return only.
 - `canEnable` is false when `BiometricManager.canAuthenticate` reports no credential, and the Settings toggle stays off with an explanation.
+- `lockEnabled` restored or transferred onto a device with no screen lock: the user is not locked out. The app opens and explains that the lock is inactive until a screen lock is set.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -729,6 +736,19 @@ A standalone desktop command-line tool that reads a Writeaday `.realm` backup an
 
 ---
 
+### Task 15: Opt-in Android cloud backup (run after Task 12)
+
+**Goal:** a "Back up to Google account" setting, off by default, using Android's own Auto Backup. Needs its own detailed plan and on-device testing.
+
+- A `BackupAgent` checks `cloudBackupEnabled` on every full backup and backs up nothing to the cloud when it is off. Phone-to-phone transfer is unaffected by the setting.
+- Cloud backup is offered on Android 12+ only, and only when the backup can be encrypted with the screen lock (`disableIfNoEncryptionCapabilities`).
+- The agent can run without `DaylineApp`, so it must not rely on the `ServiceLocator`. Confirm that at the current targetSdk.
+- Back up the Room database in a consistent state, including its WAL files.
+- The setting's text says that Android decides when backups run, that the limit is 25 MB, and that turning it off may not delete a copy already stored.
+- Test on a device with `bmgr`: opted out backs up nothing; opted in backs up, and restores into a fresh install; transfer works with the setting off.
+
+---
+
 ## Before the first Play Store release
 
 "Dayline" and `com.dayline.app` are working names. These steps are blocking: the application ID is permanent once the app is published. Needs the user's decision; not part of the Task 1–13 run.
@@ -745,7 +765,7 @@ A standalone desktop command-line tool that reads a Writeaday `.realm` backup an
 
 - **Spec coverage:** goals map to tasks — entries (2, 6), mood + day mood (2, 3, 6, 8), home/week strip (5), calendar (7), mood grid + trend (8), search (9), reminder (10), lock (11), Writeaday import via converter + JSON portability (12, 14), shortcut/tile (13). Non-goals are absent by design.
 - **Step scan:** each step is one action; UI code is described by signature and test, not transcribed.
-- **Type consistency:** `JournalRepository`, `SettingsStore`/`AppSettings`/`RelockAfter`, `MoodResolver`, `DayOverview`, `DayUi`, `MoodUi`, `Backup`/`ImportResult` are named identically across tasks. Settings exist only in `SettingsStore`. Day mood is set with `setDayMood(level: Int)` and cleared with `clearDayMood`.
+- **Type consistency:** `JournalRepository`, `SettingsStore`/`AppSettings`/`RelockAfter`/`ThemeMode`/`ColorTheme`, `MoodResolver`, `DayOverview`, `DayUi`, `MoodUi`, `Backup`/`ImportResult` are named identically across tasks. Settings exist only in `SettingsStore`. Day mood is set with `setDayMood(level: Int)` and cleared with `clearDayMood`.
 - **Review Focus → tests:**
   - Empty states: Tasks 5, 6 (UI tests), 8 (all-null month), 9 (no match).
   - Day boundary: Task 2 (23:59/00:01), Task 5 (midnight rollover).

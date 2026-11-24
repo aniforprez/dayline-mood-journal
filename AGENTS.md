@@ -4,7 +4,7 @@
 - **Rules:**
   - Settings are stored only in `SettingsStore` (DataStore).
   - The app never depends on Realm; that lives in `tools/writeaday-converter`.
-  - No network, no accounts, all data stays on the device.
+  - No custom server, no app accounts, no network calls from the app. Data leaves the device only when the user exports JSON, opts in to Android's own cloud backup, or uses Android's phone-to-phone transfer.
   - Entry text is plain.
   - Tests come first, then the code.
   - Generated build files come only from their commands: the Gradle wrapper from `./gradlew wrapper --gradle-version <x>`, and any lockfiles or verification metadata from `--write-locks` / `--write-verification-metadata`. Only build scripts and `gradle/libs.versions.toml` are edited by hand, and a version bump is checked by building.
