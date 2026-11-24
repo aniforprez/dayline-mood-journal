@@ -1,18 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Journal data never leaves the device: exclude everything from cloud backup and device transfer. -->
+<!--
+  Android 12+. Journal data never goes to cloud backup (Task 15 adds an opt-in).
+  Device-to-device transfer carries only the Room database and the DataStore directory.
+-->
 <data-extraction-rules>
   <cloud-backup>
-    <exclude domain="root" />
-    <exclude domain="file" />
-    <exclude domain="database" />
-    <exclude domain="sharedpref" />
-    <exclude domain="external" />
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+    <exclude domain="device_root" path="." />
+    <exclude domain="device_file" path="." />
+    <exclude domain="device_database" path="." />
+    <exclude domain="device_sharedpref" path="." />
   </cloud-backup>
   <device-transfer>
-    <exclude domain="root" />
-    <exclude domain="file" />
-    <exclude domain="database" />
-    <exclude domain="sharedpref" />
-    <exclude domain="external" />
+    <!-- Having includes means everything not listed here is left out. -->
+    <include domain="database" path="." />
+    <include domain="file" path="datastore" />
   </device-transfer>
 </data-extraction-rules>

@@ -40,6 +40,11 @@ private val topLevelDestinations =
         TopLevelDestination(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings),
     )
 
+private val tabRoutes = topLevelDestinations.map { it.route }.toSet()
+
+/** The bottom bar is only shown on the four tab routes. */
+internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
+
 @Composable
 fun NavGraph(modifier: Modifier = Modifier) {
     val navController = rememberNavController()
@@ -49,20 +54,22 @@ fun NavGraph(modifier: Modifier = Modifier) {
     Scaffold(
         modifier = modifier,
         bottomBar = {
-            NavigationBar {
-                topLevelDestinations.forEach { destination ->
-                    NavigationBarItem(
-                        selected = currentDestination?.hierarchy?.any { it.route == destination.route } == true,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(destination.icon, contentDescription = null) },
-                        label = { Text(stringResource(destination.labelRes)) },
-                    )
+            if (showsBottomBar(currentDestination?.route)) {
+                NavigationBar {
+                    topLevelDestinations.forEach { destination ->
+                        NavigationBarItem(
+                            selected = currentDestination?.hierarchy?.any { it.route == destination.route } == true,
+                            onClick = {
+                                navController.navigate(destination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(destination.icon, contentDescription = null) },
+                            label = { Text(stringResource(destination.labelRes)) },
+                        )
+                    }
                 }
             }
         },
@@ -76,6 +83,14 @@ fun NavGraph(modifier: Modifier = Modifier) {
             composable(Routes.CALENDAR) { EmptyScreen() }
             composable(Routes.MOOD) { EmptyScreen() }
             composable(Routes.SETTINGS) { EmptyScreen() }
+            // Placeholders; later tasks replace these (and refine the parameterised routes).
+            composable(Routes.DAY) { EmptyScreen() }
+            composable(Routes.EDITOR) { EmptyScreen() }
+            composable(Routes.SEARCH) { EmptyScreen() }
+            composable(Routes.LOCK) { EmptyScreen() }
+            composable(Routes.IMPORT) { EmptyScreen() }
+            composable(Routes.EXPORT) { EmptyScreen() }
+            composable(Routes.ONBOARDING) { EmptyScreen() }
         }
     }
 }
