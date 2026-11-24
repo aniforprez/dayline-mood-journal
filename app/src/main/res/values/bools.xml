@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Android 11 and older: no backup or transfer at all, independent of backup_rules.xml. -->
+  <bool name="allow_backup">false</bool>
+</resources>

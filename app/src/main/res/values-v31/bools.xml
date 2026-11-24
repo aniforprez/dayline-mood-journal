@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Android 12+: required for device-to-device transfer; data_extraction_rules.xml excludes cloud backup. -->
+  <bool name="allow_backup">true</bool>
+</resources>
