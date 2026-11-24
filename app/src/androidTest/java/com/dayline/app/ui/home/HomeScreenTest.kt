@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -91,13 +92,33 @@ class HomeScreenTest {
     }
 
     private fun assertStripDaysAtLeast48dpAtWidth(width: Int) {
-        show(modifier = Modifier.size(width.dp, 640.dp))
+        show(ui(week = week(counts = List(7) { 3 })), modifier = Modifier.size(width.dp, 640.dp))
         val days = rule.onAllNodesWithTag("weekDay")
         days.assertCountEquals(7)
         repeat(7) { days[it].assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp) }
         days[6].assertIsDisplayed() // today is visible without scrolling
         val strip = rule.onNodeWithTag("weekStrip").getUnclippedBoundsInRoot()
         assertTrue(days[6].getUnclippedBoundsInRoot().right <= strip.right + 0.5.dp)
+
+        // The painted highlight is inset 4dp inside the tap target, so it never touches the screen edge.
+        val cell = days[6].getUnclippedBoundsInRoot()
+        val highlights = rule.onAllNodes(hasTestTag("dayHighlight"), useUnmergedTree = true)
+        val highlight = highlights[6].getUnclippedBoundsInRoot()
+        assertEquals(4f, (highlight.left - cell.left).value, 0.5f)
+        assertEquals(4f, (cell.right - highlight.right).value, 0.5f)
+        assertTrue(strip.right - highlight.right >= 3.5.dp)
+        // Three pips still fit inside it.
+        val pips = rule.onAllNodes(hasTestTag("pip"), useUnmergedTree = true)
+        repeat(3) {
+            val pip = pips[18 + it].getUnclippedBoundsInRoot()
+            assertTrue(pip.left >= highlight.left && pip.right <= highlight.right)
+        }
+    }
+
+    @Test
+    fun moodLineKeepsA48dpTouchHeight() {
+        show()
+        rule.onNodeWithText("No mood yet today").assertHeightIsAtLeast(48.dp)
     }
 
     @Test
@@ -112,13 +133,63 @@ class HomeScreenTest {
         val strip = rule.onNodeWithTag("weekStrip")
         val first = rule.onAllNodesWithTag("weekDay")[0]
         val today = rule.onAllNodesWithTag("weekDay")[6]
-        // Opens scrolled to today: the first day is partly off the left edge, today ends at the right edge.
+        // Opens scrolled to today: the first day is off the left edge and today ends 12dp (the end padding,
+        // part of the scrolled content) short of the right edge.
         assertTrue(first.getUnclippedBoundsInRoot().left < strip.getUnclippedBoundsInRoot().left)
-        assertTrue(today.getUnclippedBoundsInRoot().right <= strip.getUnclippedBoundsInRoot().right + 0.5.dp)
+        assertEquals(12f, (strip.getUnclippedBoundsInRoot().right - today.getUnclippedBoundsInRoot().right).value, 0.5f)
         strip.performTouchInput { swipeRight() }
         rule.waitForIdle()
-        assertEquals(strip.getUnclippedBoundsInRoot().left.value, first.getUnclippedBoundsInRoot().left.value, 0.5f)
+        // Scrolled back to the start: the first day is 12dp in, so the padding scrolls with the content.
+        assertEquals(12f, (first.getUnclippedBoundsInRoot().left - strip.getUnclippedBoundsInRoot().left).value, 0.5f)
     }
+
+    @Test
+    fun at360dpTheStripFitsWithoutScrollingAnd12dpPaddingEitherSide() {
+        show(modifier = Modifier.size(360.dp, 640.dp))
+        val strip = rule.onNodeWithTag("weekStrip")
+        val first = rule.onAllNodesWithTag("weekDay")[0]
+        val last = rule.onAllNodesWithTag("weekDay")[6]
+
+        fun insets() =
+            strip.getUnclippedBoundsInRoot().let { s ->
+                (first.getUnclippedBoundsInRoot().left - s.left).value to
+                    (s.right - last.getUnclippedBoundsInRoot().right).value
+            }
+        assertEquals(12f, insets().first, 0.5f)
+        assertEquals(12f, insets().second, 0.5f)
+        repeat(7) { rule.onAllNodesWithTag("weekDay")[it].assertWidthIsAtLeast(48.dp) }
+        strip.performTouchInput { swipeLeft() }
+        strip.performTouchInput { swipeRight() }
+        rule.waitForIdle()
+        assertEquals(12f, insets().first, 0.5f) // nothing scrolled
+        assertEquals(12f, insets().second, 0.5f)
+    }
+
+    private fun assertStripFitsAt360dpWithDensity(density: Float) {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(density)) {
+                DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                    HomeContent(ui(), emptyFlow(), {}, {}, {}, Modifier.size(360.dp, 640.dp))
+                }
+            }
+        }
+        val strip = rule.onNodeWithTag("weekStrip").getUnclippedBoundsInRoot()
+        val first = rule.onAllNodesWithTag("weekDay")[0].getUnclippedBoundsInRoot()
+        assertEquals("density $density", 12f, (first.left - strip.left).value, 0.5f)
+        repeat(7) { rule.onAllNodesWithTag("weekDay")[it].assertWidthIsAtLeast(48.dp) }
+    }
+
+    @Test
+    fun at360dpTheStripStillFitsAtDensity1_75() = assertStripFitsAt360dpWithDensity(1.75f)
+
+    @Test
+    fun at360dpTheStripStillFitsAtDensity2_625() = assertStripFitsAt360dpWithDensity(2.625f)
+
+    @Test
+    fun at360dpTheStripStillFitsAtDensity2_75() = assertStripFitsAt360dpWithDensity(2.75f)
+
+    @Test
+    fun at360dpTheStripStillFitsAtDensity3_0() = assertStripFitsAt360dpWithDensity(3.0f)
 
     @Test
     fun tappingADayEmitsItsDate() {

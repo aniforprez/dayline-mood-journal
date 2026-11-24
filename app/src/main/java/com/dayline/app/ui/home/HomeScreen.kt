@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +61,10 @@ import java.time.format.FormatStyle
 
 private val MinTouchTarget = 48.dp
 private val ScreenPadding = 16.dp
+
+/** Space above the first card or the empty state; the emoji buttons add about 7dp of their own above it. */
+private val FeedGap = 8.dp
+private val CardGap = 20.dp
 
 /** Home tab: wires [HomeViewModel] to [HomeContent]. */
 @Composable
@@ -112,9 +116,12 @@ fun HomeContent(
                     top = ScreenPadding,
                     bottom = ScreenPadding + BottomBarMetrics.BUTTON_PROTRUSION,
                 ),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            item { Header(state.todayDate, Modifier.padding(horizontal = ScreenPadding)) }
+            // Gaps are set per item, not by the list, because the touch targets (mood line, emoji buttons) carry
+            // their own padding: the visible gaps between mood line, label, emoji row and feed are all 11-15dp.
+            item {
+                Header(state.todayDate, Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = 20.dp))
+            }
             item { WeekStrip(state.week, onDayClick) }
             item {
                 TodayMoodLine(
@@ -125,10 +132,15 @@ fun HomeContent(
             }
             item { MoodRow(onCheckIn, Modifier.padding(horizontal = ScreenPadding)) }
             if (state.todayEntries.isEmpty()) {
-                item { EmptyState(Modifier.padding(horizontal = ScreenPadding)) }
+                item { EmptyState(Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = FeedGap)) }
             } else {
-                items(state.todayEntries, key = { it.id }) {
-                    EntryCard(it, timeFormat, Modifier.padding(horizontal = ScreenPadding))
+                itemsIndexed(state.todayEntries, key = { _, entry -> entry.id }) { index, entry ->
+                    val top = if (index == 0) FeedGap else CardGap
+                    EntryCard(
+                        entry,
+                        timeFormat,
+                        Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = top),
+                    )
                 }
             }
         }
@@ -277,7 +289,7 @@ private fun MoodButton(
 @Composable
 private fun EmptyState(modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.fillMaxWidth().testTag("emptyState").padding(vertical = 24.dp),
+        modifier = modifier.fillMaxWidth().testTag("emptyState").padding(bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

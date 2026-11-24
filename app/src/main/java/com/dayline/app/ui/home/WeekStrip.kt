@@ -3,6 +3,8 @@ package com.dayline.app.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -27,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -35,6 +39,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dayline.app.R
 import com.dayline.app.domain.DayOverview
@@ -44,10 +50,15 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
+import kotlin.math.ceil
 
 private const val MAX_PIPS = 3
 private const val FAINT_ALPHA = 0.4f
 private val MinTouchTarget = 48.dp
+private val HighlightInset = 4.dp
+
+/** With the 4dp highlight inset, the painted highlight's edge lines up with the 16dp text margin. */
+private val StripPadding = 12.dp
 
 /**
  * The last seven days: weekday letter, mood emoji and entry pips. The last day is today.
@@ -64,14 +75,18 @@ fun WeekStrip(
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        // Seven equal cells fill the width; when that would make them narrower than a touch target, they
-        // stay at the minimum and the strip scrolls, starting at today (the last day).
-        val cellWidth = maxOf(MinTouchTarget, maxWidth / week.size.coerceAtLeast(1))
+        // Seven equal cells fill the width between the start and end padding; when they would be narrower than a
+        // touch target, they stay at the minimum and the strip scrolls, starting at today (the last day). The
+        // padding is part of the scrolled content.
+        val density = LocalDensity.current
+        val count = week.size.coerceAtLeast(1)
+        val metrics =
+            remember(constraints.maxWidth, density, count) { stripMetrics(constraints.maxWidth, count, density) }
         val scroll = rememberScrollState()
         LaunchedEffect(scroll) {
             snapshotFlow { scroll.maxValue }.first { it > 0 }.let { scroll.scrollTo(it) }
         }
-        Row(Modifier.testTag("weekStrip").horizontalScroll(scroll)) {
+        Row(Modifier.testTag("weekStrip").horizontalScroll(scroll).padding(horizontal = metrics.padding)) {
             week.forEach { day ->
                 val isToday = day.date == today
                 val moodLevel = day.moodLevel?.let { MoodLevels.of(it) }
@@ -93,12 +108,42 @@ fun WeekStrip(
                     description =
                         if (isToday) stringResource(R.string.strip_today_prefix, description) else description,
                     onClick = { onDayClick(day.date) },
-                    modifier = Modifier.width(cellWidth),
+                    modifier = Modifier.width(metrics.cellWidth),
                 )
             }
         }
     }
 }
+
+/** Cell width and start/end padding of the strip. */
+internal data class StripMetrics(
+    val cellWidth: Dp,
+    val padding: Dp,
+)
+
+/**
+ * Lays out [count] cells in [widthPx], working in whole pixels so rounding can never push the cells below
+ * 48dp or make a strip that should fit (7 x 48dp + 2 x 12dp = 360dp) scroll by a pixel. When the cells at their
+ * minimum plus the full padding do not fit (less a pixel of rounding per cell), the padding stays at 12dp, the
+ * cells stay at 48dp and the strip scrolls. Otherwise the cells share the width; if only rounding is short, the
+ * padding gives up those few pixels.
+ */
+internal fun stripMetrics(
+    widthPx: Int,
+    count: Int,
+    density: Density,
+): StripMetrics =
+    with(density) {
+        val minCellPx = ceil(MinTouchTarget.toPx()).toInt()
+        val padPx = StripPadding.roundToPx()
+        val spare = widthPx - count * minCellPx
+        if (spare < 2 * padPx - count) {
+            StripMetrics(minCellPx.toDp(), padPx.toDp())
+        } else {
+            val usedPad = minOf(padPx, spare / 2)
+            StripMetrics(maxOf(minCellPx, (widthPx - 2 * usedPad) / count).toDp(), usedPad.toDp())
+        }
+    }
 
 @Composable
 private fun DayCell(
@@ -110,17 +155,44 @@ private fun DayCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val contentColor = if (isToday) colors.onPrimaryContainer else colors.onSurfaceVariant
-    Column(
+    // The whole cell is the tap target; only the painted highlight (and its ripple) is inset from the cell edges.
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
         modifier =
             modifier
                 .testTag("weekDay")
                 .heightIn(min = MinTouchTarget)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics { contentDescription = description },
+    ) {
+        DayCellContent(weekday, emoji, pips, isToday, interactionSource)
+    }
+}
+
+@Composable
+private fun DayCellContent(
+    weekday: String,
+    emoji: String?,
+    pips: Int,
+    isToday: Boolean,
+    interactionSource: MutableInteractionSource,
+) {
+    val colors = MaterialTheme.colorScheme
+    val contentColor = if (isToday) colors.onPrimaryContainer else colors.onSurfaceVariant
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = HighlightInset)
+                .testTag("dayHighlight")
+                .heightIn(min = MinTouchTarget)
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (isToday) colors.primaryContainer else colors.background)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = description }
+                .indication(interactionSource, ripple())
                 .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
