@@ -103,26 +103,33 @@ fun HomeContent(
     ConfirmationSnackbars(confirmations, snackbarHostState, timeFormat, onUndo)
 
     Box(modifier.fillMaxSize()) {
+        // No horizontal content padding: the week strip uses the full screen width and every other item
+        // pads itself. The bottom padding clears the + button, which rises above the bar into the content.
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag("homeList"),
             contentPadding =
                 PaddingValues(
-                    start = ScreenPadding,
-                    end = ScreenPadding,
                     top = ScreenPadding,
-                    // Clears the + button, which rises above the bar into the content area.
                     bottom = ScreenPadding + BottomBarMetrics.BUTTON_PROTRUSION,
                 ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            item { Header(state.todayDate) }
+            item { Header(state.todayDate, Modifier.padding(horizontal = ScreenPadding)) }
             item { WeekStrip(state.week, onDayClick) }
-            item { TodayMoodLine(state, onClick = { onDayClick(state.todayDate) }) }
-            item { MoodRow(onCheckIn) }
+            item {
+                TodayMoodLine(
+                    state,
+                    onClick = { onDayClick(state.todayDate) },
+                    modifier = Modifier.padding(horizontal = ScreenPadding),
+                )
+            }
+            item { MoodRow(onCheckIn, Modifier.padding(horizontal = ScreenPadding)) }
             if (state.todayEntries.isEmpty()) {
-                item { EmptyState() }
+                item { EmptyState(Modifier.padding(horizontal = ScreenPadding)) }
             } else {
-                items(state.todayEntries, key = { it.id }) { EntryCard(it, timeFormat) }
+                items(state.todayEntries, key = { it.id }) {
+                    EntryCard(it, timeFormat, Modifier.padding(horizontal = ScreenPadding))
+                }
             }
         }
         SnackbarHost(
@@ -139,7 +146,7 @@ fun HomeContent(
 private fun ConfirmationSnackbars(
     confirmations: Flow<CheckInConfirmation>,
     snackbarHostState: SnackbarHostState,
-    timeFormat: DateTimeFormatter,
+    timeFormat: TimeOfDayFormatter,
     onUndo: (Long) -> Unit,
 ) {
     val resources = LocalResources.current
@@ -163,24 +170,24 @@ private fun ConfirmationSnackbars(
 
 /** Times in the user's locale and 12/24-hour setting. */
 @Composable
-private fun rememberTimeFormatter(): DateTimeFormatter {
+private fun rememberTimeFormatter(): TimeOfDayFormatter {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val is24Hour = DateFormat.is24HourFormat(context)
-    return remember(locale, is24Hour) {
-        val pattern = DateFormat.getBestDateTimePattern(locale, if (is24Hour) "Hm" else "hm")
-        DateTimeFormatter.ofPattern(pattern, locale)
-    }
+    return remember(locale, is24Hour) { TimeOfDayFormatter(locale, is24Hour) }
 }
 
 @Composable
-private fun Header(date: LocalDate) {
+private fun Header(
+    date: LocalDate,
+    modifier: Modifier = Modifier,
+) {
     val locale = LocalConfiguration.current.locales[0]
     val dateText =
         remember(date, locale) {
             DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(date)
         }
-    Column {
+    Column(modifier) {
         Text(
             text = stringResource(R.string.home_title),
             style = MaterialTheme.typography.headlineMedium,
@@ -198,6 +205,7 @@ private fun Header(date: LocalDate) {
 private fun TodayMoodLine(
     state: HomeUi,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val mood = state.todayMood?.let { MoodLevels.of(it) }
     val text =
@@ -211,7 +219,7 @@ private fun TodayMoodLine(
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurface,
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .heightIn(min = MinTouchTarget)
                 .clickable(
@@ -223,8 +231,11 @@ private fun TodayMoodLine(
 }
 
 @Composable
-private fun MoodRow(onCheckIn: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun MoodRow(
+    onCheckIn: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = stringResource(R.string.home_feeling_now),
             style = MaterialTheme.typography.labelLarge,
@@ -264,9 +275,9 @@ private fun MoodButton(
 }
 
 @Composable
-private fun EmptyState() {
+private fun EmptyState(modifier: Modifier = Modifier) {
     Column(
-        modifier = Modifier.fillMaxWidth().testTag("emptyState").padding(vertical = 24.dp),
+        modifier = modifier.fillMaxWidth().testTag("emptyState").padding(vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -287,10 +298,11 @@ private fun EmptyState() {
 @Composable
 private fun EntryCard(
     entry: EntryEntity,
-    timeFormat: DateTimeFormatter,
+    timeFormat: TimeOfDayFormatter,
+    modifier: Modifier = Modifier,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

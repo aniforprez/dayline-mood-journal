@@ -11,16 +11,19 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.dayline.app.data.db.EntryEntity
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
@@ -84,6 +88,36 @@ class HomeScreenTest {
     fun stripShowsSevenDays() {
         show()
         rule.onAllNodesWithTag("weekDay").assertCountEquals(7)
+    }
+
+    private fun assertStripDaysAtLeast48dpAtWidth(width: Int) {
+        show(modifier = Modifier.size(width.dp, 640.dp))
+        val days = rule.onAllNodesWithTag("weekDay")
+        days.assertCountEquals(7)
+        repeat(7) { days[it].assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp) }
+        days[6].assertIsDisplayed() // today is visible without scrolling
+        val strip = rule.onNodeWithTag("weekStrip").getUnclippedBoundsInRoot()
+        assertTrue(days[6].getUnclippedBoundsInRoot().right <= strip.right + 0.5.dp)
+    }
+
+    @Test
+    fun stripDaysAreAtLeast48dpWideAt320dp() = assertStripDaysAtLeast48dpAtWidth(320)
+
+    @Test
+    fun stripDaysAreAtLeast48dpWideAt360dp() = assertStripDaysAtLeast48dpAtWidth(360)
+
+    @Test
+    fun stripScrollsHorizontallyWhenSevenTargetsDoNotFit() {
+        show(modifier = Modifier.size(320.dp, 640.dp))
+        val strip = rule.onNodeWithTag("weekStrip")
+        val first = rule.onAllNodesWithTag("weekDay")[0]
+        val today = rule.onAllNodesWithTag("weekDay")[6]
+        // Opens scrolled to today: the first day is partly off the left edge, today ends at the right edge.
+        assertTrue(first.getUnclippedBoundsInRoot().left < strip.getUnclippedBoundsInRoot().left)
+        assertTrue(today.getUnclippedBoundsInRoot().right <= strip.getUnclippedBoundsInRoot().right + 0.5.dp)
+        strip.performTouchInput { swipeRight() }
+        rule.waitForIdle()
+        assertEquals(strip.getUnclippedBoundsInRoot().left.value, first.getUnclippedBoundsInRoot().left.value, 0.5f)
     }
 
     @Test
@@ -216,7 +250,7 @@ class HomeScreenTest {
             }
         }
         rule.onAllNodesWithTag("weekDay").assertCountEquals(7)
-        val list = rule.onNode(hasScrollAction())
+        val list = rule.onNodeWithTag("homeList")
         list.performScrollToNode(hasContentDescription("Check in: Great"))
         rule.onNodeWithContentDescription("Check in: Great").assertIsDisplayed()
         list.performScrollToNode(hasText("Long walk after lunch.", substring = true))
