@@ -308,11 +308,11 @@ git commit -m "feat: add theme, settings store and navigation shell"
 
 **Interfaces:**
 - Consumes: `JournalRepository` (Task 2), `DayOverviewBuilder` (Task 3), `Routes` (Task 1).
-- Produces: `HomeViewModel` with `state: StateFlow<HomeUi>`; `data class HomeUi(val week: List<DayOverview>, val todayEntries: List<EntryEntity>, val todayMood: Int?, val todayDate: LocalDate)`; `WeekStrip` composable taking `week: List<DayOverview>` and `onDayClick: (LocalDate) -> Unit`.
+- Produces: `HomeViewModel` with `state: StateFlow<HomeUi>`; `data class HomeUi(val week: List<DayOverview>, val todayEntries: List<EntryEntity>, val todayMood: Int?, val todayMoodIsExplicit: Boolean, val todayDate: LocalDate)`; `HomeViewModel.checkIn(level: Int)` and `undoCheckIn(id: Long)`; `WeekStrip` composable taking `week: List<DayOverview>` and `onDayClick: (LocalDate) -> Unit`.
 
 - [ ] **Step 1: Write the failing tests**
 
-ViewModel: given a repository with entries/check-ins across the last 7 days, `state.week` has 7 `DayOverview`s ending today, pips reflect entry counts, and the effective mood is correct. With an injected `Clock`, advancing past midnight moves `todayDate` and the strip forward by one day without recreating the ViewModel. An empty repository yields an empty-state `HomeUi`. UI test: the strip shows 7 days; tapping a day emits the date; the empty state renders with no data.
+ViewModel: given a repository with entries/check-ins across the last 7 days, `state.week` has 7 `DayOverview`s ending today, pips reflect entry counts, and the effective mood is correct. With an injected `Clock`, advancing past midnight moves `todayDate` and the strip forward by one day without recreating the ViewModel. An empty repository yields an empty-state `HomeUi`. A mood tap adds a check-in with the clock's date and time (both from one reading) and never writes `day_moods`; Undo deletes exactly that check-in; a tap while the day mood is explicit leaves the day's mood unchanged. UI test: the strip shows 7 days; tapping a day emits the date; the empty state renders with no data; tapping a mood shows the confirmation with Undo, and no emoji stays selected; the + button shows on the four tabs only and opens the editor.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -321,7 +321,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement `HomeViewModel`, `WeekStrip`, `HomeScreen`**
 
-Week strip cells: weekday letter, mood emoji, entry pips (one per entry, capped at three, empty days show a faint pip). Below: today's mood row and today's entries. Empty state when there are no entries. `HomeViewModel` takes a `java.time.Clock` and re-derives "today" when the date changes (a ticker that wakes at the next midnight, plus a check on resume).
+Week strip cells: weekday letter, mood emoji, entry pips (one per entry, capped at three, empty days show a faint pip). Below: the day's mood ("Today: 😐 · set by you" or "Today: 🤩 · latest check-in"; tapping opens the Day screen), then a "How are you feeling now?" row of five emoji that each add a check-in for the current time, confirmed with "Checked in 🤩 at 20:00" and Undo. The row never shows a selection. Then today's entries. Empty state when there are no entries. The bottom bar has a notched center + button (two tabs on each side) that opens the editor; it shows on the four tab screens only. On Home it starts an entry for today. `HomeViewModel` takes a `java.time.Clock` and re-derives "today" when the date changes (a ticker that wakes at the next midnight, plus a check on resume).
 
 - [ ] **Step 4: Run tests to verify they pass**
 
@@ -370,7 +370,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement the day screen and editor**
 
-Day: a day-mood card (effective emoji, "auto · from last check-in" or "set for the day", tappable to override or clear) and a timeline of check-ins (rows) and entries (cards). Linked items show the other's emoji. Editor: date/time, plain text, mood row (attach an existing check-in or add a new one). Empty day state.
+Day: a day-mood card (effective emoji, "auto · from last check-in" or "set for the day", tappable to override or clear) and a timeline of check-ins (rows) and entries (cards). Linked items show the other's emoji. The day screen can also add a check-in with a chosen time, so past days can be backfilled. Editor: date/time, plain text, mood row (attach an existing check-in or add a new one). Empty day state.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
@@ -408,7 +408,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement the calendar**
 
-Month pager (`‹ November 2026 ›`), 7-column grid, each cell shows the date number, a small mood emoji, and entry pips. Below: the selected day's entries. Tapping an empty day opens the editor for that date (backfill). Tapping a day with entries opens the day screen.
+Month pager (`‹ November 2026 ›`), 7-column grid, each cell shows the date number, a small mood emoji, and entry pips. Below: the selected day's entries. Tapping an empty day opens the editor for that date (backfill). The bar's + button uses the selected day here. Tapping a day with entries opens the day screen.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
