@@ -35,6 +35,7 @@ The plan departs from the spec in these places. The plan wins; update the spec w
 - **App lock on return:** the spec only mentions the lock at start. The plan adds a "Re-lock after" setting: Immediately, 5 minutes (default), 15 minutes, or Only when the app restarts.
 - **JSON import:** the spec says import "restores" the export file. Import merges into existing data instead. Duplicates are skipped, existing data wins on conflicts, and importing the same file twice changes nothing.
 - **Writeaday import:** the spec has the app read the `.realm` file with the Realm SDK. The Realm Kotlin SDK stopped at 3.0.0 (Oct 2024, Kotlin 2.0.x), and the community forks reach Kotlin 2.2.x at most. So a separate desktop converter reads the `.realm` file and writes a Dayline JSON backup, which the app merges in. The app stays on the latest Kotlin and ships no Realm native library.
+- **Timelines:** the spec's Home shows today's mood and entries, and its Day timeline shows linked check-ins as their own items. Home and Day share one timeline, Home has no separate mood line, and a linked check-in appears only on its entry's card.
 - **Export destination:** the spec says the share sheet. Export uses the system "save to" picker (SAF `CreateDocument`), which reaches Drive, Files, and other providers without a `FileProvider`.
 
 ## Environment Setup (do this once, before Task 1)
@@ -361,7 +362,7 @@ class EditorViewModel(repository): fun load(entryId: Long); fun save(date, time,
 
 - [ ] **Step 1: Write the failing tests**
 
-DayViewModel: merges check-ins and entries into one chronological list; linked entries carry the check-in level; `setDayMood` writes `day_moods`; `clearDayMood()` deletes the row. EditorViewModel: `save` inserts and links; `attachCheckin` enforces one-to-one; changing an existing entry's date moves its linked check-in to the same date (time unchanged). DayViewModel on an empty day yields `items = []` and the UI test shows the empty state.
+Timeline builder: merges check-ins and entries into one chronological list (ties in a stable order); linked entries carry the check-in level and the linked check-in has no row. Home shows it too. Delete and Undo of an entry or check-in restore the row, its ID and its link. Repository: linking to a missing check-in throws and keeps the existing link; `updateEntry` bumps `updatedAt`. `setDayMood` writes `day_moods`; `clearDayMood()` deletes the row. EditorViewModel: `save` inserts and links; `attachCheckin` enforces one-to-one; changing an existing entry's date moves its linked check-in to the same date (time unchanged). DayViewModel on an empty day yields `items = []` and the UI test shows the empty state.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -370,7 +371,9 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement the day screen and editor**
 
-Day: a day-mood card (effective emoji, "auto · from last check-in" or "set for the day", tappable to override or clear) and a timeline of check-ins (rows) and entries (cards). Linked items show the other's emoji. The day screen can also add a check-in with a chosen time, so past days can be backfilled. Editor: date/time, plain text, mood row (attach an existing check-in or add a new one). Empty day state.
+Timeline (shared by Home and Day, oldest first): unlinked check-ins are small rows (emoji, time) and entries are cards (time, text), interleaved by time. A linked check-in shows as the emoji on its entry's card and has no row of its own. Long-press on either offers delete, immediate with Undo that also restores the link; deleting an entry keeps its check-in, which then shows as a row. Tapping an entry opens it in the editor. Home drops the "Today: 😐 · set by you / latest check-in" line and shows today's timeline instead of entries only, with the empty state only when there are no check-ins or entries. When the day mood is explicit, Home's confirmation adds "today stays 😐".
+
+Day: a day-mood card (effective emoji, "auto · from last check-in" or "set for the day", tappable to override or clear) above the timeline. The day screen can also add a check-in with a chosen time, so past days can be backfilled. Editor: date/time, plain text, mood row (attach an existing check-in or add a new one), and a Save button. Leaving with unsaved changes asks before discarding. Unsaved text survives rotation and process death. A blank entry can't be saved, and future dates or times aren't allowed. Empty day state.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
