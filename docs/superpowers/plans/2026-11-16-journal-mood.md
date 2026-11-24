@@ -729,6 +729,18 @@ A standalone desktop command-line tool that reads a Writeaday `.realm` backup an
 
 ---
 
+## Before the first Play Store release
+
+"Dayline" and `com.dayline.app` are working names. These steps are blocking: the application ID is permanent once the app is published. Needs the user's decision; not part of the Task 1–13 run.
+
+- [ ] Choose the final app name and application ID with the user. Check that the name is free on Play and the ID is not already taken.
+- [ ] Rename in its own branch: `applicationId`, `namespace` and the Kotlin package, `app_name`, code names (`DaylineTheme`, `DaylineApp`, `DaylineTileService`, `DaylineShortcuts`), the export file name, the converter's package and README, and `AGENTS.md`.
+- [ ] Keep the backup JSON format unchanged, so backups made under the old name still import.
+- [ ] Move existing data: a new application ID installs as a separate app. Export a JSON backup from the old install, import it into the new one, and check the counts before uninstalling the old app.
+- [ ] Run the full check and `connectedDebugAndroidTest`. Search the repo, ignoring case, for leftover `dayline` references.
+
+---
+
 ## Self-Review
 
 - **Spec coverage:** goals map to tasks — entries (2, 6), mood + day mood (2, 3, 6, 8), home/week strip (5), calendar (7), mood grid + trend (8), search (9), reminder (10), lock (11), Writeaday import via converter + JSON portability (12, 14), shortcut/tile (13). Non-goals are absent by design.
