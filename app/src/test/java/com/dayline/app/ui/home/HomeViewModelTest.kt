@@ -1,0 +1,287 @@
+package com.dayline.app.ui.home
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.data.JournalRepository
+import com.dayline.app.data.db.AppDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+
+/** A clock driven by the test scheduler's virtual time. Counts how often it is read. */
+private class TestClock(
+    private val scheduler: TestCoroutineScheduler,
+    private val start: Instant,
+    @Volatile var zoneId: ZoneId = ZoneOffset.UTC,
+) : Clock() {
+    @Volatile
+    var reads = 0
+        private set
+
+    override fun getZone(): ZoneId = zoneId
+
+    override fun withZone(zone: ZoneId): Clock = error("not used")
+
+    override fun instant(): Instant {
+        reads++
+        return start.plusMillis(scheduler.currentTime)
+    }
+}
+
+/**
+ * These tests use `runBlocking` and move virtual time by hand: Room answers on its own threads, and
+ * `runTest` would race the midnight ticker's virtual time ahead while it waits for them.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class HomeViewModelTest {
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val scope = CoroutineScope(dispatcher + SupervisorJob())
+    private lateinit var db: AppDatabase
+    private lateinit var repo: JournalRepository
+
+    private val monday = LocalDate.of(2026, 11, 23)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        repo = JournalRepository(db)
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        db.close()
+        Dispatchers.resetMain()
+    }
+
+    /** 20:00 UTC on [monday]; four hours before midnight. */
+    private fun clock(zone: ZoneId = ZoneOffset.UTC) =
+        TestClock(dispatcher.scheduler, monday.atTime(20, 0).toInstant(ZoneOffset.UTC), zone)
+
+    private fun advance(by: Duration) {
+        dispatcher.scheduler.advanceTimeBy(by.inWholeMilliseconds)
+        dispatcher.scheduler.runCurrent()
+    }
+
+    private fun collect(vm: HomeViewModel): Job = scope.launch { vm.state.collect {} }
+
+    private suspend fun HomeViewModel.awaitState(predicate: (HomeUi) -> Boolean): HomeUi =
+        withContext(Dispatchers.Default) {
+            withTimeoutOrNull(10.seconds) { state.first(predicate) } ?: error("Timed out; last state: ${state.value}")
+        }
+
+    @Test
+    fun emptyRepositoryYieldsEmptyStateForTheLastSevenDays() =
+        runBlocking {
+            val vm = HomeViewModel(repo, clock())
+            val ui = vm.awaitState { it.week.size == 7 }
+            assertEquals(monday, ui.todayDate)
+            assertEquals(monday.minusDays(6), ui.week.first().date)
+            assertEquals(monday, ui.week.last().date)
+            assertTrue(ui.week.all { it.entryCount == 0 && it.moodLevel == null && !it.isExplicit })
+            assertTrue(ui.todayEntries.isEmpty())
+            assertNull(ui.todayMood)
+            assertFalse(ui.todayMoodIsExplicit)
+        }
+
+    @Test
+    fun weekHasSevenDaysEndingTodayWithCountsAndEffectiveMoods() =
+        runBlocking {
+            val t = LocalTime.of(8, 0)
+            repo.addEntry(monday, LocalTime.of(13, 0), "second")
+            repo.addEntry(monday, t, "first")
+            repo.addEntry(monday.minusDays(1), t, "yesterday")
+            repo.addEntry(monday.minusDays(6), t, "oldest in window")
+            repo.addEntry(monday.minusDays(7), t, "outside the window")
+            repo.addCheckin(monday, t, 5)
+            repo.addCheckin(monday, LocalTime.of(9, 0), 3)
+            repo.addCheckin(monday.minusDays(2), t, 4)
+            repo.addCheckin(monday.minusDays(1), t, 5)
+            repo.setDayMood(monday.minusDays(1), 2)
+
+            val vm = HomeViewModel(repo, clock())
+            val ui = vm.awaitState { it.week.sumOf { day -> day.entryCount } == 4 && it.todayMood == 3 }
+
+            assertEquals((6 downTo 0L).map { monday.minusDays(it) }, ui.week.map { it.date })
+            assertEquals(listOf(1, 0, 0, 0, 0, 1, 2), ui.week.map { it.entryCount })
+            assertEquals(listOf(null, null, null, null, 4, 2, 3), ui.week.map { it.moodLevel })
+            assertEquals(listOf(false, false, false, false, false, true, false), ui.week.map { it.isExplicit })
+            assertEquals(listOf("first", "second"), ui.todayEntries.map { it.text })
+            assertEquals(3, ui.todayMood)
+            assertFalse(ui.todayMoodIsExplicit)
+        }
+
+    @Test
+    fun explicitDayMoodIsReportedAsExplicit() =
+        runBlocking {
+            repo.addCheckin(monday, LocalTime.of(9, 0), 5)
+            repo.setDayMood(monday, 2)
+            val vm = HomeViewModel(repo, clock())
+            val ui = vm.awaitState { it.todayMood == 2 }
+            assertTrue(ui.todayMoodIsExplicit)
+        }
+
+    @Test
+    fun passingMidnightMovesTodayAndTheStripForwardWithoutRecreatingTheViewModel() =
+        runBlocking {
+            val tomorrow = monday.plusDays(1)
+            repo.addEntry(tomorrow, LocalTime.of(1, 0), "after midnight")
+            val vm = HomeViewModel(repo, clock())
+            collect(vm)
+            val before = vm.awaitState { it.todayDate == monday }
+            assertEquals(monday, before.week.last().date)
+            assertTrue(before.todayEntries.isEmpty())
+
+            advance(4.hours + 1.seconds)
+
+            val ui = vm.awaitState { it.todayDate == tomorrow && it.todayEntries.size == 1 }
+            assertEquals((6 downTo 0L).map { tomorrow.minusDays(it) }, ui.week.map { it.date })
+            assertEquals("after midnight", ui.todayEntries.single().text)
+        }
+
+    @Test
+    fun resumingAfterASystemZoneChangeRereadsToday() =
+        runBlocking {
+            val clock = clock(ZoneOffset.UTC)
+            val vm = HomeViewModel(repo, clock)
+            collect(vm)
+            vm.awaitState { it.todayDate == monday }
+
+            clock.zoneId = ZoneOffset.ofHours(5) // 01:00 the next day
+            vm.refreshToday()
+
+            vm.awaitState { it.todayDate == monday.plusDays(1) }
+            Unit
+        }
+
+    @Test
+    fun theTickerDoesNotRunWhenNothingCollectsTheState() =
+        runBlocking {
+            val clock = clock()
+            val vm = HomeViewModel(repo, clock)
+            val afterConstruction = clock.reads
+            advance(72.hours)
+            assertEquals(afterConstruction, clock.reads)
+
+            val collector = collect(vm)
+            vm.awaitState { it.week.size == 7 }
+            assertTrue(clock.reads > afterConstruction)
+            collector.cancel()
+            advance(10.seconds) // past the subscription timeout
+            val afterStop = clock.reads
+            advance(72.hours)
+            assertEquals(afterStop, clock.reads)
+        }
+
+    @Test
+    fun checkInUsesOneClockReadingAndNeverWritesTheDayMood() =
+        runBlocking {
+            val clock = clock()
+            val vm = HomeViewModel(repo, clock)
+            val before = clock.reads
+
+            vm.checkIn(5).join()
+            val confirmation = vm.confirmations.first()
+
+            assertEquals(1, clock.reads - before)
+            val saved = repo.checkinsFor(monday).first().single()
+            assertEquals(confirmation.checkinId, saved.id)
+            assertEquals(5, saved.level)
+            assertEquals(LocalTime.of(20, 0), saved.time)
+            assertEquals(LocalTime.of(20, 0), confirmation.time)
+            assertEquals(5, confirmation.level)
+            assertNull(repo.dayMood(monday).first())
+        }
+
+    @Test
+    fun checkInKeepsDateAndTimeFromTheSameInstantJustBeforeMidnight() =
+        runBlocking {
+            val clock = clock()
+            val vm = HomeViewModel(repo, clock)
+            advance(4.hours - 1.seconds) // 23:59:59
+            vm.checkIn(2).join()
+            val saved = repo.checkinsFor(monday).first().single()
+            assertEquals(LocalTime.of(23, 59, 59), saved.time)
+        }
+
+    @Test
+    fun tappingWhileTheDayMoodIsExplicitLeavesItUnchanged() =
+        runBlocking {
+            repo.setDayMood(monday, 2)
+            val vm = HomeViewModel(repo, clock())
+            collect(vm)
+
+            vm.checkIn(5).join()
+
+            assertEquals(1, repo.checkinCount())
+            val ui = vm.awaitState { it.todayMood != null }
+            assertEquals(2, ui.todayMood)
+            assertTrue(ui.todayMoodIsExplicit)
+            assertEquals(2, repo.dayMood(monday).first()?.level)
+        }
+
+    @Test
+    fun undoDeletesExactlyTheCheckinAddedByThatTapEvenWhenOthersWereAddedSince() =
+        runBlocking {
+            val vm = HomeViewModel(repo, clock())
+            val ids = mutableListOf<Long>()
+            repeat(3) { level ->
+                vm.checkIn(level + 1).join()
+                ids += vm.confirmations.first().checkinId
+            }
+            assertEquals(3, ids.toSet().size)
+
+            vm.undoCheckIn(ids[1]).join()
+
+            assertEquals(listOf(ids[0], ids[2]), repo.checkinsFor(monday).first().map { it.id })
+        }
+
+    @Test
+    fun undoIsANoOpWhenTheCheckinIsAlreadyGone() =
+        runBlocking {
+            val vm = HomeViewModel(repo, clock())
+            vm.checkIn(4).join()
+            val id = vm.confirmations.first().checkinId
+            vm.checkIn(3).join()
+
+            vm.undoCheckIn(id).join()
+            vm.undoCheckIn(id).join()
+            vm.undoCheckIn(9_999).join()
+
+            assertEquals(listOf(3), repo.checkinsFor(monday).first().map { it.level })
+        }
+}

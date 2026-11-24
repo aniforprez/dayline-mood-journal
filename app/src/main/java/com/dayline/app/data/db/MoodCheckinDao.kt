@@ -16,6 +16,9 @@ interface MoodCheckinDao {
     @Delete
     suspend fun delete(checkin: MoodCheckinEntity)
 
+    @Query("DELETE FROM mood_checkins WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("SELECT * FROM mood_checkins WHERE date = :date ORDER BY time ASC, id ASC")
     fun forDate(date: LocalDate): Flow<List<MoodCheckinEntity>>
 

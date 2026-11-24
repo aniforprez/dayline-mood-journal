@@ -240,6 +240,18 @@ class JournalRepositoryTest {
             assertEquals(0, repo.checkinCount())
         }
 
+    @Test
+    fun deleteCheckinByIdRemovesOnlyThatCheckinAndIgnoresMissingIds() =
+        runTest {
+            val first = repo.addCheckin(day, LocalTime.of(9, 0), 3)
+            val second = repo.addCheckin(day, LocalTime.of(9, 5), 4)
+            repo.deleteCheckinById(first)
+            assertEquals(listOf(second), repo.checkinsFor(day).first().map { it.id })
+            repo.deleteCheckinById(first)
+            repo.deleteCheckinById(9_999)
+            assertEquals(listOf(second), repo.checkinsFor(day).first().map { it.id })
+        }
+
     @Test(expected = SQLiteConstraintException::class)
     fun uniqueIndexRejectsTwoCheckinsForOneEntry() =
         runTest {

@@ -2,12 +2,16 @@ package com.dayline.app
 
 import android.app.Application
 import android.content.Context
+import androidx.room.Room
+import com.dayline.app.data.JournalRepository
+import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.settings.SettingsStore
 import com.dayline.app.ui.settings.createSettingsDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
+import java.time.Clock
 
 /** Application class; owns the [ServiceLocator]. */
 class DaylineApp : Application() {
@@ -19,6 +23,19 @@ class ServiceLocator(
     context: Context,
 ) {
     private val appContext = context.applicationContext
+
+    /** The wall clock; follows the device's current time zone. */
+    val clock: Clock = DeviceClock
+
+    /**
+     * The one Room database of the process, in the default `databases/` directory (the device-transfer rules
+     * include that directory). No destructive migration fallback: a missing migration must fail loudly.
+     */
+    val database: AppDatabase by lazy {
+        Room.databaseBuilder(appContext, AppDatabase::class.java, "dayline.db").build()
+    }
+
+    val repository: JournalRepository by lazy { JournalRepository(database) }
 
     val settingsStore: SettingsStore by lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

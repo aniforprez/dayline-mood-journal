@@ -65,6 +65,9 @@ class JournalRepository(
 
     suspend fun deleteCheckin(checkin: MoodCheckinEntity) = checkins.delete(checkin)
 
+    /** Deletes the check-in with [id]; does nothing if it is already gone. */
+    suspend fun deleteCheckinById(id: Long) = checkins.deleteById(id)
+
     suspend fun setDayMood(
         date: LocalDate,
         level: Int,

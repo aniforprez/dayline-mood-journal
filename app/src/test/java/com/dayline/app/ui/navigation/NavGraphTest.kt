@@ -1,5 +1,6 @@
 package com.dayline.app.ui.navigation
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +23,15 @@ class NavGraphTest {
     fun bottomBarHiddenWithoutARoute() {
         assertFalse(showsBottomBar(null))
         assertFalse(showsBottomBar("unknown"))
+    }
+
+    @Test
+    fun dateRoutesCarryTheIsoDate() {
+        val date = java.time.LocalDate.of(2026, 11, 20)
+        assertEquals("day/2026-11-20", Routes.day(date))
+        assertEquals("editor/2026-11-20", Routes.editor(date))
+        assertEquals("day/{date}", Routes.DAY_PATTERN)
+        assertEquals("editor/{date}", Routes.EDITOR_PATTERN)
     }
 
     @Test
