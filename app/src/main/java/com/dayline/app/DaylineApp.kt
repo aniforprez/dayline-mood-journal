@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.room.Room
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.ui.editor.DraftStore
 import com.dayline.app.ui.settings.SettingsStore
 import com.dayline.app.ui.settings.createSettingsDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,9 @@ class ServiceLocator(
     }
 
     val repository: JournalRepository by lazy { JournalRepository(database) }
+
+    /** Unsaved editor text, in the no-backup directory so it is never backed up or transferred. */
+    val draftStore: DraftStore by lazy { DraftStore(File(appContext.noBackupFilesDir, "drafts")) }
 
     val settingsStore: SettingsStore by lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

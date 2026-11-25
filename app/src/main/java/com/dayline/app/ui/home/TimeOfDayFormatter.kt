@@ -3,6 +3,10 @@ package com.dayline.app.ui.home
 import android.icu.text.SimpleDateFormat
 import android.icu.util.TimeZone
 import android.text.format.DateFormat
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
@@ -29,4 +33,13 @@ class TimeOfDayFormatter(
         val instant = LocalDate.ofEpochDay(0).atTime(time).toInstant(ZoneOffset.UTC)
         return format.format(Date.from(instant))
     }
+}
+
+/** A [TimeOfDayFormatter] for the user's locale and 12/24-hour setting. */
+@Composable
+fun rememberTimeFormatter(): TimeOfDayFormatter {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val is24Hour = DateFormat.is24HourFormat(context)
+    return remember(locale, is24Hour) { TimeOfDayFormatter(locale, is24Hour) }
 }

@@ -11,6 +11,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 
+private const val MIN_LEVEL = 1
+private const val MAX_LEVEL = 5
+
 /** Callers compute [LocalDate] and [LocalTime] together from one `LocalDateTime.now()` in the system zone. */
 @Suppress("TooManyFunctions")
 class JournalRepository(
@@ -47,9 +50,121 @@ class JournalRepository(
             id
         }
 
-    suspend fun updateEntry(entry: EntryEntity) = entries.update(entry)
+    suspend fun getEntry(id: Long): EntryEntity? = entries.get(id)
+
+    suspend fun getCheckin(id: Long): MoodCheckinEntity? = checkins.get(id)
+
+    suspend fun checkinForEntry(entryId: Long): MoodCheckinEntity? = checkins.forEntry(entryId)
+
+    /**
+     * Saves [entry]'s edits, stamping `updatedAt` and keeping the stored `createdAt`. If its date changed, its
+     * linked check-in moves to the new date (time unchanged), in the same transaction. Throws if it is gone.
+     */
+    suspend fun updateEntry(entry: EntryEntity) =
+        db.withTransaction {
+            val existing = entries.get(entry.id) ?: throw NoSuchElementException("No entry ${entry.id}")
+            updateInTransaction(existing, entry.copy(createdAt = existing.createdAt, updatedAt = Instant.now()))
+        }
+
+    private suspend fun updateInTransaction(
+        existing: EntryEntity,
+        updated: EntryEntity,
+    ) {
+        entries.update(updated)
+        if (existing.date != updated.date) {
+            checkins.forEntry(existing.id)?.let { checkins.setDate(it.id, updated.date) }
+        }
+    }
+
+    /**
+     * Saves an entry and its mood row as one transaction: inserts when [entryId] is null, otherwise edits that
+     * entry. A failure (a missing check-in, a check-in from another day) rolls everything back.
+     */
+    suspend fun saveEntry(
+        entryId: Long?,
+        date: LocalDate,
+        time: LocalTime,
+        text: String,
+        checkin: CheckinChoice,
+    ): Long =
+        db.withTransaction {
+            val now = Instant.now()
+            if (entryId == null) {
+                val entry = EntryEntity(date = date, time = time, text = text, createdAt = now, updatedAt = now)
+                val id = entries.insert(entry)
+                applyChoice(id, date, time, checkin)
+                id
+            } else {
+                val existing = entries.get(entryId) ?: throw NoSuchElementException("No entry $entryId")
+                applyChoice(entryId, date, time, checkin)
+                updateInTransaction(existing, existing.copy(date = date, time = time, text = text, updatedAt = now))
+                entryId
+            }
+        }
+
+    private suspend fun applyChoice(
+        entryId: Long,
+        date: LocalDate,
+        time: LocalTime,
+        choice: CheckinChoice,
+    ) {
+        when (choice) {
+            CheckinChoice.None -> checkins.unlinkEntry(entryId)
+            is CheckinChoice.Attach -> {
+                val target = checkins.get(choice.checkinId) ?: throw NoSuchElementException("No check-in")
+                // The entry's own check-in is kept as is; any other must be from the entry's day.
+                if (target.entryId != entryId) {
+                    require(target.date == date) { "Check-in is from another day" }
+                    linkInTransaction(entryId, target.id)
+                }
+            }
+            is CheckinChoice.New -> {
+                require(choice.level in MIN_LEVEL..MAX_LEVEL) { "Level out of range" }
+                checkins.unlinkEntry(entryId)
+                checkins.insert(MoodCheckinEntity(date = date, time = time, level = choice.level, entryId = entryId))
+            }
+        }
+    }
 
     suspend fun deleteEntry(entry: EntryEntity) = entries.delete(entry)
+
+    /** Deletes entry [id], keeping its check-in; returns what Undo needs, or null when it is already gone. */
+    suspend fun deleteEntryForUndo(id: Long): DeletedEntry? =
+        db.withTransaction {
+            val entry = entries.get(id) ?: return@withTransaction null
+            val deleted = DeletedEntry(entry, checkins.forEntry(id)?.id)
+            entries.delete(entry)
+            deleted
+        }
+
+    /**
+     * Puts a deleted entry back with the same ID and timestamps, and re-links its check-in only if that
+     * check-in still exists and nobody linked it elsewhere meanwhile. Does nothing if the entry is back already.
+     */
+    suspend fun restoreEntry(deleted: DeletedEntry) =
+        db.withTransaction {
+            if (entries.get(deleted.entry.id) != null) return@withTransaction
+            entries.insert(deleted.entry)
+            val checkin = deleted.checkinId?.let { checkins.get(it) }
+            if (checkin != null && checkin.entryId == null) checkins.setEntry(checkin.id, deleted.entry.id)
+        }
+
+    /** Deletes check-in [id]; returns the row for [restoreCheckin], or null when it is already gone. */
+    suspend fun deleteCheckinForUndo(id: Long): MoodCheckinEntity? =
+        db.withTransaction {
+            val checkin = checkins.get(id) ?: return@withTransaction null
+            checkins.delete(checkin)
+            checkin
+        }
+
+    /** Puts a deleted check-in back with its ID, linked only if its entry exists and has no other check-in. */
+    suspend fun restoreCheckin(checkin: MoodCheckinEntity) =
+        db.withTransaction {
+            if (checkins.get(checkin.id) != null) return@withTransaction
+            val entryId = checkin.entryId
+            val linkable = entryId != null && entries.get(entryId) != null && checkins.forEntry(entryId) == null
+            checkins.insert(checkin.copy(entryId = if (linkable) entryId else null))
+        }
 
     suspend fun addCheckin(
         date: LocalDate,
@@ -87,6 +202,9 @@ class JournalRepository(
         entryId: Long,
         checkinId: Long,
     ) {
+        // A missing check-in throws here, before anything is changed; a missing entry fails the foreign key
+        // below. Either way the surrounding transaction rolls back and the existing link survives.
+        checkins.get(checkinId) ?: throw NoSuchElementException("No check-in $checkinId")
         // Clear the entry's current check-in first (unique index backstop); moving the check-in
         // from another entry happens implicitly because it has a single entryId column.
         checkins.unlinkEntry(entryId)

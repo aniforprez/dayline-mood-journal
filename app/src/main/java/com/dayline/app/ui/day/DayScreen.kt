@@ -1,0 +1,372 @@
+package com.dayline.app.ui.day
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dayline.app.R
+import com.dayline.app.services
+import com.dayline.app.ui.common.TimePickerDialog
+import com.dayline.app.ui.home.TimeOfDayFormatter
+import com.dayline.app.ui.home.rememberTimeFormatter
+import com.dayline.app.ui.mood.MoodChoiceRow
+import com.dayline.app.ui.mood.MoodLevels
+import kotlinx.coroutines.flow.Flow
+import java.time.Clock
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
+
+private val MinTouchTarget = 48.dp
+private val ScreenPadding = 16.dp
+private const val MINUTES_PER_HOUR = 60
+
+/** What the Day screen can do. */
+class DayActions(
+    val onBack: () -> Unit = {},
+    val onNewEntry: () -> Unit = {},
+    val onSetDayMood: (Int) -> Unit = {},
+    val onClearDayMood: () -> Unit = {},
+    val onAddCheckin: (Int, LocalTime) -> Unit = { _, _ -> },
+    val onUndoDelete: (DeletedItem) -> Unit = {},
+    val timeline: TimelineActions = TimelineActions(),
+)
+
+/** One day: its mood, a way to add a check-in, and its timeline. Wires [DayViewModel] to [DayContent]. */
+@Composable
+fun DayRoute(
+    date: LocalDate,
+    onBack: () -> Unit,
+    onOpenEntry: (Long) -> Unit,
+    onNewEntry: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: DayViewModel = viewModel(key = "day-$date", factory = rememberDayViewModelFactory(date)),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val clock = LocalContext.current.services.clock
+    val actions =
+        remember(viewModel, onBack, onOpenEntry, onNewEntry) {
+            DayActions(
+                onBack = onBack,
+                onNewEntry = { onNewEntry(viewModel.date) },
+                onSetDayMood = { viewModel.setDayMood(it) },
+                onClearDayMood = { viewModel.clearDayMood() },
+                onAddCheckin = { level, time -> viewModel.addCheckin(level, time) },
+                onUndoDelete = { viewModel.undoDelete(it) },
+                timeline = TimelineActions(onOpenEntry = onOpenEntry, onDelete = { viewModel.delete(it) }),
+            )
+        }
+    DayContent(state, viewModel.deletions, actions, clock, modifier)
+}
+
+@Composable
+private fun rememberDayViewModelFactory(date: LocalDate): ViewModelProvider.Factory {
+    val services = LocalContext.current.services
+    return remember(services, date) { DayViewModel.factory(services.repository, date, services.clock) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DayContent(
+    state: DayUi,
+    deletions: Flow<DeletedItem>,
+    actions: DayActions,
+    clock: Clock,
+    modifier: Modifier = Modifier,
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val timeFormat = rememberTimeFormatter()
+    DeletionSnackbars(deletions, snackbarHostState, actions.onUndoDelete)
+    var showMoodPicker by rememberSaveable { mutableStateOf(false) }
+    var showAddCheckin by rememberSaveable { mutableStateOf(false) }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        // The navigation host already pads for the system bars.
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            TopAppBar(
+                title = { DayTitle(state.date) },
+                navigationIcon = {
+                    IconButton(onClick = actions.onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                },
+                windowInsets = WindowInsets(0),
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = actions.onNewEntry) {
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_entry))
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.padding(padding).fillMaxSize().testTag("dayList"),
+            // The bottom padding clears the + button.
+            contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item { MoodCard(state, onClick = { showMoodPicker = true }) }
+            item {
+                OutlinedButton(
+                    onClick = { showAddCheckin = true },
+                    modifier = Modifier.heightIn(min = MinTouchTarget),
+                ) {
+                    Text(stringResource(R.string.day_add_checkin))
+                }
+            }
+            when {
+                !state.loaded -> Unit
+                state.items.isEmpty() -> item { EmptyDay() }
+                else -> {
+                    item { Summary(state.items) }
+                    item { Timeline(state.items, timeFormat, actions.timeline) }
+                }
+            }
+        }
+    }
+
+    if (showMoodPicker) {
+        MoodPickerDialog(
+            current = state.dayMood.takeIf { state.isExplicit },
+            onPick = {
+                actions.onSetDayMood(it)
+                showMoodPicker = false
+            },
+            onUseLatest = {
+                actions.onClearDayMood()
+                showMoodPicker = false
+            },
+            onDismiss = { showMoodPicker = false },
+        )
+    }
+    if (showAddCheckin) {
+        AddCheckinDialog(
+            date = state.date,
+            clock = clock,
+            timeFormat = timeFormat,
+            onAdd = { level, time ->
+                actions.onAddCheckin(level, time)
+                showAddCheckin = false
+            },
+            onDismiss = { showAddCheckin = false },
+        )
+    }
+}
+
+@Composable
+private fun DayTitle(date: LocalDate) {
+    val locale = LocalConfiguration.current.locales[0]
+    val text =
+        remember(date, locale) {
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(date)
+        }
+    Text(text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+}
+
+@Composable
+private fun MoodCard(
+    state: DayUi,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val mood = state.dayMood?.let { MoodLevels.of(it) }
+    val title = mood?.let { stringResource(it.nameRes) } ?: stringResource(R.string.day_mood_none)
+    val caption =
+        when {
+            mood == null -> stringResource(R.string.day_mood_none_hint)
+            state.isExplicit -> stringResource(R.string.day_mood_set)
+            else -> stringResource(R.string.day_mood_auto)
+        }
+    val description = stringResource(R.string.day_mood_card_description, title, caption)
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().testTag("dayMoodCard").semantics { contentDescription = description },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(
+            Modifier.padding(16.dp).heightIn(min = MinTouchTarget),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(text = mood?.emoji ?: "·", fontSize = 40.sp, modifier = Modifier.clearAndSetSemantics {})
+            Column(Modifier.clearAndSetSemantics {}) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    caption,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Suppress("UnstableCollections")
+@Composable
+private fun Summary(
+    items: List<DayItem>,
+    modifier: Modifier = Modifier,
+) {
+    val entries = items.count { it is DayItem.EntryItem }
+    val checkins = items.count { it is DayItem.MoodCheckinItem || (it is DayItem.EntryItem && it.moodLevel != null) }
+    Text(
+        text =
+            stringResource(
+                R.string.day_summary,
+                pluralStringResource(R.plurals.strip_entries, entries, entries),
+                pluralStringResource(R.plurals.day_checkin_count, checkins, checkins),
+            ),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun EmptyDay(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth().testTag("emptyDay").padding(top = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.day_empty_title),
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(R.string.day_empty_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Five moods to set for the whole day, and a way back to following the latest check-in. */
+@Composable
+private fun MoodPickerDialog(
+    current: Int?,
+    onPick: (Int) -> Unit,
+    onUseLatest: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.day_mood_picker_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MoodChoiceRow(selected = current, onSelect = onPick)
+                TextButton(onClick = onUseLatest, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                    Text(stringResource(R.string.day_mood_use_latest))
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Adds a check-in for [date] at a chosen time. Nothing later than now is accepted on today. */
+@Composable
+private fun AddCheckinDialog(
+    date: LocalDate,
+    clock: Clock,
+    timeFormat: TimeOfDayFormatter,
+    onAdd: (Int, LocalTime) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val now = remember { LocalDateTime.now(clock).truncatedTo(ChronoUnit.MINUTES) }
+    var level by rememberSaveable { mutableStateOf<Int?>(null) }
+    var minutes by rememberSaveable { mutableIntStateOf(now.hour * MINUTES_PER_HOUR + now.minute) }
+    var pickingTime by rememberSaveable { mutableStateOf(false) }
+    val time = LocalTime.of(minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR)
+    val isAllowed: (LocalTime) -> Boolean = { date != now.toLocalDate() || !it.isAfter(now.toLocalTime()) }
+    val timeText = stringResource(R.string.day_add_checkin_time, timeFormat.format(time))
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.day_add_checkin_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MoodChoiceRow(selected = level, onSelect = { level = it })
+                TextButton(onClick = { pickingTime = true }, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                    Text(timeText)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { level?.let { onAdd(it, time) } }, enabled = level != null && isAllowed(time)) {
+                Text(stringResource(R.string.day_add))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+    if (pickingTime) {
+        TimePickerDialog(
+            title = stringResource(R.string.day_add_checkin_title),
+            initial = time,
+            isAllowed = isAllowed,
+            onConfirm = {
+                minutes = it.hour * MINUTES_PER_HOUR + it.minute
+                pickingTime = false
+            },
+            onDismiss = { pickingTime = false },
+        )
+    }
+}

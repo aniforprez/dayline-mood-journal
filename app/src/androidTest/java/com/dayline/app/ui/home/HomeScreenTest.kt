@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -16,7 +17,9 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,7 +31,11 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.dayline.app.data.db.EntryEntity
+import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.domain.DayOverview
+import com.dayline.app.ui.day.DayItem
+import com.dayline.app.ui.day.DeletedItem
+import com.dayline.app.ui.day.TimelineActions
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
@@ -61,26 +68,45 @@ class HomeScreenTest {
     private fun entry(
         id: Long,
         text: String,
-    ) = EntryEntity(id, today, LocalTime.of(8, 10), text, Instant.EPOCH, Instant.EPOCH)
+        time: LocalTime = LocalTime.of(8, 10),
+        mood: Int? = null,
+    ) = DayItem.EntryItem(EntryEntity(id, today, time, text, Instant.EPOCH, Instant.EPOCH), mood)
+
+    private fun checkinRow(
+        id: Long,
+        level: Int,
+        time: LocalTime,
+    ) = DayItem.MoodCheckinItem(id, level, time, null)
 
     private fun ui(
         week: List<DayOverview> = week(),
-        entries: List<EntryEntity> = emptyList(),
-        mood: Int? = null,
-        explicit: Boolean = false,
-    ) = HomeUi(week, entries, mood, explicit, today)
+        items: List<DayItem> = emptyList(),
+    ) = HomeUi(week, items, today)
 
     private fun show(
         state: HomeUi = ui(),
         confirmations: Flow<CheckInConfirmation> = emptyFlow(),
+        deletions: Flow<DeletedItem> = emptyFlow(),
         onDayClick: (LocalDate) -> Unit = {},
         onCheckIn: (Int) -> Unit = {},
         onUndo: (Long) -> Unit = {},
+        actions: TimelineActions = TimelineActions(),
+        onUndoDelete: (DeletedItem) -> Unit = {},
         modifier: Modifier = Modifier,
     ) {
         rule.setContent {
             DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
-                HomeContent(state, confirmations, onDayClick, onCheckIn, onUndo, modifier)
+                HomeContent(
+                    state,
+                    confirmations,
+                    deletions,
+                    onDayClick,
+                    onCheckIn,
+                    onUndo,
+                    actions,
+                    onUndoDelete,
+                    modifier,
+                )
             }
         }
     }
@@ -116,9 +142,10 @@ class HomeScreenTest {
     }
 
     @Test
-    fun moodLineKeepsA48dpTouchHeight() {
-        show()
-        rule.onNodeWithText("No mood yet today").assertHeightIsAtLeast(48.dp)
+    fun theDayMoodLineIsGone() {
+        show(ui(items = listOf(entry(1, "Slept well."))))
+        rule.onNodeWithText("No mood yet today").assertDoesNotExist()
+        rule.onNodeWithText("Today:", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -169,7 +196,17 @@ class HomeScreenTest {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(density)) {
                 DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
-                    HomeContent(ui(), emptyFlow(), {}, {}, {}, Modifier.size(360.dp, 640.dp))
+                    HomeContent(
+                        ui(),
+                        emptyFlow(),
+                        emptyFlow(),
+                        {},
+                        {},
+                        {},
+                        TimelineActions(),
+                        {},
+                        Modifier.size(360.dp, 640.dp),
+                    )
                 }
             }
         }
@@ -218,31 +255,95 @@ class HomeScreenTest {
     }
 
     @Test
-    fun emptyStateShowsWhenThereAreNoEntriesAndNoMood() {
+    fun emptyStateShowsWhenThereAreNoCheckinsAndNoEntries() {
         show()
-        rule.onNodeWithText("No entries yet today").assertIsDisplayed()
-        rule.onNodeWithText("No mood yet today").assertIsDisplayed()
+        rule.onNodeWithText("Nothing yet today").assertIsDisplayed()
     }
 
     @Test
     fun entriesReplaceTheEmptyState() {
-        show(ui(entries = listOf(entry(1, "Slept well."))))
+        show(ui(items = listOf(entry(1, "Slept well."))))
         rule.onNodeWithText("Slept well.").assertIsDisplayed()
         rule.onAllNodesWithTag("emptyState").assertCountEquals(0)
     }
 
     @Test
-    fun dayMoodLineSaysWhoSetIt() {
-        show(ui(mood = 3, explicit = true))
-        rule.onNodeWithText("Today: 😐 · set by you").assertIsDisplayed()
+    fun aCheckinAloneAlsoReplacesTheEmptyState() {
+        show(ui(items = listOf(checkinRow(1, 4, LocalTime.of(7, 0)))))
+        rule.onAllNodesWithTag("emptyState").assertCountEquals(0)
+        rule.onAllNodesWithTag("timelineCheckin").assertCountEquals(1)
     }
 
     @Test
-    fun dayMoodLineFollowsTheLatestCheckinWhenNotSet() {
-        val emitted = mutableListOf<LocalDate>()
-        show(ui(mood = 5, explicit = false), onDayClick = { emitted += it })
-        rule.onNodeWithText("Today: 🤩 · latest check-in").performClick()
-        assertEquals(listOf(today), emitted)
+    fun theTimelineKeepsItsOrderAndShowsTheLinkedMoodOnTheCard() {
+        show(
+            ui(
+                items =
+                    listOf(
+                        checkinRow(1, 2, LocalTime.of(7, 0)),
+                        entry(2, "Lunch.", LocalTime.of(12, 0), mood = 5),
+                    ),
+            ),
+        )
+        val checkin = rule.onAllNodesWithTag("timelineCheckin")[0].getUnclippedBoundsInRoot()
+        val entry = rule.onAllNodesWithTag("timelineEntry")[0].getUnclippedBoundsInRoot()
+        assertTrue(checkin.top < entry.top)
+        rule.onNodeWithContentDescription("Great", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingAnEntryOpensItAndLongPressOffersDelete() {
+        val opened = mutableListOf<Long>()
+        val deleted = mutableListOf<DayItem>()
+        val item = entry(7, "Slept well.")
+        show(ui(items = listOf(item)), actions = TimelineActions({ opened += it }, { deleted += it }))
+
+        rule.onNodeWithText("Slept well.").performClick()
+        assertEquals(listOf(7L), opened)
+
+        rule.onNodeWithText("Slept well.").performTouchInput { longClick() }
+        rule.onNodeWithText("Delete").performClick()
+        assertEquals(listOf<DayItem>(item), deleted)
+    }
+
+    @Test
+    fun deleteIsAlsoAnAccessibilityAction() {
+        val deleted = mutableListOf<DayItem>()
+        val row = checkinRow(3, 4, LocalTime.of(7, 0))
+        show(ui(items = listOf(row)), actions = TimelineActions(onDelete = { deleted += it }))
+
+        val node = rule.onNodeWithTag("timelineCheckin").onChild().fetchSemanticsNode()
+        val delete = node.config[SemanticsActions.CustomActions].first { it.label == "Delete" }
+        rule.runOnUiThread { delete.action() }
+        assertEquals(listOf<DayItem>(row), deleted)
+    }
+
+    @Test
+    fun aDeletionShowsAnUndoThatHandsBackThatItem() {
+        val deletions = MutableSharedFlow<DeletedItem>(extraBufferCapacity = 4)
+        val undone = mutableListOf<DeletedItem>()
+        show(deletions = deletions, onUndoDelete = { undone += it })
+        val first = DeletedItem.Checkin(MoodCheckinEntity(1, today, LocalTime.of(7, 0), 3))
+        val second = DeletedItem.Checkin(MoodCheckinEntity(2, today, LocalTime.of(8, 0), 4))
+
+        deletions.tryEmit(first)
+        rule.onNodeWithText("Check-in deleted").assertIsDisplayed()
+        deletions.tryEmit(second)
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+
+        assertEquals(listOf<DeletedItem>(second), undone)
+    }
+
+    @Test
+    fun theConfirmationSaysTodayStaysWhenTheDayMoodIsExplicit() {
+        val confirmations = MutableSharedFlow<CheckInConfirmation>(extraBufferCapacity = 4)
+        show(
+            confirmations = confirmations,
+            onCheckIn = { confirmations.tryEmit(CheckInConfirmation(1, it, LocalTime.of(20, 0), explicitDayMood = 3)) },
+        )
+        rule.onNodeWithContentDescription("Check in: Great").performClick()
+        rule.onNodeWithText("today stays 😐", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -310,11 +411,14 @@ class HomeScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
                 DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
                     HomeContent(
-                        state = ui(entries = listOf(entry(1, "Long walk after lunch. ".repeat(6)))),
+                        state = ui(items = listOf(entry(1, "Long walk after lunch. ".repeat(6)))),
                         confirmations = emptyFlow(),
+                        deletions = emptyFlow(),
                         onDayClick = {},
                         onCheckIn = {},
                         onUndo = {},
+                        actions = TimelineActions(),
+                        onUndoDelete = {},
                         modifier = Modifier.size(320.dp, 480.dp),
                     )
                 }

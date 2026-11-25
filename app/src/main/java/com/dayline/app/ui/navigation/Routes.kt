@@ -21,7 +21,15 @@ object Routes {
     const val DAY_PATTERN = "$DAY/{$ARG_DATE}"
     const val EDITOR_PATTERN = "$EDITOR/{$ARG_DATE}"
 
+    /** Name of the entry ID argument of [EDITOR_ENTRY_PATTERN]. */
+    const val ARG_ENTRY_ID = "entryId"
+    const val EDITOR_ENTRY_PATTERN = "$EDITOR/entry/{$ARG_ENTRY_ID}"
+
     fun day(date: LocalDate): String = "$DAY/$date"
 
+    /** The editor for a new entry on [date]. */
     fun editor(date: LocalDate): String = "$EDITOR/$date"
+
+    /** The editor for the existing entry [entryId]. */
+    fun editorEntry(entryId: Long): String = "$EDITOR/entry/$entryId"
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.time.LocalTime
 
+@Suppress("TooManyFunctions") // One DAO per table; each function is one query.
 @Dao
 interface MoodCheckinDao {
     @Insert
@@ -35,6 +36,18 @@ interface MoodCheckinDao {
     suspend fun setEntry(
         checkinId: Long,
         entryId: Long?,
+    )
+
+    @Query("SELECT * FROM mood_checkins WHERE id = :id")
+    suspend fun get(id: Long): MoodCheckinEntity?
+
+    @Query("SELECT * FROM mood_checkins WHERE entryId = :entryId")
+    suspend fun forEntry(entryId: Long): MoodCheckinEntity?
+
+    @Query("UPDATE mood_checkins SET date = :date WHERE id = :id")
+    suspend fun setDate(
+        id: Long,
+        date: LocalDate,
     )
 
     @Query("SELECT COUNT(*) FROM mood_checkins")

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -36,6 +37,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.dayline.app.DeviceClock
 import com.dayline.app.R
+import com.dayline.app.ui.day.DayRoute
+import com.dayline.app.ui.day.parseDateArgument
+import com.dayline.app.ui.editor.EditorRoute
 import com.dayline.app.ui.home.HomeRoute
 import java.time.Clock
 import java.time.LocalDate
@@ -60,20 +64,41 @@ private val tabRoutes = topLevelDestinations.map { it.route }.toSet()
 internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
 
 /**
- * The app's navigation. [home] is the Home tab's content; it is a parameter so tests can run the shell
- * without the database. [clock] decides which date the + button opens the editor for.
+ * The app's navigation. [home], [day] and [editor] are the content of those destinations; they are parameters
+ * so tests can run the shell without the database. [clock] decides which date the + button opens the editor
+ * for, and which dates the Day and editor routes accept (never a future one).
+ *
+ * Only one destination is composed at a time, so a slot used in two destinations (the editor) never has two
+ * live states to preserve.
  */
+@Suppress("ContentSlotReused")
 @Composable
 fun NavGraph(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     clock: Clock = DeviceClock,
-    home: @Composable (onOpenDay: (LocalDate) -> Unit) -> Unit = { HomeRoute(onOpenDay = it) },
+    home: @Composable (onOpenDay: (LocalDate) -> Unit, onOpenEntry: (Long) -> Unit) -> Unit = { openDay, openEntry ->
+        HomeRoute(onOpenDay = openDay, onOpenEntry = openEntry)
+    },
+    day: @Composable (
+        date: LocalDate,
+        onBack: () -> Unit,
+        onOpenEntry: (Long) -> Unit,
+        onNewEntry: (LocalDate) -> Unit,
+    ) -> Unit = { date, onBack, onOpenEntry, onNewEntry ->
+        DayRoute(date, onBack, onOpenEntry, onNewEntry)
+    },
+    editor: @Composable (entryId: Long?, date: LocalDate, onClose: () -> Unit) -> Unit = { entryId, date, onClose ->
+        EditorRoute(entryId, date, onClose)
+    },
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val showBar = showsBottomBar(currentDestination?.route)
     val openDay: (LocalDate) -> Unit = { navController.navigate(Routes.day(it)) }
+    val openEntry: (Long) -> Unit = { navController.navigate(Routes.editorEntry(it)) }
+    val newEntryOn: (LocalDate) -> Unit = { navController.navigate(Routes.editor(it)) }
+    val back: () -> Unit = { navController.popBackStack() }
 
     Box(modifier) {
         Scaffold(
@@ -93,15 +118,28 @@ fun NavGraph(
             NavHost(
                 navController = navController,
                 startDestination = Routes.HOME,
-                modifier = Modifier.padding(innerPadding),
+                // consumeWindowInsets: the padding above already covers the system bars, so the Day and editor
+                // screens (which handle the keyboard with imePadding) must not add it a second time.
+                modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             ) {
-                composable(Routes.HOME) { home(openDay) }
+                composable(Routes.HOME) { home(openDay, openEntry) }
                 composable(Routes.CALENDAR) { EmptyScreen() }
                 composable(Routes.MOOD) { EmptyScreen() }
                 composable(Routes.SETTINGS) { EmptyScreen() }
-                // Placeholders; later tasks replace these (and refine the other parameterised routes).
-                composable(Routes.DAY_PATTERN, arguments = dateArguments) { EmptyScreen() }
-                composable(Routes.EDITOR_PATTERN, arguments = dateArguments) { EmptyScreen() }
+                composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
+                    // A malformed or future date falls back to today instead of crashing.
+                    val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
+                    day(date, back, openEntry, newEntryOn)
+                }
+                composable(Routes.EDITOR_PATTERN, arguments = dateArguments) { entry ->
+                    val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
+                    editor(null, date, back)
+                }
+                composable(Routes.EDITOR_ENTRY_PATTERN, arguments = entryArguments) { entry ->
+                    val id = entry.arguments?.getLong(Routes.ARG_ENTRY_ID) ?: 0L
+                    editor(id, LocalDate.now(clock), back)
+                }
+                // Placeholders; later tasks replace these.
                 composable(Routes.SEARCH) { EmptyScreen() }
                 composable(Routes.LOCK) { EmptyScreen() }
                 composable(Routes.IMPORT) { EmptyScreen() }
@@ -124,6 +162,7 @@ fun NavGraph(
 }
 
 private val dateArguments = listOf(navArgument(Routes.ARG_DATE) { type = NavType.StringType })
+private val entryArguments = listOf(navArgument(Routes.ARG_ENTRY_ID) { type = NavType.LongType })
 
 @Composable
 private fun RowScope.Tab(

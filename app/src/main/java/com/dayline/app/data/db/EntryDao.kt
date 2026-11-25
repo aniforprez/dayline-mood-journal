@@ -36,6 +36,9 @@ interface EntryDao {
         end: LocalDate,
     ): Flow<List<EntryEntity>>
 
+    @Query("SELECT * FROM entries WHERE id = :id")
+    suspend fun get(id: Long): EntryEntity?
+
     @Query("SELECT COUNT(*) FROM entries")
     suspend fun count(): Int
 

@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.ui.day.DayItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,7 +23,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -113,9 +113,7 @@ class HomeViewModelTest {
             assertEquals(monday.minusDays(6), ui.week.first().date)
             assertEquals(monday, ui.week.last().date)
             assertTrue(ui.week.all { it.entryCount == 0 && it.moodLevel == null && !it.isExplicit })
-            assertTrue(ui.todayEntries.isEmpty())
-            assertNull(ui.todayMood)
-            assertFalse(ui.todayMoodIsExplicit)
+            assertTrue(ui.todayItems.isEmpty())
         }
 
     @Test
@@ -134,15 +132,14 @@ class HomeViewModelTest {
             repo.setDayMood(monday.minusDays(1), 2)
 
             val vm = HomeViewModel(repo, clock())
-            val ui = vm.awaitState { it.week.sumOf { day -> day.entryCount } == 4 && it.todayMood == 3 }
+            val ui = vm.awaitState { it.week.sumOf { day -> day.entryCount } == 4 && it.week.last().moodLevel == 3 }
 
             assertEquals((6 downTo 0L).map { monday.minusDays(it) }, ui.week.map { it.date })
             assertEquals(listOf(1, 0, 0, 0, 0, 1, 2), ui.week.map { it.entryCount })
             assertEquals(listOf(null, null, null, null, 4, 2, 3), ui.week.map { it.moodLevel })
             assertEquals(listOf(false, false, false, false, false, true, false), ui.week.map { it.isExplicit })
-            assertEquals(listOf("first", "second"), ui.todayEntries.map { it.text })
-            assertEquals(3, ui.todayMood)
-            assertFalse(ui.todayMoodIsExplicit)
+            // Entries: 1 second (13:00), 2 first (8:00); check-ins: 1 at 8:00, 2 at 9:00. Today is one timeline.
+            assertEquals(listOf("c1", "e2", "c2", "e1"), ui.todayItems.map { it.key })
         }
 
     @Test
@@ -151,8 +148,8 @@ class HomeViewModelTest {
             repo.addCheckin(monday, LocalTime.of(9, 0), 5)
             repo.setDayMood(monday, 2)
             val vm = HomeViewModel(repo, clock())
-            val ui = vm.awaitState { it.todayMood == 2 }
-            assertTrue(ui.todayMoodIsExplicit)
+            val ui = vm.awaitState { it.week.last().moodLevel == 2 }
+            assertTrue(ui.week.last().isExplicit)
         }
 
     @Test
@@ -164,13 +161,13 @@ class HomeViewModelTest {
             collect(vm)
             val before = vm.awaitState { it.todayDate == monday }
             assertEquals(monday, before.week.last().date)
-            assertTrue(before.todayEntries.isEmpty())
+            assertTrue(before.todayItems.isEmpty())
 
             advance(4.hours + 1.seconds)
 
-            val ui = vm.awaitState { it.todayDate == tomorrow && it.todayEntries.size == 1 }
+            val ui = vm.awaitState { it.todayDate == tomorrow && it.todayItems.size == 1 }
             assertEquals((6 downTo 0L).map { tomorrow.minusDays(it) }, ui.week.map { it.date })
-            assertEquals("after midnight", ui.todayEntries.single().text)
+            assertEquals("after midnight", (ui.todayItems.single() as DayItem.EntryItem).entry.text)
         }
 
     @Test
@@ -248,10 +245,12 @@ class HomeViewModelTest {
             vm.checkIn(5).join()
 
             assertEquals(1, repo.checkinCount())
-            val ui = vm.awaitState { it.todayMood != null }
-            assertEquals(2, ui.todayMood)
-            assertTrue(ui.todayMoodIsExplicit)
+            val ui = vm.awaitState { it.todayItems.isNotEmpty() }
+            assertEquals(2, ui.week.last().moodLevel)
+            assertTrue(ui.week.last().isExplicit)
             assertEquals(2, repo.dayMood(monday).first()?.level)
+            // The confirmation tells the user today stays at the explicit mood.
+            assertEquals(2, vm.confirmations.first().explicitDayMood)
         }
 
     @Test
@@ -268,6 +267,31 @@ class HomeViewModelTest {
             vm.undoCheckIn(ids[1]).join()
 
             assertEquals(listOf(ids[0], ids[2]), repo.checkinsFor(monday).first().map { it.id })
+        }
+
+    @Test
+    fun theConfirmationHasNoExplicitMoodWhenTheDayMoodIsAutomatic() =
+        runBlocking {
+            val vm = HomeViewModel(repo, clock())
+            vm.checkIn(4).join()
+            assertNull(vm.confirmations.first().explicitDayMood)
+        }
+
+    @Test
+    fun deletingFromHomeEmitsAnUndoThatRestoresTheEntryAndItsLink() =
+        runBlocking {
+            val vm = HomeViewModel(repo, clock())
+            val entry = repo.addEntry(monday, LocalTime.of(8, 0), "walk")
+            val checkin = repo.addCheckin(monday, LocalTime.of(8, 0), 4, entry)
+
+            vm.delete(DayItem.EntryItem(repo.getEntry(entry)!!, moodLevel = 4)).join()
+            val deleted = vm.deletions.first()
+            assertNull(repo.getEntry(entry))
+            assertNull(repo.getCheckin(checkin)!!.entryId)
+
+            vm.undoDelete(deleted).join()
+            assertEquals("walk", repo.getEntry(entry)!!.text)
+            assertEquals(entry, repo.getCheckin(checkin)!!.entryId)
         }
 
     @Test

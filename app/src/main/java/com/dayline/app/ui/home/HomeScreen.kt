@@ -1,6 +1,5 @@
 package com.dayline.app.ui.home
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,11 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -48,8 +43,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
-import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.services
+import com.dayline.app.ui.day.DeletedItem
+import com.dayline.app.ui.day.DeletionSnackbars
+import com.dayline.app.ui.day.Timeline
+import com.dayline.app.ui.day.TimelineActions
 import com.dayline.app.ui.mood.MoodLevel
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.navigation.BottomBarMetrics
@@ -62,26 +60,33 @@ import java.time.format.FormatStyle
 private val MinTouchTarget = 48.dp
 private val ScreenPadding = 16.dp
 
-/** Space above the first card or the empty state; the emoji buttons add about 7dp of their own above it. */
+/** Space above the timeline or the empty state; the emoji buttons add about 7dp of their own above it. */
 private val FeedGap = 8.dp
-private val CardGap = 20.dp
 
 /** Home tab: wires [HomeViewModel] to [HomeContent]. */
 @Composable
 fun HomeRoute(
     onOpenDay: (LocalDate) -> Unit,
+    onOpenEntry: (Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = viewModel(factory = rememberHomeViewModelFactory()),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // The system time zone may have changed while the app was in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshToday() }
+    val actions =
+        remember(viewModel, onOpenEntry) {
+            TimelineActions(onOpenEntry = onOpenEntry, onDelete = { viewModel.delete(it) })
+        }
     HomeContent(
         state = state,
         confirmations = viewModel.confirmations,
+        deletions = viewModel.deletions,
         onDayClick = onOpenDay,
         onCheckIn = { viewModel.checkIn(it) },
         onUndo = { viewModel.undoCheckIn(it) },
+        actions = actions,
+        onUndoDelete = { viewModel.undoDelete(it) },
         modifier = modifier,
     )
 }
@@ -92,19 +97,27 @@ private fun rememberHomeViewModelFactory(): ViewModelProvider.Factory {
     return remember(services) { HomeViewModel.factory(services.repository, services.clock) }
 }
 
-/** Stateless Home content. [confirmations] drives the "Checked in" snackbar; [onUndo] gets its check-in id. */
+/**
+ * Stateless Home content. [confirmations] drives the "Checked in" snackbar; [onUndo] gets its check-in id.
+ * [deletions] drives the "deleted" snackbar; [onUndoDelete] gets the deleted item.
+ */
+@Suppress("LongParameterList") // Stateless content: each parameter is a distinct state or event.
 @Composable
 fun HomeContent(
     state: HomeUi,
     confirmations: Flow<CheckInConfirmation>,
+    deletions: Flow<DeletedItem>,
     onDayClick: (LocalDate) -> Unit,
     onCheckIn: (Int) -> Unit,
     onUndo: (Long) -> Unit,
+    actions: TimelineActions,
+    onUndoDelete: (DeletedItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val timeFormat = rememberTimeFormatter()
     ConfirmationSnackbars(confirmations, snackbarHostState, timeFormat, onUndo)
+    DeletionSnackbars(deletions, snackbarHostState, onUndoDelete)
 
     Box(modifier.fillMaxSize()) {
         // No horizontal content padding: the week strip uses the full screen width and every other item
@@ -117,29 +130,22 @@ fun HomeContent(
                     bottom = ScreenPadding + BottomBarMetrics.BUTTON_PROTRUSION,
                 ),
         ) {
-            // Gaps are set per item, not by the list, because the touch targets (mood line, emoji buttons) carry
-            // their own padding: the visible gaps between mood line, label, emoji row and feed are all 11-15dp.
+            // Gaps are set per item, not by the list, because the touch targets (emoji buttons) carry their own
+            // padding.
             item {
                 Header(state.todayDate, Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = 20.dp))
             }
             item { WeekStrip(state.week, onDayClick) }
-            item {
-                TodayMoodLine(
-                    state,
-                    onClick = { onDayClick(state.todayDate) },
-                    modifier = Modifier.padding(horizontal = ScreenPadding),
-                )
-            }
-            item { MoodRow(onCheckIn, Modifier.padding(horizontal = ScreenPadding)) }
-            if (state.todayEntries.isEmpty()) {
+            item { MoodRow(onCheckIn, Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = FeedGap)) }
+            if (state.todayItems.isEmpty()) {
                 item { EmptyState(Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = FeedGap)) }
             } else {
-                itemsIndexed(state.todayEntries, key = { _, entry -> entry.id }) { index, entry ->
-                    val top = if (index == 0) FeedGap else CardGap
-                    EntryCard(
-                        entry,
-                        timeFormat,
-                        Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = top),
+                item {
+                    Timeline(
+                        items = state.todayItems,
+                        timeFormat = timeFormat,
+                        actions = actions,
+                        modifier = Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = FeedGap),
                     )
                 }
             }
@@ -162,31 +168,25 @@ private fun ConfirmationSnackbars(
     onUndo: (Long) -> Unit,
 ) {
     val resources = LocalResources.current
-    val undoLabel = stringResource(R.string.home_undo)
+    val undoLabel = stringResource(R.string.undo)
     val currentOnUndo by rememberUpdatedState(onUndo)
     LaunchedEffect(confirmations, timeFormat) {
         // A newer check-in replaces the older snackbar; each Undo only ever deletes its own check-in.
         confirmations.collectLatest { confirmation ->
+            val emoji = MoodLevels.of(confirmation.level)?.emoji.orEmpty()
+            val time = timeFormat.format(confirmation.time)
+            val stays = confirmation.explicitDayMood?.let { MoodLevels.of(it)?.emoji }
             val message =
-                resources.getString(
-                    R.string.home_checked_in,
-                    MoodLevels.of(confirmation.level)?.emoji.orEmpty(),
-                    timeFormat.format(confirmation.time),
-                )
+                if (stays == null) {
+                    resources.getString(R.string.home_checked_in, emoji, time)
+                } else {
+                    resources.getString(R.string.home_checked_in_stays, emoji, time, stays)
+                }
             val result =
                 snackbarHostState.showSnackbar(message, undoLabel, duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) currentOnUndo(confirmation.checkinId)
         }
     }
-}
-
-/** Times in the user's locale and 12/24-hour setting. */
-@Composable
-private fun rememberTimeFormatter(): TimeOfDayFormatter {
-    val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
-    val is24Hour = DateFormat.is24HourFormat(context)
-    return remember(locale, is24Hour) { TimeOfDayFormatter(locale, is24Hour) }
 }
 
 @Composable
@@ -211,35 +211,6 @@ private fun Header(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-@Composable
-private fun TodayMoodLine(
-    state: HomeUi,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val mood = state.todayMood?.let { MoodLevels.of(it) }
-    val text =
-        when {
-            mood == null -> stringResource(R.string.home_today_mood_none)
-            state.todayMoodIsExplicit -> stringResource(R.string.home_today_mood_explicit, mood.emoji)
-            else -> stringResource(R.string.home_today_mood_latest, mood.emoji)
-        }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = MinTouchTarget)
-                .clickable(
-                    onClickLabel = stringResource(R.string.home_open_day),
-                    role = Role.Button,
-                    onClick = onClick,
-                ).wrapContentHeight(Alignment.CenterVertically),
-    )
 }
 
 @Composable
@@ -304,26 +275,5 @@ private fun EmptyState(modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-    }
-}
-
-@Composable
-private fun EntryCard(
-    entry: EntryEntity,
-    timeFormat: TimeOfDayFormatter,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = timeFormat.format(entry.time),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(text = entry.text, style = MaterialTheme.typography.bodyLarge)
-        }
     }
 }

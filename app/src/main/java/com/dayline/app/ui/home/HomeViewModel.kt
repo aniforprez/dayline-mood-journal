@@ -10,7 +10,10 @@ import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.domain.DayOverview
 import com.dayline.app.domain.DayOverviewBuilder
-import com.dayline.app.domain.MoodResolver
+import com.dayline.app.ui.day.DayItem
+import com.dayline.app.ui.day.DeletedItem
+import com.dayline.app.ui.day.TimelineBuilder
+import com.dayline.app.ui.day.TimelineDeleter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -37,18 +41,20 @@ import java.time.ZonedDateTime
 data class HomeUi(
     /** The last seven days, oldest first, ending with [todayDate]. */
     val week: List<DayOverview>,
-    val todayEntries: List<EntryEntity>,
-    /** Effective mood of today, or null when there is none. */
-    val todayMood: Int?,
-    val todayMoodIsExplicit: Boolean,
+    /** Today's check-ins and entries as one timeline, oldest first. */
+    val todayItems: List<DayItem>,
     val todayDate: LocalDate,
 )
 
-/** Result of a mood tap: the check-in it added, so its snackbar can offer Undo for exactly that one. */
+/**
+ * Result of a mood tap: the check-in it added, so its snackbar can offer Undo for exactly that one.
+ * [explicitDayMood] is today's mood when the user set it; the snackbar then says today stays at that mood.
+ */
 data class CheckInConfirmation(
     val checkinId: Long,
     val level: Int,
     val time: LocalTime,
+    val explicitDayMood: Int? = null,
 )
 
 class HomeViewModel(
@@ -57,6 +63,10 @@ class HomeViewModel(
 ) : ViewModel() {
     private val refresh = MutableStateFlow(0)
     private val confirmationChannel = Channel<CheckInConfirmation>(Channel.BUFFERED)
+    private val deleter = TimelineDeleter(repository, viewModelScope)
+
+    /** One item per delete from the timeline, so its snackbar can offer Undo for exactly that item. */
+    val deletions: Flow<DeletedItem> = deleter.deletions
 
     /** One confirmation per check-in added by [checkIn], in order. */
     val confirmations: Flow<CheckInConfirmation> = confirmationChannel.receiveAsFlow()
@@ -94,11 +104,16 @@ class HomeViewModel(
             val now = LocalDateTime.now(clock)
             val time = now.toLocalTime()
             val id = repository.addCheckin(now.toLocalDate(), time, level)
-            confirmationChannel.send(CheckInConfirmation(id, level, time))
+            val explicit = repository.dayMood(now.toLocalDate()).first()?.level
+            confirmationChannel.send(CheckInConfirmation(id, level, time, explicit))
         }
 
     /** Deletes the check-in with [id] only; does nothing if it is already gone. */
     fun undoCheckIn(id: Long): Job = viewModelScope.launch { repository.deleteCheckinById(id) }
+
+    fun delete(item: DayItem): Job = deleter.delete(item)
+
+    fun undoDelete(item: DeletedItem): Job = deleter.undo(item)
 
     private fun emptyUi(): HomeUi {
         val today = LocalDate.now(clock)
@@ -134,12 +149,9 @@ class HomeViewModel(
                     moodByDate[date],
                 )
             }
-        val todayMoodRow = moodByDate[today]
         return HomeUi(
             week = week,
-            todayEntries = entriesByDate[today].orEmpty(),
-            todayMood = MoodResolver.resolveDayMood(checkinsByDate[today].orEmpty(), todayMoodRow),
-            todayMoodIsExplicit = todayMoodRow != null,
+            todayItems = TimelineBuilder.build(entriesByDate[today].orEmpty(), checkinsByDate[today].orEmpty()),
             todayDate = today,
         )
     }

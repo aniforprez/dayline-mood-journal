@@ -1,0 +1,174 @@
+package com.dayline.app.ui.day
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.dayline.app.data.db.EntryEntity
+import com.dayline.app.ui.settings.ColorTheme
+import com.dayline.app.ui.settings.ThemeMode
+import com.dayline.app.ui.theme.DaylineTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+
+class DayScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val today = LocalDate.of(2026, 11, 23)
+    private val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
+    private val moodNames = listOf("Very low", "Low", "Okay", "Good", "Great")
+
+    private fun entry(
+        id: Long,
+        text: String,
+        time: LocalTime = LocalTime.of(8, 10),
+        mood: Int? = null,
+    ) = DayItem.EntryItem(EntryEntity(id, today, time, text, Instant.EPOCH, Instant.EPOCH), mood)
+
+    private fun ui(
+        items: List<DayItem> = emptyList(),
+        mood: Int? = null,
+        explicit: Boolean = false,
+        loaded: Boolean = true,
+    ) = DayUi(today, mood, explicit, items, loaded)
+
+    private fun show(
+        state: DayUi = ui(),
+        actions: DayActions = DayActions(),
+        deletions: Flow<DeletedItem> = emptyFlow(),
+        modifier: Modifier = Modifier,
+    ) {
+        rule.setContent {
+            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                DayContent(state, deletions, actions, clock, modifier)
+            }
+        }
+    }
+
+    @Test
+    fun anEmptyDayShowsTheEmptyState() {
+        show()
+        rule.onNodeWithTag("emptyDay").assertIsDisplayed()
+        rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
+    }
+
+    @Test
+    fun theEmptyStateDoesNotFlashBeforeTheDayHasLoaded() {
+        show(ui(loaded = false))
+        rule.onAllNodesWithTag("emptyDay").assertCountEquals(0)
+    }
+
+    @Test
+    fun theMoodCardSaysWhetherTheMoodIsAutomaticOrSet() {
+        show(ui(mood = 4))
+        val card = rule.onNodeWithTag("dayMoodCard")
+        card.assertContentDescriptionContains("Good, auto · from last check-in", substring = true)
+    }
+
+    @Test
+    fun theMoodCardSaysSetForTheDayWhenExplicit() {
+        show(ui(mood = 2, explicit = true))
+        rule.onNodeWithTag("dayMoodCard").assertContentDescriptionContains("Low, set for the day", substring = true)
+    }
+
+    @Test
+    fun theMoodCardHasATouchTargetOfAtLeast48dp() {
+        show()
+        rule.onNodeWithTag("dayMoodCard").assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun theMoodPickerOffersFiveMoodsAndUseLatest() {
+        val set = mutableListOf<Int>()
+        var cleared = 0
+        show(actions = DayActions(onSetDayMood = { set += it }, onClearDayMood = { cleared++ }))
+
+        rule.onNodeWithTag("dayMoodCard").performClick()
+        moodNames.forEach { rule.onNodeWithContentDescription(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp) }
+        rule.onNodeWithContentDescription("Great").performClick()
+        assertEquals(listOf(5), set)
+
+        rule.onNodeWithTag("dayMoodCard").performClick()
+        rule.onNodeWithText("Use latest check-in").performClick()
+        assertEquals(1, cleared)
+        rule.onNodeWithText("Use latest check-in").assertDoesNotExist()
+    }
+
+    @Test
+    fun addingACheckinNeedsAMoodAndUsesANowTimeByDefault() {
+        val added = mutableListOf<Pair<Int, LocalTime>>()
+        show(actions = DayActions(onAddCheckin = { level, time -> added += level to time }))
+
+        rule.onNodeWithText("Add check-in").performClick()
+        rule.onNodeWithText("Add").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Good").performClick()
+        rule.onNodeWithText("Add").assertIsEnabled().performClick()
+
+        assertEquals(listOf(4 to LocalTime.of(20, 0)), added)
+    }
+
+    @Test
+    fun theNewEntryButtonAndBackAreWired() {
+        var newEntry = 0
+        var back = 0
+        show(actions = DayActions(onBack = { back++ }, onNewEntry = { newEntry++ }))
+        rule.onNodeWithContentDescription("New entry").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals(1, newEntry)
+        assertEquals(1, back)
+    }
+
+    @Test
+    fun entriesAreInTheTimelineAndOpenOnTap() {
+        val opened = mutableListOf<Long>()
+        show(ui(items = listOf(entry(9, "Went for a run."))), DayActions(timeline = TimelineActions({ opened += it })))
+        rule.onAllNodesWithTag("emptyDay").assertCountEquals(0)
+        rule.onNodeWithText("Went for a run.").performClick()
+        assertEquals(listOf(9L), opened)
+    }
+
+    @Test
+    fun layoutScrollsAtTheLargestFontOnANarrowPhone() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                    DayContent(
+                        state = ui(items = listOf(entry(1, "Long walk after lunch. ".repeat(10))), mood = 3),
+                        deletions = emptyFlow(),
+                        actions = DayActions(),
+                        clock = clock,
+                        modifier = Modifier.size(320.dp, 480.dp),
+                    )
+                }
+            }
+        }
+        rule.onNodeWithTag("dayList").performScrollToNode(hasText("Long walk after lunch.", substring = true))
+        rule.onNodeWithText("Long walk after lunch.", substring = true).assertIsDisplayed()
+    }
+}

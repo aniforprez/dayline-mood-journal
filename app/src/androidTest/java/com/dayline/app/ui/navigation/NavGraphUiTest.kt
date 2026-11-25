@@ -1,5 +1,6 @@
 package com.dayline.app.ui.navigation
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
@@ -38,9 +39,19 @@ class NavGraphUiTest {
                 NavGraph(
                     navController = navController,
                     clock = clock,
-                    home = { onOpenDay ->
-                        Button(onClick = { onOpenDay(otherDay) }) { Text("open day") }
+                    home = { onOpenDay, onOpenEntry ->
+                        Column {
+                            Button(onClick = { onOpenDay(otherDay) }) { Text("open day") }
+                            Button(onClick = { onOpenEntry(42) }) { Text("open entry") }
+                        }
                     },
+                    day = { date, _, _, onNewEntry ->
+                        Column {
+                            Text("day $date")
+                            Button(onClick = { onNewEntry(date) }) { Text("new on day") }
+                        }
+                    },
+                    editor = { entryId, date, _ -> Text("editor $entryId $date") },
                 )
             }
         }
@@ -85,5 +96,33 @@ class NavGraphUiTest {
         rule.onNodeWithText("open day").performClick()
         assertEquals(Routes.DAY_PATTERN, route())
         assertEquals(otherDay.toString(), dateArgument())
+        rule.onNodeWithText("day $otherDay").assertIsDisplayed()
+    }
+
+    @Test
+    fun aMalformedOrFutureDayDateFallsBackToToday() {
+        rule.runOnIdle { navController.navigate("day/not-a-date") }
+        rule.onNodeWithText("day $today").assertIsDisplayed()
+        rule.runOnIdle { navController.navigate("day/2999-01-01") }
+        rule.onNodeWithText("day $today").assertIsDisplayed()
+        rule.runOnIdle { navController.navigate("editor/oops") }
+        rule.onNodeWithText("editor null $today").assertIsDisplayed()
+    }
+
+    @Test
+    fun theNewEntryButtonOnADayOpensTheEditorForThatDay() {
+        rule.onNodeWithText("open day").performClick()
+        rule.onNodeWithText("new on day").performClick()
+        assertEquals(Routes.EDITOR_PATTERN, route())
+        assertEquals(otherDay.toString(), dateArgument())
+        rule.onNodeWithText("editor null $otherDay").assertIsDisplayed()
+    }
+
+    @Test
+    fun anEntryOpensTheEditorByIdWithoutABottomBar() {
+        rule.onNodeWithText("open entry").performClick()
+        assertEquals(Routes.EDITOR_ENTRY_PATTERN, route())
+        rule.onNodeWithText("editor 42 $today").assertIsDisplayed()
+        rule.onNodeWithContentDescription("New entry").assertDoesNotExist()
     }
 }

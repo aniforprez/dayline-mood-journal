@@ -35,6 +35,15 @@ class NavGraphTest {
     }
 
     @Test
+    fun theEntryEditorRouteCarriesTheEntryIdAndHidesTheBottomBar() {
+        assertEquals("editor/entry/42", Routes.editorEntry(42))
+        assertEquals("editor/entry/{entryId}", Routes.EDITOR_ENTRY_PATTERN)
+        assertFalse(showsBottomBar(Routes.EDITOR_ENTRY_PATTERN))
+        assertFalse(showsBottomBar(Routes.DAY_PATTERN))
+        assertFalse(showsBottomBar(Routes.EDITOR_PATTERN))
+    }
+
+    @Test
     fun parameterisedRoutesOfOtherDestinationsStayHidden() {
         assertFalse(showsBottomBar("${Routes.DAY}/{date}"))
         assertFalse(showsBottomBar("${Routes.EDITOR}?entryId={id}"))
