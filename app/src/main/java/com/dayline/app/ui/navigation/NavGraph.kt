@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -68,10 +70,11 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
  * so tests can run the shell without the database. [clock] decides which date the + button opens the editor
  * for, and which dates the Day and editor routes accept (never a future one).
  *
- * Only one destination is composed at a time, so a slot used in two destinations (the editor) never has two
- * live states to preserve.
+ * The `editor` slot is called from two destinations (a new entry and an existing one). Each call is inside its
+ * own destination and back stack entry, which keeps its own ViewModel and saved state, so no state is ever
+ * moved from one call site to the other; the lint warning is about exactly that.
  */
-@Suppress("ContentSlotReused")
+@Suppress("ContentSlotReused") // Two destinations call the editor slot; each keeps its own state, see above.
 @Composable
 fun NavGraph(
     modifier: Modifier = Modifier,
@@ -95,10 +98,20 @@ fun NavGraph(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val showBar = showsBottomBar(currentDestination?.route)
-    val openDay: (LocalDate) -> Unit = { navController.navigate(Routes.day(it)) }
-    val openEntry: (Long) -> Unit = { navController.navigate(Routes.editorEntry(it)) }
-    val newEntryOn: (LocalDate) -> Unit = { navController.navigate(Routes.editor(it)) }
-    val back: () -> Unit = { navController.popBackStack() }
+
+    // A screen acts only while its own back stack entry is RESUMED. A second tap during the transition, or a
+    // close that follows a save, then finds its entry already leaving and does nothing, instead of popping or
+    // pushing a second time.
+    fun open(
+        from: NavBackStackEntry,
+        route: String,
+    ) {
+        if (from.isResumed()) navController.navigate(route)
+    }
+
+    fun close(from: NavBackStackEntry) {
+        if (from.isResumed()) navController.popBackStack()
+    }
 
     Box(modifier) {
         Scaffold(
@@ -122,22 +135,32 @@ fun NavGraph(
                 // screens (which handle the keyboard with imePadding) must not add it a second time.
                 modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             ) {
-                composable(Routes.HOME) { home(openDay, openEntry) }
+                composable(Routes.HOME) { entry ->
+                    home(
+                        { open(entry, Routes.day(it)) },
+                        { open(entry, Routes.editorEntry(it)) },
+                    )
+                }
                 composable(Routes.CALENDAR) { EmptyScreen() }
                 composable(Routes.MOOD) { EmptyScreen() }
                 composable(Routes.SETTINGS) { EmptyScreen() }
                 composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
                     // A malformed or future date falls back to today instead of crashing.
                     val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
-                    day(date, back, openEntry, newEntryOn)
+                    day(
+                        date,
+                        { close(entry) },
+                        { open(entry, Routes.editorEntry(it)) },
+                        { open(entry, Routes.editor(it)) },
+                    )
                 }
                 composable(Routes.EDITOR_PATTERN, arguments = dateArguments) { entry ->
                     val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
-                    editor(null, date, back)
+                    editor(null, date) { close(entry) }
                 }
                 composable(Routes.EDITOR_ENTRY_PATTERN, arguments = entryArguments) { entry ->
                     val id = entry.arguments?.getLong(Routes.ARG_ENTRY_ID) ?: 0L
-                    editor(id, LocalDate.now(clock), back)
+                    editor(id, LocalDate.now(clock)) { close(entry) }
                 }
                 // Placeholders; later tasks replace these.
                 composable(Routes.SEARCH) { EmptyScreen() }
@@ -150,7 +173,9 @@ fun NavGraph(
         if (showBar) {
             // Drawn over the whole screen, not inside the bar, so the part of the button above the bar stays tappable.
             NewEntryButton(
-                onClick = { navController.navigate(Routes.editor(LocalDate.now(clock))) },
+                onClick = {
+                    navController.currentBackStackEntry?.let { open(it, Routes.editor(LocalDate.now(clock))) }
+                },
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -160,6 +185,8 @@ fun NavGraph(
         }
     }
 }
+
+private fun NavBackStackEntry.isResumed(): Boolean = lifecycle.currentState == Lifecycle.State.RESUMED
 
 private val dateArguments = listOf(navArgument(Routes.ARG_DATE) { type = NavType.StringType })
 private val entryArguments = listOf(navArgument(Routes.ARG_ENTRY_ID) { type = NavType.LongType })

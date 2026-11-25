@@ -19,6 +19,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
@@ -46,12 +47,11 @@ data class EditorUi(
     val choice: CheckinChoice,
     /** Check-ins of [date], plus the entry's own linked one, which moves with it. */
     val options: List<CheckinOption> = emptyList(),
-    /** Latest allowed date and, on that date, latest allowed time. */
-    val today: LocalDate,
-    val now: LocalTime,
     val hasChanges: Boolean = false,
     val saving: Boolean = false,
     val saveFailed: Boolean = false,
+    /** The chosen date and time is later than now; saving was refused and nothing was written. */
+    val saveInFuture: Boolean = false,
     val saved: Boolean = false,
 ) {
     val canSave: Boolean get() = status == EditorStatus.READY && hasChanges && !saving && !saved && text.isNotBlank()
@@ -103,23 +103,27 @@ class EditorViewModel(
         }
         if (entryId == null) {
             applyDraft(null)?.let { synchronized(lock) { ui = it.derive() } }
+            // A restored draft may be for another date than the one the screen was opened on.
+            dateFlow.value = ui.date
         } else {
             viewModelScope.launch { load(entryId) }
         }
         observeOptions()
-        viewModelScope.launch(Dispatchers.IO) { drafts.prune(DRAFT_MAX_AGE_MILLIS) }
+        // Never the draft in use: its file can be old when a screen is restored long after it was written.
+        viewModelScope.launch(Dispatchers.IO) { drafts.prune(DRAFT_MAX_AGE_MILLIS, keepId = draftId) }
     }
 
     private fun today(): LocalDate = LocalDate.now(clock)
 
-    private fun nowTime(): LocalTime = LocalDateTime.now(clock).toLocalTime().truncatedTo(ChronoUnit.MINUTES)
+    /** Now at full precision, so a new mood sorts correctly against check-ins that carry seconds. */
+    private fun nowTime(): LocalTime = LocalDateTime.now(clock).toLocalTime()
 
     private fun initialUi(initialDate: LocalDate): EditorUi {
         val today = today()
         val date = if (initialDate.isAfter(today)) today else initialDate
         val now = nowTime()
         val status = if (entryId == null) EditorStatus.READY else EditorStatus.LOADING
-        return EditorUi(status, entryId == null, date, now, "", CheckinChoice.None, today = today, now = now)
+        return EditorUi(status, entryId == null, date, now, "", CheckinChoice.None)
     }
 
     /** The restored draft laid over [base] (a loaded entry's values or the new-entry defaults), if there is one. */
@@ -175,20 +179,49 @@ class EditorViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeOptions() {
         viewModelScope.launch {
-            dateFlow.flatMapLatest { repository.checkinsFor(it) }.collect { checkins ->
-                val own = ownCheckin
-                val all = if (own != null && checkins.none { it.id == own.id }) listOf(own) + checkins else checkins
-                val options =
-                    all.map { CheckinOption(it.id, it.level, it.time, it.entryId != null && it.entryId != entryId) }
-                synchronized(lock) { ui = ui.copy(options = options) }
-            }
+            dateFlow
+                .flatMapLatest { day -> repository.checkinsFor(day).map { day to it } }
+                .collect { (day, checkins) ->
+                    // An emission for a date the editor has moved away from is out of date.
+                    if (day != dateFlow.value) return@collect
+                    val own = ownCheckin
+                    // The entry's own check-in moves with its date, so it is listed on dates it is not stored on.
+                    // On its stored date the database is the truth, and a deleted one must not stay listed.
+                    val movedOwn = own != null && own.date != day && checkins.none { it.id == own.id }
+                    val all = if (movedOwn && own != null) listOf(own) + checkins else checkins
+                    val options =
+                        all.map { CheckinOption(it.id, it.level, it.time, it.entryId != null && it.entryId != entryId) }
+                    dropVanishedChoice(options)
+                }
         }
+    }
+
+    /** Applies [options]; an attached check-in that is no longer among them is reset instead of failing Save. */
+    private fun dropVanishedChoice(options: List<CheckinOption>) {
+        var reset = false
+        synchronized(lock) {
+            val choice = ui.choice
+            val vanished =
+                ui.status == EditorStatus.READY &&
+                    !ui.saving &&
+                    !ui.saved &&
+                    choice is CheckinChoice.Attach &&
+                    options.none { it.id == choice.checkinId }
+            ui =
+                if (vanished) {
+                    reset = true
+                    ui.copy(options = options, choice = CheckinChoice.None).derive()
+                } else {
+                    ui.copy(options = options)
+                }
+        }
+        if (reset && savedState.get<Boolean>(KEY_HAS_DRAFT) == true) persistDraft()
     }
 
     private fun EditorUi.derive(): EditorUi {
         val base = baseline
         val changed = date != base.date || time != base.time || choice != base.choice || text != base.text
-        return copy(today = today(), now = nowTime(), hasChanges = changed)
+        return copy(hasChanges = changed)
     }
 
     /** Applies a user edit: ignored while loading, saving or after saving; clears an earlier save error. */
@@ -196,7 +229,7 @@ class EditorViewModel(
         synchronized(lock) {
             val current = ui
             if (current.status != EditorStatus.READY || current.saving || current.saved) return
-            ui = change(current).copy(saveFailed = false).derive()
+            ui = change(current).copy(saveFailed = false, saveInFuture = false).derive()
         }
         persistDraft()
     }
@@ -220,7 +253,8 @@ class EditorViewModel(
 
     /** Ignores future dates. Resets an attached check-in that is not on the new date, except the entry's own. */
     fun onDateChange(date: LocalDate) {
-        if (date.isAfter(today())) return
+        // Confirming the picker on the same date is not a change, so it must not touch the mood choice.
+        if (date == ui.date || date.isAfter(today())) return
         edit { state ->
             val choice = state.choice
             val doesNotFit = choice is CheckinChoice.Attach && choice.checkinId != ownCheckin?.id
@@ -235,9 +269,13 @@ class EditorViewModel(
         dateFlow.value = date
     }
 
-    /** Ignores a time later than now on today. */
+    /**
+     * Ignores a time later than now on today. Picking the minute the time is already in keeps it as it is,
+     * seconds included, so confirming the picker unchanged is not an edit.
+     */
     fun onTimeChange(time: LocalTime) {
         if (ui.date == today() && time.isAfter(nowTime())) return
+        if (time == ui.time.truncatedTo(ChronoUnit.MINUTES)) return
         edit { it.copy(time = time) }
     }
 
@@ -245,17 +283,10 @@ class EditorViewModel(
 
     /** Saves once however often it is called; returns the job that does the write. */
     fun save(): Job {
-        val snapshot: EditorUi
-        synchronized(lock) {
-            snapshot = ui
-            if (!snapshot.canSave) return Job().also { it.complete() }
-            ui = snapshot.copy(saving = true, saveFailed = false)
-        }
+        val (snapshot, at) = beginSave() ?: return Job().also { it.complete() }
         return viewModelScope.launch {
             try {
-                val at = LocalDateTime.of(snapshot.date, snapshot.time)
-                check(!at.isAfter(LocalDateTime.now(clock))) { "In the future" }
-                repository.saveEntry(entryId, snapshot.date, snapshot.time, snapshot.text, snapshot.choice)
+                repository.saveEntry(entryId, at.toLocalDate(), at.toLocalTime(), snapshot.text, snapshot.choice)
                 close()
                 synchronized(lock) { ui = ui.copy(saving = false, saved = true, hasChanges = false) }
             } catch (e: CancellationException) {
@@ -266,6 +297,36 @@ class EditorViewModel(
             }
         }
     }
+
+    /**
+     * Marks the save as running and returns what to save and when, or null when there is nothing to start: it
+     * cannot be saved, one is already running, or the user's own date and time is in the future (then
+     * [EditorUi.saveInFuture] is set and nothing is written).
+     */
+    private fun beginSave(): Pair<EditorUi, LocalDateTime>? =
+        synchronized(lock) {
+            val snapshot = ui
+            if (!snapshot.canSave) return@synchronized null
+            val now = LocalDateTime.now(clock)
+            val at = LocalDateTime.of(snapshot.date, snapshot.time)
+            // An existing entry's own timestamp can look like the future after travel, DST or a clock
+            // correction; only a date or time the user chose is held to the future rule.
+            val untouched = snapshot.date == baseline.date && snapshot.time == baseline.time
+            val saveAt =
+                when {
+                    !at.isAfter(now) || (untouched && entryId != null) -> at
+                    // A new entry nobody dated is for now, whatever the clock says now.
+                    untouched -> now
+                    else -> null
+                }
+            ui =
+                if (saveAt == null) {
+                    snapshot.copy(saveInFuture = true, saveFailed = false)
+                } else {
+                    snapshot.copy(saving = true, saveFailed = false, saveInFuture = false)
+                }
+            saveAt?.let { snapshot to it }
+        }
 
     /** Drops the unsaved draft; the screen then leaves. */
     fun discard() = close()

@@ -29,8 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,7 +67,6 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.time.temporal.ChronoUnit
 
 private val MinTouchTarget = 48.dp
 private val ScreenPadding = 16.dp
@@ -79,8 +78,10 @@ class DayActions(
     val onNewEntry: () -> Unit = {},
     val onSetDayMood: (Int) -> Unit = {},
     val onClearDayMood: () -> Unit = {},
-    val onAddCheckin: (Int, LocalTime) -> Unit = { _, _ -> },
+    /** The level and the time the user picked, or null for now. */
+    val onAddCheckin: (Int, LocalTime?) -> Unit = { _, _ -> },
     val onUndoDelete: (DeletedItem) -> Unit = {},
+    val onDismissDelete: (DeletedItem) -> Unit = {},
     val timeline: TimelineActions = TimelineActions(),
 )
 
@@ -95,6 +96,7 @@ fun DayRoute(
     viewModel: DayViewModel = viewModel(key = "day-$date", factory = rememberDayViewModelFactory(date)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val pendingDeletions by viewModel.pendingDeletions.collectAsStateWithLifecycle()
     val clock = LocalContext.current.services.clock
     val actions =
         remember(viewModel, onBack, onOpenEntry, onNewEntry) {
@@ -105,10 +107,11 @@ fun DayRoute(
                 onClearDayMood = { viewModel.clearDayMood() },
                 onAddCheckin = { level, time -> viewModel.addCheckin(level, time) },
                 onUndoDelete = { viewModel.undoDelete(it) },
+                onDismissDelete = { viewModel.dismissDelete(it) },
                 timeline = TimelineActions(onOpenEntry = onOpenEntry, onDelete = { viewModel.delete(it) }),
             )
         }
-    DayContent(state, viewModel.deletions, actions, clock, modifier)
+    DayContent(state, pendingDeletions, viewModel.refusals, actions, clock, modifier)
 }
 
 @Composable
@@ -118,17 +121,21 @@ private fun rememberDayViewModelFactory(date: LocalDate): ViewModelProvider.Fact
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("UnstableCollections") // The pending list holds a few items.
 @Composable
 fun DayContent(
     state: DayUi,
-    deletions: Flow<DeletedItem>,
+    pendingDeletions: List<DeletedItem>,
+    refusals: Flow<Unit>,
     actions: DayActions,
     clock: Clock,
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val timeFormat = rememberTimeFormatter()
-    DeletionSnackbars(deletions, snackbarHostState, actions.onUndoDelete)
+    DeletionSnackbars(pendingDeletions, snackbarHostState, actions.onUndoDelete, actions.onDismissDelete)
+    val refusedText = stringResource(R.string.day_checkin_refused)
+    LaunchedEffect(refusals) { refusals.collect { snackbarHostState.showSnackbar(refusedText) } }
     var showMoodPicker by rememberSaveable { mutableStateOf(false) }
     var showAddCheckin by rememberSaveable { mutableStateOf(false) }
 
@@ -328,16 +335,21 @@ private fun AddCheckinDialog(
     date: LocalDate,
     clock: Clock,
     timeFormat: TimeOfDayFormatter,
-    onAdd: (Int, LocalTime) -> Unit,
+    onAdd: (Int, LocalTime?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val now = remember { LocalDateTime.now(clock).truncatedTo(ChronoUnit.MINUTES) }
     var level by rememberSaveable { mutableStateOf<Int?>(null) }
-    var minutes by rememberSaveable { mutableIntStateOf(now.hour * MINUTES_PER_HOUR + now.minute) }
+    // Null until the user picks a time: then the check-in is at now, to the second, read when it is added.
+    var pickedMinutes by rememberSaveable { mutableStateOf<Int?>(null) }
     var pickingTime by rememberSaveable { mutableStateOf(false) }
-    val time = LocalTime.of(minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR)
-    val isAllowed: (LocalTime) -> Boolean = { date != now.toLocalDate() || !it.isAfter(now.toLocalTime()) }
-    val timeText = stringResource(R.string.day_add_checkin_time, timeFormat.format(time))
+    val picked = pickedMinutes?.let { LocalTime.of(it / MINUTES_PER_HOUR, it % MINUTES_PER_HOUR) }
+    // The clock is read each time a time is checked, so it is never older than the check.
+    val isAllowed: (LocalTime) -> Boolean = {
+        val now = LocalDateTime.now(clock)
+        date != now.toLocalDate() || !it.isAfter(now.toLocalTime())
+    }
+    val shown = picked ?: LocalDateTime.now(clock).toLocalTime()
+    val timeText = stringResource(R.string.day_add_checkin_time, timeFormat.format(shown))
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -351,7 +363,10 @@ private fun AddCheckinDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { level?.let { onAdd(it, time) } }, enabled = level != null && isAllowed(time)) {
+            TextButton(
+                onClick = { level?.let { onAdd(it, picked) } },
+                enabled = level != null && (picked == null || isAllowed(picked)),
+            ) {
                 Text(stringResource(R.string.day_add))
             }
         },
@@ -360,10 +375,10 @@ private fun AddCheckinDialog(
     if (pickingTime) {
         TimePickerDialog(
             title = stringResource(R.string.day_add_checkin_title),
-            initial = time,
+            initial = shown,
             isAllowed = isAllowed,
             onConfirm = {
-                minutes = it.hour * MINUTES_PER_HOUR + it.minute
+                pickedMinutes = it.hour * MINUTES_PER_HOUR + it.minute
                 pickingTime = false
             },
             onDismiss = { pickingTime = false },

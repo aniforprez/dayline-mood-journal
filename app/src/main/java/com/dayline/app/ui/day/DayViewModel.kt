@@ -7,10 +7,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.domain.MoodResolver
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Clock
@@ -51,7 +53,13 @@ class DayViewModel(
 ) : ViewModel() {
     private val deleter = TimelineDeleter(repository, viewModelScope)
 
-    val deletions: Flow<DeletedItem> = deleter.deletions
+    private val refusalChannel = Channel<Unit>(Channel.BUFFERED)
+
+    /** Deletions whose Undo is still on offer, oldest first. */
+    val pendingDeletions: StateFlow<List<DeletedItem>> = deleter.pending
+
+    /** One item each time [addCheckin] refuses a future time, so the screen can say why nothing was added. */
+    val refusals: Flow<Unit> = refusalChannel.receiveAsFlow()
 
     val state: StateFlow<DayUi> =
         combine(
@@ -76,16 +84,20 @@ class DayViewModel(
     /** Goes back to the latest check-in of the day. */
     fun clearDayMood(): Job = viewModelScope.launch { repository.clearDayMood(date) }
 
-    /** Adds a check-in at [time] on this day. Future days, and future times today, are refused. */
+    /**
+     * Adds a check-in at [time] on this day, or at the time of day it is now (to the second) when [time] is null.
+     * Future days, and future times today, are refused, and [refusals] says so.
+     */
     fun addCheckin(
         level: Int,
-        time: LocalTime,
+        time: LocalTime?,
     ): Job =
         viewModelScope.launch {
             val now = LocalDateTime.now(clock)
             val today = now.toLocalDate()
-            val isFuture = date.isAfter(today) || (date == today && time.isAfter(now.toLocalTime()))
-            if (!isFuture) repository.addCheckin(date, time, level)
+            val at = time ?: now.toLocalTime()
+            val isFuture = date.isAfter(today) || (date == today && at.isAfter(now.toLocalTime()))
+            if (isFuture) refusalChannel.send(Unit) else repository.addCheckin(date, at, level)
         }
 
     fun deleteEntry(id: Long): Job = deleter.deleteEntry(id)
@@ -95,6 +107,8 @@ class DayViewModel(
     fun delete(item: DayItem): Job = deleter.delete(item)
 
     fun undoDelete(item: DeletedItem): Job = deleter.undo(item)
+
+    fun dismissDelete(item: DeletedItem) = deleter.dismiss(item)
 
     companion object {
         private const val STOP_TIMEOUT_MILLIS = 5_000L

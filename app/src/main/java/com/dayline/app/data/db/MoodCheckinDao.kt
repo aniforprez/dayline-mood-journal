@@ -44,10 +44,11 @@ interface MoodCheckinDao {
     @Query("SELECT * FROM mood_checkins WHERE entryId = :entryId")
     suspend fun forEntry(entryId: Long): MoodCheckinEntity?
 
-    @Query("UPDATE mood_checkins SET date = :date WHERE id = :id")
-    suspend fun setDate(
+    @Query("UPDATE mood_checkins SET date = :date, time = :time WHERE id = :id")
+    suspend fun setDateAndTime(
         id: Long,
         date: LocalDate,
+        time: LocalTime,
     )
 
     @Query("SELECT COUNT(*) FROM mood_checkins")

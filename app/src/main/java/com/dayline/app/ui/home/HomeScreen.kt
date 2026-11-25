@@ -72,6 +72,7 @@ fun HomeRoute(
     viewModel: HomeViewModel = viewModel(factory = rememberHomeViewModelFactory()),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val pendingDeletions by viewModel.pendingDeletions.collectAsStateWithLifecycle()
     // The system time zone may have changed while the app was in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshToday() }
     val actions =
@@ -81,12 +82,13 @@ fun HomeRoute(
     HomeContent(
         state = state,
         confirmations = viewModel.confirmations,
-        deletions = viewModel.deletions,
+        pendingDeletions = pendingDeletions,
         onDayClick = onOpenDay,
         onCheckIn = { viewModel.checkIn(it) },
         onUndo = { viewModel.undoCheckIn(it) },
         actions = actions,
         onUndoDelete = { viewModel.undoDelete(it) },
+        onDismissDelete = { viewModel.dismissDelete(it) },
         modifier = modifier,
     )
 }
@@ -99,25 +101,27 @@ private fun rememberHomeViewModelFactory(): ViewModelProvider.Factory {
 
 /**
  * Stateless Home content. [confirmations] drives the "Checked in" snackbar; [onUndo] gets its check-in id.
- * [deletions] drives the "deleted" snackbar; [onUndoDelete] gets the deleted item.
+ * [pendingDeletions] drives the "deleted" snackbars, one at a time; [onUndoDelete] gets the deleted item and
+ * [onDismissDelete] the one whose snackbar ended without Undo.
  */
-@Suppress("LongParameterList") // Stateless content: each parameter is a distinct state or event.
+@Suppress("LongParameterList", "UnstableCollections") // Stateless content; the pending list holds a few items.
 @Composable
 fun HomeContent(
     state: HomeUi,
     confirmations: Flow<CheckInConfirmation>,
-    deletions: Flow<DeletedItem>,
+    pendingDeletions: List<DeletedItem>,
     onDayClick: (LocalDate) -> Unit,
     onCheckIn: (Int) -> Unit,
     onUndo: (Long) -> Unit,
     actions: TimelineActions,
     onUndoDelete: (DeletedItem) -> Unit,
+    onDismissDelete: (DeletedItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val timeFormat = rememberTimeFormatter()
     ConfirmationSnackbars(confirmations, snackbarHostState, timeFormat, onUndo)
-    DeletionSnackbars(deletions, snackbarHostState, onUndoDelete)
+    DeletionSnackbars(pendingDeletions, snackbarHostState, onUndoDelete, onDismissDelete)
 
     Box(modifier.fillMaxSize()) {
         // No horizontal content padding: the week strip uses the full screen width and every other item

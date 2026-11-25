@@ -1,14 +1,17 @@
 package com.dayline.app.data
 
 import androidx.room.withTransaction
+import com.dayline.app.DeviceClock
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.data.db.DayMoodEntity
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 private const val MIN_LEVEL = 1
@@ -18,6 +21,7 @@ private const val MAX_LEVEL = 5
 @Suppress("TooManyFunctions")
 class JournalRepository(
     private val db: AppDatabase,
+    private val clock: Clock = DeviceClock,
 ) {
     private val entries = db.entryDao()
     private val checkins = db.moodCheckinDao()
@@ -72,7 +76,20 @@ class JournalRepository(
     ) {
         entries.update(updated)
         if (existing.date != updated.date) {
-            checkins.forEntry(existing.id)?.let { checkins.setDate(it.id, updated.date) }
+            checkins.forEntry(existing.id)?.let { moveCheckin(it, updated.date) }
+        }
+    }
+
+    /** Moves [checkin] to [date], keeping its time unless that would put it in the future; then it is capped at now. */
+    private suspend fun moveCheckin(
+        checkin: MoodCheckinEntity,
+        date: LocalDate,
+    ) {
+        val now = LocalDateTime.now(clock)
+        if (LocalDateTime.of(date, checkin.time).isAfter(now)) {
+            checkins.setDateAndTime(checkin.id, now.toLocalDate(), now.toLocalTime())
+        } else {
+            checkins.setDateAndTime(checkin.id, date, checkin.time)
         }
     }
 

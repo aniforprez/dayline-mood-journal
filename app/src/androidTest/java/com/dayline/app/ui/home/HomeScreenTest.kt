@@ -2,6 +2,9 @@ package com.dayline.app.ui.home
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -86,12 +89,12 @@ class HomeScreenTest {
     private fun show(
         state: HomeUi = ui(),
         confirmations: Flow<CheckInConfirmation> = emptyFlow(),
-        deletions: Flow<DeletedItem> = emptyFlow(),
         onDayClick: (LocalDate) -> Unit = {},
         onCheckIn: (Int) -> Unit = {},
         onUndo: (Long) -> Unit = {},
         actions: TimelineActions = TimelineActions(),
         onUndoDelete: (DeletedItem) -> Unit = {},
+        onDismissDelete: (DeletedItem) -> Unit = {},
         modifier: Modifier = Modifier,
     ) {
         rule.setContent {
@@ -99,17 +102,21 @@ class HomeScreenTest {
                 HomeContent(
                     state,
                     confirmations,
-                    deletions,
+                    pending,
                     onDayClick,
                     onCheckIn,
                     onUndo,
                     actions,
                     onUndoDelete,
+                    onDismissDelete,
                     modifier,
                 )
             }
         }
     }
+
+    /** What the view model holds: read by the screen, changed by Undo and by a snackbar timing out. */
+    private var pending by mutableStateOf(emptyList<DeletedItem>())
 
     @Test
     fun stripShowsSevenDays() {
@@ -199,11 +206,12 @@ class HomeScreenTest {
                     HomeContent(
                         ui(),
                         emptyFlow(),
-                        emptyFlow(),
+                        emptyList(),
                         {},
                         {},
                         {},
                         TimelineActions(),
+                        {},
                         {},
                         Modifier.size(360.dp, 640.dp),
                     )
@@ -319,20 +327,30 @@ class HomeScreenTest {
     }
 
     @Test
-    fun aDeletionShowsAnUndoThatHandsBackThatItem() {
-        val deletions = MutableSharedFlow<DeletedItem>(extraBufferCapacity = 4)
+    fun aSecondDeletionDoesNotTakeTheFirstOnesUndoAway() {
         val undone = mutableListOf<DeletedItem>()
-        show(deletions = deletions, onUndoDelete = { undone += it })
         val first = DeletedItem.Checkin(MoodCheckinEntity(1, today, LocalTime.of(7, 0), 3))
         val second = DeletedItem.Checkin(MoodCheckinEntity(2, today, LocalTime.of(8, 0), 4))
-
-        deletions.tryEmit(first)
+        pending = listOf(first)
+        show(
+            onUndoDelete = {
+                undone += it
+                pending = pending - it
+            },
+        )
         rule.onNodeWithText("Check-in deleted").assertIsDisplayed()
-        deletions.tryEmit(second)
-        rule.onNodeWithText("Undo").performClick()
-        rule.waitForIdle()
 
-        assertEquals(listOf<DeletedItem>(second), undone)
+        pending = pending + second
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitUntil { undone.isNotEmpty() }
+        assertEquals(listOf<DeletedItem>(first), undone)
+
+        // The second one is shown next, with its own Undo.
+        rule.waitUntil { pending == listOf<DeletedItem>(second) }
+        rule.onNodeWithText("Check-in deleted").assertIsDisplayed()
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitUntil { undone.size == 2 }
+        assertEquals(listOf<DeletedItem>(first, second), undone)
     }
 
     @Test
@@ -413,12 +431,13 @@ class HomeScreenTest {
                     HomeContent(
                         state = ui(items = listOf(entry(1, "Long walk after lunch. ".repeat(6)))),
                         confirmations = emptyFlow(),
-                        deletions = emptyFlow(),
+                        pendingDeletions = emptyList(),
                         onDayClick = {},
                         onCheckIn = {},
                         onUndo = {},
                         actions = TimelineActions(),
                         onUndoDelete = {},
+                        onDismissDelete = {},
                         modifier = Modifier.size(320.dp, 480.dp),
                     )
                 }

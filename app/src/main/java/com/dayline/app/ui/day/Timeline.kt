@@ -45,8 +45,6 @@ import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.mood.MoodLevels
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
 import java.time.LocalTime
 
 /** One line of a day's timeline: a check-in that has no entry on this day, or an entry. */
@@ -263,27 +261,37 @@ private fun EntryCard(
     }
 }
 
-/** Shows "deleted" with Undo for each emitted deletion; each Undo hands back the item it belongs to. */
+/**
+ * Shows "deleted" with Undo for the oldest of the [pending] deletions, then the next one in turn. A deletion
+ * leaves [pending] only when its snackbar times out or is dismissed ([onDismiss]) or Undo is tapped ([onUndo]);
+ * if the screen is left or rotated the snackbar is simply shown again from the same list.
+ */
+@Suppress("UnstableCollections") // At most a few items; the snackbar effect is keyed on the first item, not the list.
 @Composable
 fun DeletionSnackbars(
-    deletions: Flow<DeletedItem>,
+    pending: List<DeletedItem>,
     snackbarHostState: SnackbarHostState,
     onUndo: (DeletedItem) -> Unit,
+    onDismiss: (DeletedItem) -> Unit,
 ) {
     val resources = LocalResources.current
     val undoLabel = stringResource(R.string.undo)
     val currentOnUndo by rememberUpdatedState(onUndo)
-    LaunchedEffect(deletions) {
-        deletions.collectLatest { deleted ->
-            val message =
-                resources.getString(
-                    when (deleted) {
-                        is DeletedItem.Entry -> R.string.timeline_entry_deleted
-                        is DeletedItem.Checkin -> R.string.timeline_checkin_deleted
-                    },
-                )
-            val result = snackbarHostState.showSnackbar(message, undoLabel, duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) currentOnUndo(deleted)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val current = pending.firstOrNull()
+    LaunchedEffect(current) {
+        if (current == null) return@LaunchedEffect
+        val message =
+            resources.getString(
+                when (current) {
+                    is DeletedItem.Entry -> R.string.timeline_entry_deleted
+                    is DeletedItem.Checkin -> R.string.timeline_checkin_deleted
+                },
+            )
+        // Long, because Undo is the only way back. Leaving the screen cancels this without choosing either.
+        when (snackbarHostState.showSnackbar(message, undoLabel, duration = SnackbarDuration.Long)) {
+            SnackbarResult.ActionPerformed -> currentOnUndo(current)
+            SnackbarResult.Dismissed -> currentOnDismiss(current)
         }
     }
 }

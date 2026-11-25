@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.dayline.app.ui.settings.ColorTheme
@@ -45,13 +47,19 @@ class NavGraphUiTest {
                             Button(onClick = { onOpenEntry(42) }) { Text("open entry") }
                         }
                     },
-                    day = { date, _, _, onNewEntry ->
+                    day = { date, onBack, _, onNewEntry ->
                         Column {
                             Text("day $date")
                             Button(onClick = { onNewEntry(date) }) { Text("new on day") }
+                            Button(onClick = onBack) { Text("up") }
                         }
                     },
-                    editor = { entryId, date, _ -> Text("editor $entryId $date") },
+                    editor = { entryId, date, onClose ->
+                        Column {
+                            Text("editor $entryId $date")
+                            Button(onClick = onClose) { Text("close") }
+                        }
+                    },
                 )
             }
         }
@@ -116,6 +124,35 @@ class NavGraphUiTest {
         assertEquals(Routes.EDITOR_PATTERN, route())
         assertEquals(otherDay.toString(), dateArgument())
         rule.onNodeWithText("editor null $otherDay").assertIsDisplayed()
+    }
+
+    @Test
+    fun doubleTappingUpGoesBackOneScreenNotTwo() {
+        rule.onNodeWithText("open day").performClick()
+        rule.onNodeWithText("up").performTouchInput { doubleClick() }
+        rule.waitForIdle()
+        assertEquals(Routes.HOME, route())
+        rule.onNodeWithText("open day").assertIsDisplayed()
+    }
+
+    @Test
+    fun closingTheEditorTwiceNeverPopsThePreviousScreenToo() {
+        rule.onNodeWithText("open day").performClick()
+        rule.onNodeWithText("new on day").performClick()
+        rule.onNodeWithText("close").performTouchInput { doubleClick() }
+        rule.waitForIdle()
+        assertEquals(Routes.DAY_PATTERN, route())
+        rule.onNodeWithText("day $otherDay").assertIsDisplayed()
+    }
+
+    @Test
+    fun doubleTappingAnEntryOpensTheEditorOnce() {
+        rule.onNodeWithText("open entry").performTouchInput { doubleClick() }
+        rule.waitForIdle()
+        assertEquals(Routes.EDITOR_ENTRY_PATTERN, route())
+        rule.onNodeWithText("close").performClick()
+        rule.waitForIdle()
+        assertEquals(Routes.HOME, route())
     }
 
     @Test

@@ -60,7 +60,9 @@ import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
 import com.dayline.app.ui.mood.MoodLevels
+import java.time.Clock
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -101,7 +103,7 @@ fun EditorRoute(
                 onClose = onClose,
             )
         }
-    EditorContent(viewModel.ui, actions, modifier)
+    EditorContent(viewModel.ui, actions, LocalContext.current.services.clock, modifier)
 }
 
 @Composable
@@ -117,61 +119,85 @@ private fun rememberEditorViewModelFactory(
 
 /**
  * Stateless editor. Back, the up button and the system back gesture all ask before dropping unsaved changes.
- * The text area scrolls and Save stays pinned above the keyboard.
+ * The text area scrolls and Save stays pinned above the keyboard. While a save is running, leaving waits for it
+ * (the screen closes by itself when it is done) and nothing is asked. The pickers read [clock] when they open
+ * and when they check a choice, never an earlier reading.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorContent(
     ui: EditorUi,
     actions: EditorActions,
+    clock: Clock,
     modifier: Modifier = Modifier,
 ) {
     var askDiscard by rememberSaveable { mutableStateOf(false) }
-    val unsaved = ui.hasChanges && !ui.saved
+    val unsaved = ui.hasChanges && !ui.saved && !ui.saving
     val currentOnClose by rememberUpdatedState(actions.onClose)
     // Save returns to the previous screen.
     LaunchedEffect(ui.saved) { if (ui.saved) currentOnClose() }
-    BackHandler(enabled = unsaved) { askDiscard = true }
-    val leave = { if (unsaved) askDiscard = true else actions.onClose() }
+    val leave = {
+        when {
+            ui.saving -> Unit
+            unsaved -> askDiscard = true
+            else -> actions.onClose()
+        }
+    }
+    // While saving, back is swallowed: the screen closes by itself when the save is done.
+    BackHandler(enabled = unsaved || ui.saving, onBack = leave)
 
     Column(modifier.fillMaxSize().imePadding()) {
-        TopAppBar(
-            title = {
-                val title = if (ui.isNew) R.string.editor_title_new else R.string.editor_title_edit
-                Text(stringResource(title), modifier = Modifier.semantics { heading() })
-            },
-            navigationIcon = {
-                IconButton(onClick = leave) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                }
-            },
-            windowInsets = WindowInsets(0),
-        )
+        EditorTopBar(ui.isNew, onBack = leave)
         when (ui.status) {
             EditorStatus.LOADING -> Box(Modifier.weight(1f))
             EditorStatus.NOT_FOUND -> NotFound(actions.onClose, Modifier.weight(1f))
-            EditorStatus.READY -> Form(ui, actions, Modifier.weight(1f))
+            EditorStatus.READY -> Form(ui, actions, clock, Modifier.weight(1f))
         }
     }
-    if (askDiscard) {
-        AlertDialog(
-            onDismissRequest = { askDiscard = false },
-            title = { Text(stringResource(R.string.editor_discard_title)) },
-            text = { Text(stringResource(R.string.editor_discard_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        askDiscard = false
-                        actions.onDiscard()
-                        actions.onClose()
-                    },
-                ) { Text(stringResource(R.string.editor_discard_confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { askDiscard = false }) { Text(stringResource(R.string.editor_keep_editing)) }
+    if (askDiscard && !ui.saving) {
+        DiscardDialog(
+            onKeepEditing = { askDiscard = false },
+            onDiscard = {
+                askDiscard = false
+                actions.onDiscard()
+                actions.onClose()
             },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditorTopBar(
+    isNew: Boolean,
+    onBack: () -> Unit,
+) {
+    TopAppBar(
+        title = {
+            val title = if (isNew) R.string.editor_title_new else R.string.editor_title_edit
+            Text(stringResource(title), modifier = Modifier.semantics { heading() })
+        },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+            }
+        },
+        windowInsets = WindowInsets(0),
+    )
+}
+
+@Composable
+private fun DiscardDialog(
+    onKeepEditing: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onKeepEditing,
+        title = { Text(stringResource(R.string.editor_discard_title)) },
+        text = { Text(stringResource(R.string.editor_discard_message)) },
+        confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(R.string.editor_discard_confirm)) } },
+        dismissButton = { TextButton(onClick = onKeepEditing) { Text(stringResource(R.string.editor_keep_editing)) } },
+    )
 }
 
 @Composable
@@ -205,6 +231,7 @@ private fun NotFound(
 private fun Form(
     ui: EditorUi,
     actions: EditorActions,
+    clock: Clock,
     modifier: Modifier = Modifier,
 ) {
     val timeFormat = rememberTimeFormatter()
@@ -213,7 +240,7 @@ private fun Form(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            DateTimeRow(ui, actions, timeFormat)
+            DateTimeRow(ui, actions, clock, timeFormat)
             MoodSection(ui, actions.onChoiceChange, timeFormat)
             OutlinedTextField(
                 value = ui.text,
@@ -228,6 +255,14 @@ private fun Form(
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag("saveError"),
+                )
+            }
+            if (ui.saveInFuture) {
+                Text(
+                    text = stringResource(R.string.editor_save_future),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("saveFutureError"),
                 )
             }
         }
@@ -245,6 +280,7 @@ private fun Form(
 private fun DateTimeRow(
     ui: EditorUi,
     actions: EditorActions,
+    clock: Clock,
     timeFormat: TimeOfDayFormatter,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -267,7 +303,7 @@ private fun DateTimeRow(
     if (pickDate) {
         DatePickerDialog(
             initial = ui.date,
-            maxDate = ui.today,
+            maxDate = remember { LocalDate.now(clock) },
             onConfirm = {
                 actions.onDateChange(it)
                 pickDate = false
@@ -279,7 +315,10 @@ private fun DateTimeRow(
         TimePickerDialog(
             title = stringResource(R.string.editor_change_time),
             initial = ui.time,
-            isAllowed = { ui.date != ui.today || !it.isAfter(ui.now) },
+            isAllowed = {
+                val now = LocalDateTime.now(clock)
+                ui.date != now.toLocalDate() || !it.isAfter(now.toLocalTime())
+            },
             onConfirm = {
                 actions.onTimeChange(it)
                 pickTime = false

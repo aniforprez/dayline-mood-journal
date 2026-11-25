@@ -15,9 +15,12 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneOffset
 
 @RunWith(RobolectricTestRunner::class)
 class JournalRepositoryEditingTest {
@@ -86,6 +89,35 @@ class JournalRepositoryEditingTest {
             assertEquals(other, moved.date)
             assertEquals(LocalTime.of(9, 5), moved.time)
             assertEquals(id, moved.entryId)
+        }
+
+    private fun repoAt(now: LocalDateTime): JournalRepository {
+        val clock = Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+        return JournalRepository(db, clock)
+    }
+
+    @Test
+    fun movingAnEntryToTodayCapsItsCheckinAtNowWhenKeepingItsTimeWouldBeInTheFuture() =
+        runTest {
+            val timed = repoAt(day.atTime(10, 0))
+            val id = timed.addEntry(other, nine, "e")
+            val checkin = timed.addCheckin(other, LocalTime.of(15, 0), 4, id)
+            timed.updateEntry(timed.getEntry(id)!!.copy(date = day))
+            val moved = timed.getCheckin(checkin)!!
+            assertEquals(day, moved.date)
+            assertEquals(LocalTime.of(10, 0), moved.time)
+        }
+
+    @Test
+    fun movingAnEntryToTodayKeepsItsCheckinTimeWhenItIsNotInTheFuture() =
+        runTest {
+            val timed = repoAt(day.atTime(10, 0))
+            val id = timed.addEntry(other, nine, "e")
+            val checkin = timed.addCheckin(other, LocalTime.of(9, 5), 4, id)
+            timed.saveEntry(id, day, nine, "e", CheckinChoice.Attach(checkin))
+            val moved = timed.getCheckin(checkin)!!
+            assertEquals(day, moved.date)
+            assertEquals(LocalTime.of(9, 5), moved.time)
         }
 
     @Test

@@ -2,6 +2,9 @@ package com.dayline.app.ui.day
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertContentDescriptionContains
@@ -20,11 +23,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.dayline.app.data.DeletedEntry
 import com.dayline.app.data.db.EntryEntity
+import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -60,14 +66,90 @@ class DayScreenTest {
     private fun show(
         state: DayUi = ui(),
         actions: DayActions = DayActions(),
-        deletions: Flow<DeletedItem> = emptyFlow(),
+        refusals: Flow<Unit> = emptyFlow(),
         modifier: Modifier = Modifier,
     ) {
         rule.setContent {
             DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
-                DayContent(state, deletions, actions, clock, modifier)
+                DayContent(state, pending, refusals, actions, clock, modifier)
             }
         }
+    }
+
+    private val deletedEntry =
+        DeletedItem.Entry(DeletedEntry(entry(1, "x").entry, checkinId = null))
+    private val deletedCheckin = DeletedItem.Checkin(MoodCheckinEntity(2, today, LocalTime.of(9, 0), 3))
+
+    /** What the view model holds: read by the screen, changed by Undo and by a snackbar timing out. */
+    private var pending by mutableStateOf(emptyList<DeletedItem>())
+
+    @Test
+    fun aRefusedCheckinSaysSo() {
+        val refusals = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        show(refusals = refusals)
+        refusals.tryEmit(Unit)
+        rule.onNodeWithText("No check-in added: that time is in the future").assertIsDisplayed()
+    }
+
+    @Test
+    fun eachPendingDeletionKeepsItsOwnUndoAndTheyShowInTurn() {
+        val undone = mutableListOf<DeletedItem>()
+        pending = listOf(deletedEntry, deletedCheckin)
+        show(
+            actions =
+                DayActions(
+                    onUndoDelete = {
+                        undone += it
+                        pending = pending - it
+                    },
+                ),
+        )
+        rule.onNodeWithText("Entry deleted").assertIsDisplayed()
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitUntil { undone.size == 1 }
+        rule.onNodeWithText("Check-in deleted").assertIsDisplayed()
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(deletedEntry, deletedCheckin), undone)
+    }
+
+    @Test
+    fun leavingTheScreenKeepsPendingUndosAndComingBackOffersThemAgain() {
+        val dismissed = mutableListOf<DeletedItem>()
+        var visible by mutableStateOf(true)
+        pending = listOf(deletedEntry)
+        rule.setContent {
+            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                if (visible) {
+                    DayContent(ui(), pending, emptyFlow(), DayActions(onDismissDelete = { dismissed += it }), clock)
+                }
+            }
+        }
+        rule.onNodeWithText("Entry deleted").assertIsDisplayed()
+        visible = false
+        rule.waitForIdle()
+        visible = true
+        rule.onNodeWithText("Entry deleted").assertIsDisplayed()
+        assertEquals(emptyList<DeletedItem>(), dismissed)
+    }
+
+    @Test
+    fun aSnackbarThatTimesOutDismissesItsDeletion() {
+        val dismissed = mutableListOf<DeletedItem>()
+        pending = listOf(deletedEntry)
+        show(
+            actions =
+                DayActions(
+                    onDismissDelete = {
+                        dismissed += it
+                        pending = pending - it
+                    },
+                ),
+        )
+        rule.onNodeWithText("Entry deleted").assertIsDisplayed()
+        rule.mainClock.advanceTimeBy(11_000)
+        rule.waitForIdle()
+        assertEquals(listOf<DeletedItem>(deletedEntry), dismissed)
     }
 
     @Test
@@ -120,8 +202,8 @@ class DayScreenTest {
     }
 
     @Test
-    fun addingACheckinNeedsAMoodAndUsesANowTimeByDefault() {
-        val added = mutableListOf<Pair<Int, LocalTime>>()
+    fun addingACheckinNeedsAMoodAndUsesNowUntilATimeIsPicked() {
+        val added = mutableListOf<Pair<Int, LocalTime?>>()
         show(actions = DayActions(onAddCheckin = { level, time -> added += level to time }))
 
         rule.onNodeWithText("Add check-in").performClick()
@@ -129,7 +211,8 @@ class DayScreenTest {
         rule.onNodeWithContentDescription("Good").performClick()
         rule.onNodeWithText("Add").assertIsEnabled().performClick()
 
-        assertEquals(listOf(4 to LocalTime.of(20, 0)), added)
+        // No picked time: the view model uses the full-precision now, not a truncated minute.
+        assertEquals(listOf<Pair<Int, LocalTime?>>(4 to null), added)
     }
 
     @Test
@@ -160,7 +243,8 @@ class DayScreenTest {
                 DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
                     DayContent(
                         state = ui(items = listOf(entry(1, "Long walk after lunch. ".repeat(10))), mood = 3),
-                        deletions = emptyFlow(),
+                        pendingDeletions = emptyList(),
+                        refusals = emptyFlow(),
                         actions = DayActions(),
                         clock = clock,
                         modifier = Modifier.size(320.dp, 480.dp),

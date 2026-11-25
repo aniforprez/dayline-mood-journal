@@ -23,8 +23,10 @@ import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 
 class EditorScreenTest {
     @get:Rule
@@ -45,19 +47,24 @@ class EditorScreenTest {
         options: List<CheckinOption> = emptyList(),
         choice: CheckinChoice = CheckinChoice.None,
         saveFailed: Boolean = false,
+        saveInFuture: Boolean = false,
+        saving: Boolean = false,
+        date: LocalDate = today,
     ) = EditorUi(
         status = status,
         isNew = true,
-        date = today,
+        date = date,
         time = LocalTime.of(20, 0),
         text = text,
         choice = choice,
         options = options,
-        today = today,
-        now = LocalTime.of(20, 0),
         hasChanges = hasChanges,
+        saving = saving,
         saveFailed = saveFailed,
+        saveInFuture = saveInFuture,
     )
+
+    private var clock: Clock = Clock.fixed(today.atTime(20, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
 
     private fun show() {
         val actions =
@@ -69,7 +76,7 @@ class EditorScreenTest {
                 onClose = { closed++ },
             )
         rule.setContent {
-            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) { EditorContent(ui, actions) }
+            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) { EditorContent(ui, actions, clock) }
         }
     }
 
@@ -159,6 +166,44 @@ class EditorScreenTest {
         rule.onNodeWithTag("saveError").assertIsDisplayed()
         rule.onNodeWithText("keep me").assertIsDisplayed()
         rule.onNodeWithText("Save").assertIsEnabled()
+    }
+
+    @Test
+    fun aSaveInProgressNeverAsksToDiscard() {
+        ui = newUi(text = "x", hasChanges = true, saving = true)
+        show()
+        rule.onNodeWithContentDescription("Back").performClick()
+        systemBack()
+        rule.waitForIdle()
+        rule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        assertEquals(0, closed)
+    }
+
+    @Test
+    fun theTextLabelDoesNotSayTodayBecauseTheDayCanBeInThePast() {
+        show()
+        rule.onNodeWithText("What happened?").assertIsDisplayed()
+        rule.onNodeWithText("What happened today?").assertDoesNotExist()
+    }
+
+    @Test
+    fun aFutureTimeSaysSoInsteadOfTheGenericError() {
+        ui = newUi(text = "x", hasChanges = true, saveInFuture = true)
+        show()
+        rule.onNodeWithTag("saveFutureError").assertIsDisplayed()
+        rule.onNodeWithTag("saveError").assertDoesNotExist()
+    }
+
+    @Test
+    fun theDatePickerReadsTheClockWhenItOpensNotWhenTheStateWasBuilt() {
+        // The editor state was built on the 22nd; by the time the picker opens the clock says the 23rd.
+        val yesterday = today.minusDays(1)
+        ui = newUi(date = yesterday)
+        clock = Clock.fixed(today.atTime(0, 5).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+        show()
+        rule.onNodeWithTag("dateButton").performClick()
+        rule.onNodeWithText("Monday, November 23, 2026").assertIsEnabled()
+        rule.onNodeWithText("Tuesday, November 24, 2026").assertIsNotEnabled()
     }
 
     @Test

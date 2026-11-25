@@ -157,7 +157,7 @@ class DayViewModelTest {
             vm.awaitState { it.items.size == 1 }
 
             vm.deleteEntry(id).join()
-            val deleted = vm.deletions.first()
+            val deleted = vm.pendingDeletions.value.single()
             val after = vm.awaitState { it.items.singleOrNull() is DayItem.MoodCheckinItem }
             assertEquals(checkin, (after.items.single() as DayItem.MoodCheckinItem).id)
 
@@ -175,7 +175,7 @@ class DayViewModelTest {
             val c = repo.addCheckin(today, LocalTime.of(11, 0), 3)
 
             vm.deleteEntry(a).join()
-            val first = vm.deletions.first()
+            val first = vm.pendingDeletions.value.single()
             vm.deleteEntry(b).join()
             vm.deleteCheckin(c).join()
             assertEquals(0, repo.entryCount() + repo.checkinCount())
@@ -183,6 +183,48 @@ class DayViewModelTest {
             vm.undoDelete(first).join()
             assertEquals(listOf(a), repo.entriesFor(today).first().map { it.id })
             assertEquals(0, repo.checkinCount())
+        }
+
+    @Test
+    fun everyDeletionStaysPendingInOrderUntilItIsUndoneOrDismissed() =
+        runBlocking {
+            val vm = vm()
+            val a = repo.addEntry(today, nine, "a")
+            val b = repo.addEntry(today, LocalTime.of(10, 0), "b")
+
+            vm.deleteEntry(a).join()
+            vm.deleteEntry(b).join()
+            val pending = vm.pendingDeletions.value
+            assertEquals(listOf(a, b), pending.map { (it as DeletedItem.Entry).deleted.entry.id })
+
+            vm.undoDelete(pending[0]).join()
+            assertEquals(listOf(pending[1]), vm.pendingDeletions.value)
+            assertEquals("a", repo.getEntry(a)!!.text)
+
+            vm.dismissDelete(pending[1])
+            assertEquals(emptyList<DeletedItem>(), vm.pendingDeletions.value)
+            assertNull(repo.getEntry(b))
+        }
+
+    @Test
+    fun aRefusedCheckinIsReportedInsteadOfDroppedSilently() =
+        runBlocking {
+            val vm = vm()
+            vm.addCheckin(3, LocalTime.of(21, 0)).join()
+            withTimeoutOrNull(10.seconds) { vm.refusals.first() } ?: error("no refusal was reported")
+            assertEquals(0, repo.checkinCount())
+
+            vm.addCheckin(3, LocalTime.of(19, 0)).join()
+            assertEquals(1, repo.checkinCount())
+        }
+
+    @Test
+    fun aCheckinWithoutAPickedTimeIsAtNowToTheSecond() =
+        runBlocking {
+            val seconds = Clock.fixed(today.atTime(20, 0, 30).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+            DayViewModel(repo, today, seconds).addCheckin(4, null).join()
+            val checkin = repo.checkinsFor(today).first().single()
+            assertEquals(LocalTime.of(20, 0, 30), checkin.time)
         }
 
     @Test

@@ -54,6 +54,7 @@
   <string name="day_mood_picker_title">Mood for the day</string>
   <string name="day_mood_use_latest">Use latest check-in</string>
   <string name="day_add_checkin">Add check-in</string>
+  <string name="day_checkin_refused">No check-in added: that time is in the future</string>
   <string name="day_add_checkin_title">Add a check-in</string>
   <string name="day_add_checkin_time">Time: %1$s</string>
   <string name="day_add">Add</string>
@@ -65,9 +66,10 @@
   <string name="editor_date">Date: %1$s</string>
   <string name="editor_time">Time: %1$s</string>
   <string name="editor_change_time">Change time</string>
-  <string name="editor_text_label">What happened today?</string>
+  <string name="editor_text_label">What happened?</string>
   <string name="editor_save">Save</string>
   <string name="editor_save_error">Couldn\'t save. Your text is still here, try again.</string>
+  <string name="editor_save_future">That date and time is in the future. Pick an earlier time to save.</string>
   <string name="editor_mood_title">Mood</string>
   <string name="editor_mood_none">No mood</string>
   <string name="editor_mood_new_heading">New check-in at %1$s</string>

@@ -9,11 +9,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.CheckinChoice
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.domain.MoodResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -32,8 +34,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -67,11 +72,23 @@ class EditorViewModelTest {
         Dispatchers.resetMain()
     }
 
+    /** A clock a test can move, to model travel, a clock correction or time passing. */
+    private class MovableClock(
+        var now: LocalDateTime,
+    ) : Clock() {
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId): Clock = this
+
+        override fun instant(): Instant = now.toInstant(ZoneOffset.UTC)
+    }
+
     private fun vm(
         entryId: Long? = null,
         date: LocalDate = today,
         handle: SavedStateHandle = SavedStateHandle(),
-    ) = EditorViewModel(repo, clock, handle, drafts, entryId, date)
+        useClock: Clock = clock,
+    ) = EditorViewModel(repo, useClock, handle, drafts, entryId, date)
 
     private suspend fun EditorViewModel.await(predicate: (EditorUi) -> Boolean): EditorUi =
         withContext(Dispatchers.Default) {
@@ -182,14 +199,30 @@ class EditorViewModelTest {
     @Test
     fun doubleTappingSaveSavesOnce() =
         runBlocking {
+            // A queued main dispatcher holds the first save open (it has not started) while the second tap comes.
+            val queued = StandardTestDispatcher()
+            Dispatchers.setMain(queued)
             val vm = vm()
             ready(vm)
             vm.onTextChange("once")
             val first = vm.save()
+            assertTrue(vm.ui.saving)
+            assertTrue(first.isActive)
+            assertEquals(0, repo.entryCount())
+
             val second = vm.save()
-            first.join()
-            second.join()
+            assertTrue("the second tap must not start a save", second.isCompleted)
+
+            withContext(Dispatchers.Default) {
+                withTimeout(10_000) {
+                    while (!first.isCompleted) {
+                        queued.scheduler.advanceUntilIdle()
+                        delay(5)
+                    }
+                }
+            }
             assertEquals(1, repo.entryCount())
+            assertTrue(vm.ui.saved)
         }
 
     @Test
@@ -410,5 +443,132 @@ class EditorViewModelTest {
             ready(vm(handle = handle))
             handle.savedStateProvider().saveState()
             assertEquals(0, drafts.count())
+        }
+
+    @Test
+    fun aRestoredNewEntryDraftWithAChangedDateOffersThatDaysCheckins() =
+        runBlocking {
+            val onPast = repo.addCheckin(past, nine, 4)
+            repo.addCheckin(today, nine, 2)
+            val handle = SavedStateHandle()
+            val first = vm(handle = handle)
+            ready(first)
+            first.onDateChange(past)
+            first.onTextChange("t")
+
+            val (bundle, _) = roundTrip(handle.savedStateProvider().saveState())
+            val second = vm(handle = SavedStateHandle.createHandle(bundle, null))
+            val ui = second.await { it.options.isNotEmpty() }
+            assertEquals(past, ui.date)
+            assertEquals(listOf(onPast), ui.options.map { it.id })
+        }
+
+    @Test
+    fun aDraftOlderThanAWeekIsNotPrunedWhileItIsBeingRestored() =
+        runBlocking {
+            val handle = SavedStateHandle()
+            val first = vm(handle = handle)
+            ready(first)
+            first.onTextChange("old words")
+            handle.savedStateProvider().saveState()
+            val file = drafts.fileFor(handle.get<String>("draftId")!!)
+            file.setLastModified(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
+
+            val second = vm(handle = handle)
+            assertEquals("old words", ready(second).text)
+            withContext(Dispatchers.Default) { delay(300) } // the background prune has had time to run
+            assertTrue("the active draft file was pruned", file.exists())
+            assertEquals("old words", drafts.read(handle.get<String>("draftId")!!))
+        }
+
+    @Test
+    fun anUneditedExistingTimestampThatNowLooksFutureStillSaves() =
+        runBlocking {
+            val id = repo.addEntry(today, LocalTime.of(21, 0), "from another time zone")
+            val vm = vm(entryId = id)
+            ready(vm)
+            vm.onTextChange("edited")
+            vm.save().join()
+            assertTrue(vm.ui.saved)
+            assertFalse(vm.ui.saveInFuture)
+            assertEquals("edited", repo.getEntry(id)!!.text)
+            assertEquals(LocalTime.of(21, 0), repo.getEntry(id)!!.time)
+        }
+
+    @Test
+    fun anUntouchedNewEntryIsClampedToNowWhenTheClockWentBack() =
+        runBlocking {
+            val moving = MovableClock(today.atTime(20, 0))
+            val vm = vm(useClock = moving)
+            ready(vm)
+            vm.onTextChange("flight")
+            moving.now = today.atTime(19, 0)
+            vm.save().join()
+            assertTrue(vm.ui.saved)
+            val entry = repo.entriesFor(today).first().single()
+            assertEquals(LocalTime.of(19, 0), entry.time)
+        }
+
+    @Test
+    fun aPickedTimeThatIsNowInTheFutureIsRejectedWithItsOwnMessage() =
+        runBlocking {
+            val moving = MovableClock(today.atTime(20, 0))
+            val vm = vm(useClock = moving)
+            ready(vm)
+            vm.onTextChange("x")
+            vm.onTimeChange(LocalTime.of(19, 30))
+            moving.now = today.atTime(19, 0)
+            vm.save().join()
+            assertTrue(vm.ui.saveInFuture)
+            assertFalse(vm.ui.saveFailed)
+            assertFalse(vm.ui.saved)
+            assertEquals(0, repo.entryCount())
+
+            vm.onTimeChange(LocalTime.of(18, 0))
+            assertFalse(vm.ui.saveInFuture)
+            vm.save().join()
+            assertEquals(1, repo.entryCount())
+        }
+
+    @Test
+    fun aMoodSavedAfterAHomeCheckinInTheSameMinuteIsTheLatest() =
+        runBlocking {
+            val seconds = MovableClock(today.atTime(20, 0, 30))
+            repo.addCheckin(today, LocalTime.of(20, 0, 10), 3)
+            val vm = vm(useClock = seconds)
+            ready(vm)
+            vm.onTextChange("later")
+            vm.onChoiceChange(CheckinChoice.New(5))
+            vm.save().join()
+            val checkins = repo.checkinsFor(today).first()
+            assertEquals(5, MoodResolver.resolveDayMood(checkins, null))
+        }
+
+    @Test
+    fun confirmingTheDatePickerWithoutChangingTheDateKeepsTheAttachedMood() =
+        runBlocking {
+            val checkin = repo.addCheckin(today, nine, 4)
+            val vm = vm()
+            ready(vm)
+            vm.onChoiceChange(CheckinChoice.Attach(checkin))
+            vm.onDateChange(today)
+            assertEquals(CheckinChoice.Attach(checkin), vm.ui.choice)
+        }
+
+    @Test
+    fun anAttachedCheckinThatDisappearsResetsTheChoiceAndSaveStillWorks() =
+        runBlocking {
+            val checkin = repo.addCheckin(today, nine, 4)
+            val vm = vm()
+            ready(vm)
+            vm.await { it.options.isNotEmpty() }
+            vm.onChoiceChange(CheckinChoice.Attach(checkin))
+            vm.onTextChange("hello")
+            repo.deleteCheckinById(checkin)
+            vm.await { it.choice == CheckinChoice.None }
+
+            vm.save().join()
+            assertFalse(vm.ui.saveFailed)
+            assertEquals(1, repo.entryCount())
         }
 }

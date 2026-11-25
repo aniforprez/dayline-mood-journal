@@ -45,4 +45,16 @@ class DraftStoreTest {
         assertNull(store.read("old"))
         assertEquals("n", store.read("new"))
     }
+
+    @Test
+    fun pruneNeverRemovesTheDraftInUse() {
+        val store = store()
+        store.write("active", "a")
+        store.write("stale", "s")
+        store.fileFor("active").setLastModified(1_000)
+        store.fileFor("stale").setLastModified(1_000)
+        store.prune(olderThanMillis = 10_000, keepId = "active", nowMillis = 20_000)
+        assertEquals("a", store.read("active"))
+        assertNull(store.read("stale"))
+    }
 }

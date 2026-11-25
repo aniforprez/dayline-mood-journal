@@ -65,8 +65,8 @@ class HomeViewModel(
     private val confirmationChannel = Channel<CheckInConfirmation>(Channel.BUFFERED)
     private val deleter = TimelineDeleter(repository, viewModelScope)
 
-    /** One item per delete from the timeline, so its snackbar can offer Undo for exactly that item. */
-    val deletions: Flow<DeletedItem> = deleter.deletions
+    /** Deletions from the timeline whose Undo is still on offer, oldest first. */
+    val pendingDeletions: StateFlow<List<DeletedItem>> = deleter.pending
 
     /** One confirmation per check-in added by [checkIn], in order. */
     val confirmations: Flow<CheckInConfirmation> = confirmationChannel.receiveAsFlow()
@@ -114,6 +114,8 @@ class HomeViewModel(
     fun delete(item: DayItem): Job = deleter.delete(item)
 
     fun undoDelete(item: DeletedItem): Job = deleter.undo(item)
+
+    fun dismissDelete(item: DeletedItem) = deleter.dismiss(item)
 
     private fun emptyUi(): HomeUi {
         val today = LocalDate.now(clock)

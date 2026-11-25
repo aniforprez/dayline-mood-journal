@@ -285,7 +285,7 @@ class HomeViewModelTest {
             val checkin = repo.addCheckin(monday, LocalTime.of(8, 0), 4, entry)
 
             vm.delete(DayItem.EntryItem(repo.getEntry(entry)!!, moodLevel = 4)).join()
-            val deleted = vm.deletions.first()
+            val deleted = vm.pendingDeletions.value.single()
             assertNull(repo.getEntry(entry))
             assertNull(repo.getCheckin(checkin)!!.entryId)
 
