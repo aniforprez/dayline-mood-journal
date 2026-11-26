@@ -41,6 +41,7 @@ import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.TimelineActions
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
+import com.dayline.app.ui.settings.TimelineOrder
 import com.dayline.app.ui.theme.DaylineTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -84,7 +85,12 @@ class HomeScreenTest {
     private fun ui(
         week: List<DayOverview> = week(),
         items: List<DayItem> = emptyList(),
-    ) = HomeUi(week, items, today)
+        order: TimelineOrder = TimelineOrder.OLDEST_FIRST,
+        loaded: Boolean = true,
+    ) = HomeUi(week, items, today, order, loaded)
+
+    /** What the view model holds: tests change it to play a check-in, a new entry, a delete or an Undo. */
+    private var liveState by mutableStateOf(ui())
 
     private fun show(
         state: HomeUi = ui(),
@@ -97,10 +103,11 @@ class HomeScreenTest {
         onDismissDelete: (DeletedItem) -> Unit = {},
         modifier: Modifier = Modifier,
     ) {
+        liveState = state
         rule.setContent {
             DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
                 HomeContent(
-                    state,
+                    liveState,
                     confirmations,
                     pending,
                     onDayClick,
@@ -443,8 +450,10 @@ class HomeScreenTest {
                 }
             }
         }
-        rule.onAllNodesWithTag("weekDay").assertCountEquals(7)
+        // At this size the header scrolls with the list, and the list opens at the bottom: bring it into view.
         val list = rule.onNodeWithTag("homeList")
+        list.performScrollToNode(hasTestTag("weekStrip"))
+        rule.onAllNodesWithTag("weekDay").assertCountEquals(7)
         list.performScrollToNode(hasContentDescription("Check in: Great"))
         rule.onNodeWithContentDescription("Check in: Great").assertIsDisplayed()
         list.performScrollToNode(hasText("Long walk after lunch.", substring = true))

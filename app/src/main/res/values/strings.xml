@@ -23,7 +23,7 @@
   <string name="home_checked_in">Checked in %1$s at %2$s</string>
   <string name="home_checked_in_stays">Checked in %1$s at %2$s · today stays %3$s</string>
   <string name="home_empty_title">Nothing yet today</string>
-  <string name="home_empty_hint">Check in above, or tap + to write your first entry.</string>
+  <string name="home_empty_hint">Tap a face above to check in, or tap + to write your first entry.</string>
 
   <string name="strip_day_description">%1$s, %2$s, %3$s</string>
   <string name="strip_today_prefix">Today, %1$s</string>

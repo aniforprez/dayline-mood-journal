@@ -58,6 +58,7 @@ class SettingsStoreTest {
             store.setThemeMode(ThemeMode.DARK)
             store.setColorTheme(ColorTheme.DAYLINE)
             store.setCloudBackupEnabled(true)
+            store.setTimelineOrder(TimelineOrder.NEWEST_FIRST)
             store.setOnboardingDone()
 
             assertEquals(
@@ -67,6 +68,7 @@ class SettingsStoreTest {
                     relockAfter = RelockAfter.APP_RESTART,
                     themeMode = ThemeMode.DARK,
                     colorTheme = ColorTheme.DAYLINE,
+                    timelineOrder = TimelineOrder.NEWEST_FIRST,
                     cloudBackupEnabled = true,
                     onboardingDone = true,
                 ),
@@ -97,6 +99,24 @@ class SettingsStoreTest {
                 store.setColorTheme(it)
                 assertEquals(it, store.settings().first().colorTheme)
             }
+            TimelineOrder.entries.forEach {
+                store.setTimelineOrder(it)
+                assertEquals(it, store.settings().first().timelineOrder)
+            }
+        }
+
+    @Test
+    fun theTimelineOrderDefaultsToOldestFirst() =
+        runTest {
+            assertEquals(TimelineOrder.OLDEST_FIRST, AppSettings().timelineOrder)
+            assertEquals(TimelineOrder.OLDEST_FIRST, store.settings().first().timelineOrder)
+        }
+
+    @Test
+    fun timelineOrderChangesAreEmittedByTheOrderFlow() =
+        runTest {
+            store.setTimelineOrder(TimelineOrder.NEWEST_FIRST)
+            assertEquals(TimelineOrder.NEWEST_FIRST, store.timelineOrder().first())
         }
 
     @Test
@@ -106,8 +126,10 @@ class SettingsStoreTest {
                 it[stringPreferencesKey("relock_after")] = "EVERY_FULL_MOON"
                 it[stringPreferencesKey("theme_mode")] = "SEPIA"
                 it[stringPreferencesKey("color_theme")] = "NEON"
+                it[stringPreferencesKey("timeline_order")] = "SIDEWAYS"
             }
             val settings = store.settings().first()
+            assertEquals(TimelineOrder.OLDEST_FIRST, settings.timelineOrder)
             assertEquals(RelockAfter.FIVE_MINUTES, settings.relockAfter)
             assertEquals(ThemeMode.SYSTEM, settings.themeMode)
             assertEquals(ColorTheme.WALLPAPER, settings.colorTheme)

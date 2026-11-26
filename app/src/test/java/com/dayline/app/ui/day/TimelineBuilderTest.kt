@@ -2,6 +2,7 @@ package com.dayline.app.ui.day
 
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
+import com.dayline.app.ui.settings.TimelineOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -82,5 +83,36 @@ class TimelineBuilderTest {
                 checkins = listOf(checkin(9, t), checkin(3, t)),
             )
         assertEquals(listOf("c9", "c3", "e5", "e2"), keys(items))
+    }
+
+    @Test
+    fun newestFirstIsExactlyTheOldestFirstListReversed() {
+        val entries = listOf(entry(1, LocalTime.of(13, 0)), entry(2, LocalTime.of(8, 0)))
+        val checkins = listOf(checkin(10, LocalTime.of(9, 30)), checkin(11, LocalTime.of(20, 0)))
+        val oldestFirst = TimelineBuilder.build(entries, checkins, TimelineOrder.OLDEST_FIRST)
+        val newestFirst = TimelineBuilder.build(entries, checkins, TimelineOrder.NEWEST_FIRST)
+        assertEquals(listOf("c11", "e1", "c10", "e2"), keys(newestFirst))
+        assertEquals(oldestFirst.reversed(), newestFirst)
+    }
+
+    @Test
+    fun newestFirstMirrorsTheTieOrderToo() {
+        val t = LocalTime.of(9, 0)
+        val items =
+            TimelineBuilder.build(
+                entries = listOf(entry(5, t), entry(2, t)),
+                checkins = listOf(checkin(9, t), checkin(3, t)),
+                order = TimelineOrder.NEWEST_FIRST,
+            )
+        assertEquals(listOf("e2", "e5", "c3", "c9"), keys(items))
+    }
+
+    @Test
+    fun oldestFirstIsTheDefault() {
+        val entries = listOf(entry(1, LocalTime.of(13, 0)), entry(2, LocalTime.of(8, 0)))
+        assertEquals(
+            TimelineBuilder.build(entries, emptyList(), TimelineOrder.OLDEST_FIRST),
+            TimelineBuilder.build(entries, emptyList()),
+        )
     }
 }

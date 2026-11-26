@@ -36,6 +36,7 @@ The plan departs from the spec in these places. The plan wins; update the spec w
 - **JSON import:** the spec says import "restores" the export file. Import merges into existing data instead. Duplicates are skipped, existing data wins on conflicts, and importing the same file twice changes nothing.
 - **Writeaday import:** the spec has the app read the `.realm` file with the Realm SDK. The Realm Kotlin SDK stopped at 3.0.0 (Oct 2024, Kotlin 2.0.x), and the community forks reach Kotlin 2.2.x at most. So a separate desktop converter reads the `.realm` file and writes a Dayline JSON backup, which the app merges in. The app stays on the latest Kotlin and ships no Realm native library.
 - **Timelines:** the spec's Home shows today's mood and entries, and its Day timeline shows linked check-ins as their own items. Home and Day share one timeline, Home has no separate mood line, and a linked check-in appears only on its entry's card.
+- **Open timeline, now node and order:** this replaces "oldest first only" and the mood row at the top of Home (Task 6's cards and Home mood row). The timeline is open: no cards, a line in a left gutter between the first and last nodes (check-in emoji and entry dots), nothing drawn for a single node. Home's "How are you feeling now?" faces are a "now" node at the end of Home's timeline (a ring on the line, with the question and five faces in a light border), not a row at the top; it never sets the day mood. A `timelineOrder` setting (`OLDEST_FIRST` default, `NEWEST_FIRST`) in `SettingsStore` applies to Home and Day; the now node is last when oldest first and first when newest first, and the order never changes which check-in is the latest. Home's header and week strip stay fixed while the timeline scrolls (they scroll with it on short screens, landscape and large fonts); Home opens at the now node. JSON format and DB schema are unchanged.
 - **Export destination:** the spec says the share sheet. Export uses the system "save to" picker (SAF `CreateDocument`), which reaches Drive, Files, and other providers without a `FileProvider`.
 
 ## Environment Setup (do this once, before Task 1)
@@ -513,7 +514,7 @@ git commit -m "feat: search across entries"
 
 **Interfaces:**
 - Consumes: `SettingsStore` (Task 4), `JournalRepository`.
-- Produces: `ReminderScheduler.schedule(minuteOfDay: Int?)`, `ReminderScheduler.cancel()`; `SettingsViewModel` exposing `state` and `setReminder(minute: Int?)`, `setThemeMode(value)`, `setColorTheme(value)`, `setLockEnabled(enabled)`, `setRelockAfter(value)`, `export()`, `openImport()`.
+- Produces: `ReminderScheduler.schedule(minuteOfDay: Int?)`, `ReminderScheduler.cancel()`; `SettingsViewModel` exposing `state` and `setReminder(minute: Int?)`, `setThemeMode(value)`, `setColorTheme(value)`, `setTimelineOrder(value)`, `setLockEnabled(enabled)`, `setRelockAfter(value)`, `export()`, `openImport()`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -523,6 +524,7 @@ git commit -m "feat: search across entries"
 - The boot receiver re-arms from the stored value, and does nothing when the reminder is off.
 - When exact alarms are unavailable, the scheduler falls back to an inexact alarm and still arms.
 - SettingsViewModel round-trips reminder, theme mode, color theme, lock, and re-lock period. The color theme options leave out Wallpaper below API 31.
+- Timeline order selector (Oldest first, Newest first): `SettingsViewModel` round-trips `timelineOrder` through `SettingsStore.setTimelineOrder` (the store, Home and Day already use it, from Task 6); the selector sits next to the theme options.
 
 - [ ] **Step 2: Run tests to verify they fail**
 

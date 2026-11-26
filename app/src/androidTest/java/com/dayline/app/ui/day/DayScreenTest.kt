@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Clock
@@ -157,6 +159,55 @@ class DayScreenTest {
         show()
         rule.onNodeWithTag("emptyDay").assertIsDisplayed()
         rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
+    }
+
+    @Test
+    fun theEmptyMessageIsCenteredInTheSpaceBelowTheAddCheckinButton() {
+        show(modifier = Modifier.size(360.dp, 640.dp))
+        val button = rule.onNodeWithText("Add check-in").getUnclippedBoundsInRoot()
+        val list = rule.onNodeWithTag("dayList").getUnclippedBoundsInRoot()
+        val message = rule.onNodeWithTag("emptyDay").getUnclippedBoundsInRoot()
+        // The list keeps 96dp clear below for the + button.
+        val middle = (button.bottom + list.bottom - 96.dp) / 2
+        assertEquals(middle.value, ((message.top + message.bottom) / 2).value, 1.5f)
+        assertEquals(180f, ((message.left + message.right) / 2).value, 1f)
+    }
+
+    @Test
+    fun theEmptyMessageIsReachableAndUnclippedAtFontScale2() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                    DayContent(ui(), emptyList(), emptyFlow(), DayActions(), clock, Modifier.size(320.dp, 480.dp))
+                }
+            }
+        }
+        val list = rule.onNodeWithTag("dayList")
+        list.performScrollToNode(hasText("Nothing on this day"))
+        rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
+        list.performScrollToNode(hasText("Tap + to write", substring = true))
+        rule.onNodeWithText("Tap + to write", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun theDayHasNoNowNodeAndKeepsItsMoodCardAndAddCheckin() {
+        show(ui(items = listOf(entry(1, "Went for a run."))))
+        rule.onAllNodesWithTag("nowNode").assertCountEquals(0)
+        rule.onNodeWithText("How are you feeling now?").assertDoesNotExist()
+        rule.onNodeWithTag("dayMoodCard").assertIsDisplayed()
+        rule.onNodeWithText("Add check-in").assertIsDisplayed()
+    }
+
+    @Test
+    fun theDayShowsItsItemsInTheGivenOrderAndOpensAtTheTop() {
+        val items = (12 downTo 1).map { entry(it.toLong(), "Entry $it", LocalTime.of(6 + it, 0)) }
+        show(ui(items = items), modifier = Modifier.size(360.dp, 640.dp))
+        rule.onNodeWithTag("dayMoodCard").assertIsDisplayed()
+        rule.onNodeWithText("Entry 12").assertIsDisplayed()
+        val first = rule.onNodeWithText("Entry 12").getUnclippedBoundsInRoot().top
+        val second = rule.onNodeWithText("Entry 11").getUnclippedBoundsInRoot().top
+        assertTrue(first < second)
     }
 
     @Test

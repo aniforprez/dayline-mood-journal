@@ -5,12 +5,18 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -95,6 +101,50 @@ class DayViewModelTest {
             assertEquals(listOf("e2", "c2", "e1"), ui.items.map { it.key })
             assertEquals(5, ui.dayMood)
             assertFalse(ui.isExplicit)
+        }
+
+    private fun vm(order: Flow<TimelineOrder>): DayViewModel {
+        val vm = DayViewModel(repo, today, clock, order)
+        scope.launch { vm.state.collect {} }
+        return vm
+    }
+
+    @Test
+    fun newestFirstReversesTheTimelineButNotTheDayMood() =
+        runBlocking {
+            repo.addCheckin(today, LocalTime.of(9, 0), 2)
+            repo.addCheckin(today, LocalTime.of(9, 0), 5) // a tie on time: the later id is the latest
+            repo.addEntry(today, LocalTime.of(8, 0), "early")
+            val oldest = vm(flowOf(TimelineOrder.OLDEST_FIRST)).awaitState { it.items.size == 3 }
+            val newest = vm(flowOf(TimelineOrder.NEWEST_FIRST)).awaitState { it.items.size == 3 }
+            assertEquals(listOf("e1", "c1", "c2"), oldest.items.map { it.key })
+            assertEquals(oldest.items.reversed(), newest.items)
+            assertEquals(5, oldest.dayMood)
+            assertEquals(5, newest.dayMood)
+        }
+
+    @Test
+    fun theOrderFollowsTheSettingWhileItIsShown() =
+        runBlocking {
+            repo.addEntry(today, LocalTime.of(8, 0), "a")
+            repo.addEntry(today, LocalTime.of(9, 0), "b")
+            val order = MutableStateFlow(TimelineOrder.OLDEST_FIRST)
+            val vm = vm(order)
+            assertEquals(listOf("e1", "e2"), vm.awaitState { it.items.size == 2 }.items.map { it.key })
+            order.value = TimelineOrder.NEWEST_FIRST
+            assertEquals(listOf("e2", "e1"), vm.awaitState { it.items.firstOrNull()?.key == "e2" }.items.map { it.key })
+        }
+
+    @Test
+    fun nothingIsLoadedUntilTheOrderIsKnown() =
+        runBlocking {
+            repo.addEntry(today, LocalTime.of(8, 0), "a")
+            val order = MutableSharedFlow<TimelineOrder>()
+            val vm = vm(order)
+            delay(300)
+            assertFalse(vm.state.value.loaded)
+            order.emit(TimelineOrder.NEWEST_FIRST)
+            assertTrue(vm.awaitState { it.loaded }.items.isNotEmpty())
         }
 
     @Test

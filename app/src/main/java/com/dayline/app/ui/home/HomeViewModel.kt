@@ -14,6 +14,7 @@ import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.TimelineBuilder
 import com.dayline.app.ui.day.TimelineDeleter
+import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -41,9 +43,12 @@ import java.time.ZonedDateTime
 data class HomeUi(
     /** The last seven days, oldest first, ending with [todayDate]. */
     val week: List<DayOverview>,
-    /** Today's check-ins and entries as one timeline, oldest first. */
+    /** Today's check-ins and entries as one timeline, in [order]. */
     val todayItems: List<DayItem>,
     val todayDate: LocalDate,
+    val order: TimelineOrder = TimelineOrder.OLDEST_FIRST,
+    /** False until the first read of the database and the settings, so nothing shows in a wrong order or empty. */
+    val loaded: Boolean = true,
 )
 
 /**
@@ -60,6 +65,7 @@ data class CheckInConfirmation(
 class HomeViewModel(
     private val repository: JournalRepository,
     private val clock: Clock,
+    private val order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
 ) : ViewModel() {
     private val refresh = MutableStateFlow(0)
     private val confirmationChannel = Channel<CheckInConfirmation>(Channel.BUFFERED)
@@ -119,7 +125,7 @@ class HomeViewModel(
 
     private fun emptyUi(): HomeUi {
         val today = LocalDate.now(clock)
-        return buildUi(today, emptyList(), emptyList(), emptyList())
+        return buildUi(today, emptyList(), emptyList(), emptyList(), TimelineOrder.OLDEST_FIRST).copy(loaded = false)
     }
 
     private fun observeWeek(today: LocalDate): Flow<HomeUi> {
@@ -129,7 +135,10 @@ class HomeViewModel(
             repository.entriesBetween(dates.first(), today),
             repository.checkinsBetween(dates.first(), today),
             dayMoods,
-        ) { entries, checkins, moods -> buildUi(today, entries, checkins, moods.filterNotNull()) }
+            order,
+        ) { entries, checkins, moods, timelineOrder ->
+            buildUi(today, entries, checkins, moods.filterNotNull(), timelineOrder)
+        }
     }
 
     private fun buildUi(
@@ -137,6 +146,7 @@ class HomeViewModel(
         entries: List<EntryEntity>,
         checkins: List<MoodCheckinEntity>,
         dayMoods: List<DayMoodEntity>,
+        timelineOrder: TimelineOrder,
     ): HomeUi {
         val entriesByDate = entries.groupBy { it.date }
         val checkinsByDate = checkins.groupBy { it.date }
@@ -153,8 +163,10 @@ class HomeViewModel(
             }
         return HomeUi(
             week = week,
-            todayItems = TimelineBuilder.build(entriesByDate[today].orEmpty(), checkinsByDate[today].orEmpty()),
+            todayItems =
+                TimelineBuilder.build(entriesByDate[today].orEmpty(), checkinsByDate[today].orEmpty(), timelineOrder),
             todayDate = today,
+            order = timelineOrder,
         )
     }
 
@@ -170,6 +182,7 @@ class HomeViewModel(
         fun factory(
             repository: JournalRepository,
             clock: Clock,
-        ) = viewModelFactory { initializer { HomeViewModel(repository, clock) } }
+            order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
+        ) = viewModelFactory { initializer { HomeViewModel(repository, clock, order) } }
     }
 }

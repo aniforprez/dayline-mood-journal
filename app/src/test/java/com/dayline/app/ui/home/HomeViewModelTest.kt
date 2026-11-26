@@ -6,13 +6,18 @@ import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.day.DayItem
+import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -23,6 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -140,6 +146,54 @@ class HomeViewModelTest {
             assertEquals(listOf(false, false, false, false, false, true, false), ui.week.map { it.isExplicit })
             // Entries: 1 second (13:00), 2 first (8:00); check-ins: 1 at 8:00, 2 at 9:00. Today is one timeline.
             assertEquals(listOf("c1", "e2", "c2", "e1"), ui.todayItems.map { it.key })
+        }
+
+    @Test
+    fun newestFirstReversesTodaysTimelineButNotTheDayMood() =
+        runBlocking {
+            repo.addCheckin(monday, LocalTime.of(9, 0), 2)
+            repo.addCheckin(monday, LocalTime.of(9, 0), 5) // a tie on time: the later id is the latest
+            repo.addEntry(monday, LocalTime.of(8, 0), "early")
+            val oldest =
+                HomeViewModel(repo, clock(), flowOf(TimelineOrder.OLDEST_FIRST))
+                    .awaitState { it.todayItems.size == 3 && it.loaded }
+            val newest =
+                HomeViewModel(repo, clock(), flowOf(TimelineOrder.NEWEST_FIRST))
+                    .awaitState { it.todayItems.size == 3 && it.loaded }
+            assertEquals(listOf("e1", "c1", "c2"), oldest.todayItems.map { it.key })
+            assertEquals(oldest.todayItems.reversed(), newest.todayItems)
+            assertEquals(TimelineOrder.OLDEST_FIRST, oldest.order)
+            assertEquals(TimelineOrder.NEWEST_FIRST, newest.order)
+            assertEquals(5, oldest.week.last().moodLevel)
+            assertEquals(5, newest.week.last().moodLevel)
+            assertEquals(oldest.week, newest.week)
+        }
+
+    @Test
+    fun theOrderFollowsTheSettingWhileItIsShown() =
+        runBlocking {
+            repo.addEntry(monday, LocalTime.of(8, 0), "a")
+            repo.addEntry(monday, LocalTime.of(9, 0), "b")
+            val order = MutableStateFlow(TimelineOrder.OLDEST_FIRST)
+            val vm = HomeViewModel(repo, clock(), order)
+            collect(vm)
+            assertEquals(listOf("e1", "e2"), vm.awaitState { it.todayItems.size == 2 }.todayItems.map { it.key })
+            order.value = TimelineOrder.NEWEST_FIRST
+            val ui = vm.awaitState { it.order == TimelineOrder.NEWEST_FIRST && it.todayItems.size == 2 }
+            assertEquals(listOf("e2", "e1"), ui.todayItems.map { it.key })
+        }
+
+    @Test
+    fun nothingIsLoadedUntilTheOrderIsKnown() =
+        runBlocking {
+            repo.addEntry(monday, LocalTime.of(8, 0), "a")
+            val order = MutableSharedFlow<TimelineOrder>()
+            val vm = HomeViewModel(repo, clock(), order)
+            collect(vm)
+            delay(300)
+            assertFalse(vm.state.value.loaded)
+            order.emit(TimelineOrder.NEWEST_FIRST)
+            assertEquals(1, vm.awaitState { it.loaded }.todayItems.size)
         }
 
     @Test

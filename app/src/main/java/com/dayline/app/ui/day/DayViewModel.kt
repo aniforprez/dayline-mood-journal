@@ -6,12 +6,14 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.domain.MoodResolver
+import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -50,6 +52,7 @@ class DayViewModel(
     private val repository: JournalRepository,
     val date: LocalDate,
     private val clock: Clock,
+    order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
 ) : ViewModel() {
     private val deleter = TimelineDeleter(repository, viewModelScope)
 
@@ -66,12 +69,14 @@ class DayViewModel(
             repository.entriesFor(date),
             repository.checkinsFor(date),
             repository.dayMood(date),
-        ) { entries, checkins, dayMood ->
+            // Nothing is shown until the order is known, so the list never appears in the wrong order first.
+            order,
+        ) { entries, checkins, dayMood, timelineOrder ->
             DayUi(
                 date = date,
                 dayMood = MoodResolver.resolveDayMood(checkins, dayMood),
                 isExplicit = dayMood != null,
-                items = TimelineBuilder.build(entries, checkins),
+                items = TimelineBuilder.build(entries, checkins, timelineOrder),
             )
         }.stateIn(
             viewModelScope,
@@ -117,6 +122,7 @@ class DayViewModel(
             repository: JournalRepository,
             date: LocalDate,
             clock: Clock,
-        ) = viewModelFactory { initializer { DayViewModel(repository, date, clock) } }
+            order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
+        ) = viewModelFactory { initializer { DayViewModel(repository, date, clock, order) } }
     }
 }

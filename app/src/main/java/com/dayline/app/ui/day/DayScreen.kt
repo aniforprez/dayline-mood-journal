@@ -1,12 +1,15 @@
 package com.dayline.app.ui.day
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
 import com.dayline.app.services
+import com.dayline.app.ui.common.CenteredRemainder
 import com.dayline.app.ui.common.TimePickerDialog
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
@@ -70,6 +74,12 @@ import java.time.format.FormatStyle
 
 private val MinTouchTarget = 48.dp
 private val ScreenPadding = 16.dp
+private val TopGap = 8.dp
+private val SectionGap = 16.dp
+private val SummaryGap = 4.dp
+
+/** Space kept clear at the bottom of the list for the + button. */
+private val FabClearance = 96.dp
 private const val MINUTES_PER_HOUR = 60
 
 /** What the Day screen can do. */
@@ -117,7 +127,9 @@ fun DayRoute(
 @Composable
 private fun rememberDayViewModelFactory(date: LocalDate): ViewModelProvider.Factory {
     val services = LocalContext.current.services
-    return remember(services, date) { DayViewModel.factory(services.repository, date, services.clock) }
+    return remember(services, date) {
+        DayViewModel.factory(services.repository, date, services.clock, services.settingsStore.timelineOrder())
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -161,27 +173,34 @@ fun DayContent(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize().testTag("dayList"),
-            // The bottom padding clears the + button.
-            contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item { MoodCard(state, onClick = { showMoodPicker = true }) }
-            item {
-                OutlinedButton(
-                    onClick = { showAddCheckin = true },
-                    modifier = Modifier.heightIn(min = MinTouchTarget),
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            if (state.loaded && state.items.isEmpty()) {
+                // Nothing yet: the message is centered in the space below the card and the button.
+                CenteredRemainder(
+                    bottomInset = FabClearance,
+                    message = { EmptyDay() },
+                    modifier = Modifier.testTag("dayList").padding(horizontal = ScreenPadding),
                 ) {
-                    Text(stringResource(R.string.day_add_checkin))
+                    Spacer(Modifier.height(TopGap))
+                    MoodCard(state, onClick = { showMoodPicker = true })
+                    Spacer(Modifier.height(SectionGap))
+                    AddCheckinButton(onClick = { showAddCheckin = true })
                 }
-            }
-            when {
-                !state.loaded -> Unit
-                state.items.isEmpty() -> item { EmptyDay() }
-                else -> {
-                    item { Summary(state.items) }
-                    item { Timeline(state.items, timeFormat, actions.timeline) }
+            } else {
+                // Opens at the top in either order. The bottom padding clears the + button.
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().testTag("dayList"),
+                    contentPadding =
+                        PaddingValues(start = ScreenPadding, end = ScreenPadding, top = TopGap, bottom = FabClearance),
+                ) {
+                    item { MoodCard(state, onClick = { showMoodPicker = true }, Modifier.padding(bottom = SectionGap)) }
+                    item {
+                        AddCheckinButton(onClick = { showAddCheckin = true }, Modifier.padding(bottom = SectionGap))
+                    }
+                    if (state.loaded) {
+                        item { Summary(state.items, Modifier.padding(bottom = SummaryGap)) }
+                        timelineItems(state.items, timeFormat, actions.timeline)
+                    }
                 }
             }
         }
@@ -285,9 +304,19 @@ private fun Summary(
 }
 
 @Composable
+private fun AddCheckinButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = MinTouchTarget)) {
+        Text(stringResource(R.string.day_add_checkin))
+    }
+}
+
+@Composable
 private fun EmptyDay(modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.fillMaxWidth().testTag("emptyDay").padding(top = 16.dp),
+        modifier = modifier.testTag("emptyDay"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
