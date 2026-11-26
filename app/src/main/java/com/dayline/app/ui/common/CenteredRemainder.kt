@@ -20,7 +20,8 @@ import androidx.compose.ui.unit.Dp
  * A scrolling column for an empty screen: [content] on top, then [message] centered, both ways, in the space
  * that is left below it. When there is no space left (a large font, a short screen) the message simply
  * follows [content] and the column scrolls, so it is never clipped or out of reach. [bottomInset] stays clear
- * at the bottom, for example for the + button. [modifier] goes on the scrolling column.
+ * at the bottom, for example for the + button. [modifier] goes on the scrolling column. The root always fills the
+ * available size, so [modifier] cannot size or position the screen.
  */
 @Suppress("ModifierNotUsedAtRoot") // The modifier must reach the scrolling column (callers scroll it by tag).
 @Composable

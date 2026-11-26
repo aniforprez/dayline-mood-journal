@@ -259,9 +259,12 @@ private fun ScrollToNowNode(
 
 private val SeenKeysSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })
 
-/** When the list's height changes while it shows its end, it keeps showing its end. */
+/**
+ * When the list's height changes while it shows its end, it keeps showing its end. It ignores the state before
+ * the list's first layout, so a restored scroll position is not taken for "at the end".
+ */
 @Composable
-private fun KeepAtEnd(
+internal fun KeepAtEnd(
     listState: LazyListState,
     enabled: Boolean,
 ) {
@@ -271,6 +274,8 @@ private fun KeepAtEnd(
         var height = -1
         snapshotFlow { listState.layoutInfo.viewportSize.height to !listState.canScrollForward }
             .collect { (viewportHeight, atEnd) ->
+                // Before the first layout the state says "no size, nothing to scroll": that is not a real end.
+                if (viewportHeight == 0 || listState.layoutInfo.totalItemsCount == 0) return@collect
                 if (height >= 0 && viewportHeight != height && wasAtEnd) {
                     listState.scrollToItem(listState.layoutInfo.totalItemsCount - 1)
                 } else {

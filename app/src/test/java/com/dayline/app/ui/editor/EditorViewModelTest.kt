@@ -307,8 +307,9 @@ class EditorViewModelTest {
             assertEquals(CheckinChoice.Attach(own), ready(vm).choice)
 
             vm.onDateChange(past)
-            assertEquals(CheckinChoice.Attach(own), vm.ui.choice)
-            assertTrue(vm.ui.options.any { it.id == own })
+            // The options for the new date arrive from the database flow a moment later.
+            val moved = vm.await { it.date == past && it.options.any { option -> option.id == own } }
+            assertEquals(CheckinChoice.Attach(own), moved.choice)
             vm.save().join()
 
             assertEquals(past, repo.getCheckin(own)!!.date)

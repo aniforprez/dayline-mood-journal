@@ -1,6 +1,9 @@
 package com.dayline.app.ui.home
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,6 +31,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -252,6 +257,27 @@ class HomeTimelineTest {
     }
 
     @Test
+    fun keepAtEndIgnoresTheStateBeforeTheListHasASize() {
+        var listShown by mutableStateOf(false)
+        rule.setContent {
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = 3)
+            KeepAtEnd(listState, enabled = true)
+            if (listShown) {
+                LazyColumn(Modifier.size(200.dp, 200.dp), listState) {
+                    items(30) { Text("Row $it", Modifier.height(40.dp)) }
+                }
+            }
+        }
+        // The effect has run, but the list has not been measured yet (its state still says: height 0, at the end).
+        rule.waitForIdle()
+        listShown = true
+        rule.waitForIdle()
+        // The first real layout shows the restored position (row 3), not the end of the list.
+        rule.onNodeWithText("Row 3").assertIsDisplayed()
+        assertNotOnScreen("Row 29")
+    }
+
+    @Test
     fun scrollPositionSurvivesOpeningAnItemAndComingBack() {
         state = ui(busyDay())
         var screen by mutableStateOf("home")
@@ -301,10 +327,33 @@ class HomeTimelineTest {
             val added = DayItem.MoodCheckinItem(100, level, LocalTime.of(23, 30), null)
             state = state.copy(todayItems = state.todayItems + added)
         }
+        val faceAtEnd = rule.onNodeWithContentDescription("Check in: Good").getUnclippedBoundsInRoot().top
+        // Scroll a little away from the now node (its faces stay on screen to be tapped).
+        rule.onNodeWithTag("homeList").performTouchInput { swipeDown(startY = centerY, endY = centerY + 50.dp.toPx()) }
+        rule.waitForIdle()
+        val faceAway = rule.onNodeWithContentDescription("Check in: Good").getUnclippedBoundsInRoot().top
+        assertTrue("scrolled away: $faceAtEnd -> $faceAway", faceAway.value - faceAtEnd.value > 20f)
+        rule.onNodeWithContentDescription("Check in: Good").assertIsDisplayed()
         rule.onNodeWithContentDescription("Check in: Good").performClick()
         rule.waitForIdle()
+        assertEquals("the tap checked in", 13, state.todayItems.size)
         rule.onNodeWithTag("nowNode").assertIsDisplayed()
         rule.onAllNodesWithTag("timelineCheckin").assertCountEquals(1)
+        // The new check-in sits above the now node, which is back at the end of the list.
+        val faceBack = rule.onNodeWithContentDescription("Check in: Good").getUnclippedBoundsInRoot().top
+        assertEquals(faceAtEnd.value, faceBack.value, 1f)
+    }
+
+    @Test
+    fun switchingTheOrderReturnsTheListToTheNowNode() {
+        show(ui(busyDay()))
+        rule.onNodeWithTag("homeList").performScrollToNode(hasText("Entry 1"))
+        assertNotOnScreen("How are you feeling now?")
+        // Same items, other order: nothing new, so only the order change can scroll.
+        state = state.copy(order = TimelineOrder.NEWEST_FIRST, todayItems = busyDay(TimelineOrder.NEWEST_FIRST))
+        rule.waitForIdle()
+        rule.onNodeWithTag("nowNode").assertIsDisplayed()
+        rule.onNodeWithText("Entry 12").assertIsDisplayed()
     }
 
     @Test

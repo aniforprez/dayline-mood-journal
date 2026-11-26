@@ -124,7 +124,6 @@ private const val NOW_KEY = "now"
  * after the items, or before them when [nowFirst]; it is given its [TimelinePosition] and [modifier].
  * Long-press (or the accessibility action) deletes; an entry opens on tap. [modifier] goes on every row.
  */
-@Suppress("UnstableCollections") // A day's items; the rows are keyed.
 fun LazyListScope.timelineItems(
     items: List<DayItem>,
     timeFormat: TimeOfDayFormatter,
