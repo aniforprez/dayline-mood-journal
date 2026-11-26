@@ -40,6 +40,13 @@
   <string name="calendar_open_day">Open day</string>
   <string name="calendar_write_entry">Write entry</string>
 
+  <string name="mood_day_description">%1$s, %2$s</string>
+  <string name="mood_trend_description">Mood trend for %1$s: %2$s</string>
+  <plurals name="mood_trend_days">
+    <item quantity="one">%d day recorded</item>
+    <item quantity="other">%d days recorded</item>
+  </plurals>
+
   <string name="timeline_delete">Delete</string>
   <string name="timeline_open_entry">Open entry</string>
   <string name="timeline_checkin_description">%1$s check-in at %2$s</string>

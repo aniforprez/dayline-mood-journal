@@ -47,6 +47,7 @@ import com.dayline.app.ui.day.DayRoute
 import com.dayline.app.ui.day.parseDateArgument
 import com.dayline.app.ui.editor.EditorRoute
 import com.dayline.app.ui.home.HomeRoute
+import com.dayline.app.ui.mood.MoodRoute
 import java.time.Clock
 import java.time.LocalDate
 
@@ -95,6 +96,7 @@ fun NavGraph(
     ) -> Unit = { openDay, openEntry, newEntry, selectedChange ->
         CalendarRoute(openDay, openEntry, newEntry, selectedChange)
     },
+    mood: @Composable (onOpenDay: (LocalDate) -> Unit) -> Unit = { openDay -> MoodRoute(openDay) },
     day: @Composable (
         date: LocalDate,
         onBack: () -> Unit,
@@ -164,7 +166,7 @@ fun NavGraph(
                         { calendarSelected = it },
                     )
                 }
-                composable(Routes.MOOD) { EmptyScreen() }
+                composable(Routes.MOOD) { entry -> mood { open(entry, Routes.day(it)) } }
                 composable(Routes.SETTINGS) { EmptyScreen() }
                 composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
                     // A malformed or future date falls back to today instead of crashing.
