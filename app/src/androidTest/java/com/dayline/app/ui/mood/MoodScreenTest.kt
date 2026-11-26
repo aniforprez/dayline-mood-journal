@@ -22,7 +22,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,11 +35,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import com.dayline.app.ui.calendar.CellEmoji
 import com.dayline.app.ui.navigation.BottomBarMetrics
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -48,6 +49,9 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 class MoodScreenTest {
     @get:Rule
@@ -159,15 +163,31 @@ class MoodScreenTest {
         show()
 
         fun inCell(date: LocalDate) = hasAnyAncestor(hasTestTag("moodDay_$date"))
-        rule.onAllNodes(hasText("🙂") and inCell(goodDay), useUnmergedTree = true).assertCountEquals(1)
-        rule.onAllNodes(hasText("😕") and inCell(lowDay), useUnmergedTree = true).assertCountEquals(1)
-        // No pips here, and no emoji on a day without a mood.
+
+        fun emoji(
+            date: LocalDate,
+            value: String,
+        ) = rule.onAllNodes(SemanticsMatcher.expectValue(CellEmoji, value) and inCell(date), useUnmergedTree = true)
+        emoji(goodDay, "🙂").assertCountEquals(1)
+        emoji(lowDay, "😕").assertCountEquals(1)
+        // A day without a mood has a blank emoji slot, and no pips on any day here.
+        emoji(emptyDay, "").assertCountEquals(1)
         rule.onAllNodes(hasTestTag("pip") and inCell(emptyDay), useUnmergedTree = true).assertCountEquals(0)
-        MoodLevels.all.forEach { level ->
-            rule.onAllNodes(hasText(level.emoji) and inCell(emptyDay), useUnmergedTree = true).assertCountEquals(0)
-        }
         assertTrue(description(goodDay), description(goodDay).contains("Good mood"))
         assertTrue(description(emptyDay), description(emptyDay).contains("no mood"))
+    }
+
+    @Test
+    fun theMergedCellHasNoTextAndExactlyItsDescription() {
+        show()
+        val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())
+        val config = day(goodDay).fetchSemanticsNode().config
+        // The number and the emoji must not leak into the cell's node: a screen reader says the description only.
+        assertNull(config.getOrNull(SemanticsProperties.Text))
+        assertEquals(listOf("${format.format(goodDay)}, Good mood"), config[SemanticsProperties.ContentDescription])
+        val empty = day(emptyDay).fetchSemanticsNode().config
+        assertNull(empty.getOrNull(SemanticsProperties.Text))
+        assertEquals(listOf("${format.format(emptyDay)}, no mood"), empty[SemanticsProperties.ContentDescription])
     }
 
     @Test
@@ -247,6 +267,22 @@ class MoodScreenTest {
         show()
         val text = rule.onNodeWithTag("moodTrend").fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
         assertEquals(listOf("Mood trend for November 2026: 2 days recorded"), text)
+    }
+
+    @Test
+    fun theTrendSaysNothingBeforeTheMonthHasLoaded() {
+        state = ui(loaded = false, levelOf = { null }, selected = null, checkins = emptyList())
+        show()
+        // Still drawn, but with no description, so a screen reader never reads "0 days recorded" too early.
+        val config = rule.onNodeWithTag("moodTrend").fetchSemanticsNode().config
+        assertNull(config.getOrNull(SemanticsProperties.ContentDescription))
+        state = ui()
+        rule.waitForIdle()
+        val loaded = rule.onNodeWithTag("moodTrend").fetchSemanticsNode().config
+        assertEquals(
+            listOf("Mood trend for November 2026: 2 days recorded"),
+            loaded[SemanticsProperties.ContentDescription],
+        )
     }
 
     @Test

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Parcel
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.CheckinChoice
@@ -12,8 +13,10 @@ import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.domain.MoodResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -52,6 +55,9 @@ class EditorViewModelTest {
     private lateinit var repo: JournalRepository
     private lateinit var drafts: DraftStore
 
+    /** The view models a test made, so teardown can stop their coroutines before it resets Main. */
+    private val created = mutableListOf<EditorViewModel>()
+
     private val today = LocalDate.of(2026, 11, 23)
     private val past = LocalDate.of(2026, 11, 20)
     private val nine = LocalTime.of(9, 0)
@@ -68,6 +74,16 @@ class EditorViewModelTest {
 
     @After
     fun tearDown() {
+        // A view model's own coroutines (the load, the draft prune on IO) may still be finishing on another thread;
+        // they read Dispatchers.Main, so they must be done before it is reset, or the reset races with them.
+        runBlocking {
+            withTimeout(10_000) {
+                created.forEach {
+                    val context = it.viewModelScope.coroutineContext
+                    context.job.cancelAndJoin()
+                }
+            }
+        }
         db.close()
         Dispatchers.resetMain()
     }
@@ -88,7 +104,7 @@ class EditorViewModelTest {
         date: LocalDate = today,
         handle: SavedStateHandle = SavedStateHandle(),
         useClock: Clock = clock,
-    ) = EditorViewModel(repo, useClock, handle, drafts, entryId, date)
+    ) = EditorViewModel(repo, useClock, handle, drafts, entryId, date).also { created += it }
 
     private suspend fun EditorViewModel.await(predicate: (EditorUi) -> Boolean): EditorUi =
         withContext(Dispatchers.Default) {
@@ -223,6 +239,12 @@ class EditorViewModelTest {
             }
             assertEquals(1, repo.entryCount())
             assertTrue(vm.ui.saved)
+            // Stop the view model's coroutines while their queued dispatcher is still main and can run the
+            // cancellation, then go back to the dispatcher that runs at once.
+            val context = vm.viewModelScope.coroutineContext
+            context.job.cancel()
+            queued.scheduler.advanceUntilIdle()
+            Dispatchers.setMain(dispatcher)
         }
 
     @Test

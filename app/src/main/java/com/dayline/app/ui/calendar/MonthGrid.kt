@@ -30,10 +30,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +47,9 @@ import java.time.ZoneOffset
 import java.time.format.TextStyle
 import java.util.Date
 import java.util.Locale
+
+/** The emoji a day cell shows (empty when it has none), for tests to read in the unmerged tree. */
+internal val CellEmoji = SemanticsPropertyKey<String>("CellEmoji")
 
 private const val FUTURE_ALPHA = 0.38f
 private val CellMinHeight = 48.dp
@@ -239,8 +242,9 @@ private fun DayCellContent(
             text = emoji ?: " ",
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
-            // Hidden from screen readers (the cell's description names the mood) but still there for tests.
-            modifier = Modifier.semantics { invisibleToUser() },
+            // Cleared, so it never reaches the cell's merged node: the cell's description names the mood. The
+            // emoji is kept in a custom property that nothing but tests reads.
+            modifier = Modifier.clearAndSetSemantics { this[CellEmoji] = emoji.orEmpty() },
         )
         extra()
     }

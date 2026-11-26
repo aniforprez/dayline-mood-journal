@@ -120,7 +120,8 @@ fun MoodContent(
         item {
             TrendLine(
                 levels = state.trend,
-                description = trendDescription,
+                // Said only once the month is known, so nothing reads "0 days recorded" while it is still loading.
+                description = trendDescription.takeIf { state.loaded },
                 modifier = Modifier.padding(horizontal = ScreenPadding, vertical = SectionGap).testTag("moodTrend"),
             )
         }

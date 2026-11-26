@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -45,16 +46,45 @@ fun trendRuns(levels: List<Int?>): List<TrendRun> {
     return runs
 }
 
+/** The y of [level] in a plot [height] tall: y grows downwards, so the highest level is 0 and the lowest [height]. */
+internal fun trendY(
+    level: Int,
+    height: Float,
+): Float = height * (HIGHEST_LEVEL - level) / (HIGHEST_LEVEL - LOWEST_LEVEL)
+
+/** Where day [index] of [count] sits across a plot [width] wide: the first day at 0, the last at [width]. */
+internal fun trendX(
+    index: Int,
+    count: Int,
+    width: Float,
+): Float = if (count > 1) width * index / (count - 1) else width / 2
+
+/**
+ * The points of each run of [levels] in a plot [width] by [height]: the x of a day follows its index in the month
+ * (so a gap leaves a gap), the y follows its level. One list per run, so the line is never drawn across a gap.
+ */
+@Suppress("UnstableCollections") // One entry per day of a month.
+fun trendPoints(
+    levels: List<Int?>,
+    width: Float,
+    height: Float,
+): List<List<Offset>> =
+    trendRuns(levels).map { run ->
+        run.levels.mapIndexed { i, level ->
+            Offset(trendX(run.startIndex + i, levels.size, width), trendY(level, height))
+        }
+    }
+
 /**
  * The month's mood as a line: one point per day (left to right is the 1st to the last day), higher is better.
  * It breaks at days with no mood and shows no averages. [description] is what a screen reader says for it, in
- * place of per-point semantics.
+ * place of per-point semantics; null (before the month has loaded) says nothing.
  */
 @Suppress("UnstableCollections") // One entry per day of a month.
 @Composable
 fun TrendLine(
     levels: List<Int?>,
-    description: String,
+    description: String?,
     modifier: Modifier = Modifier,
 ) {
     val line = MaterialTheme.colorScheme.primary
@@ -63,33 +93,29 @@ fun TrendLine(
         modifier
             .fillMaxWidth()
             .height(TrendHeight)
-            .semantics { contentDescription = description },
+            .semantics { description?.let { contentDescription = it } },
     ) {
         val radius = DotRadius.toPx()
-        val left = radius
         val width = size.width - 2 * radius
-        val top = radius
         val height = size.height - 2 * radius
-
-        fun x(index: Int) = left + if (levels.size > 1) width * index / (levels.size - 1) else width / 2
-
-        fun y(level: Int) = top + height * (HIGHEST_LEVEL - level) / (HIGHEST_LEVEL - LOWEST_LEVEL)
-
-        for (level in LOWEST_LEVEL..HIGHEST_LEVEL) {
-            drawLine(guide, Offset(0f, y(level)), Offset(size.width, y(level)), strokeWidth = GuideWidth.toPx())
-        }
-        trendRuns(levels).forEach { run ->
-            val points = run.levels.mapIndexed { i, level -> Offset(x(run.startIndex + i), y(level)) }
-            if (points.size > 1) {
-                val path = Path()
-                points.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y) }
-                drawPath(
-                    path,
-                    line,
-                    style = Stroke(LineWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
+        // The dots are drawn around their points, so the plot is inset by their radius.
+        translate(left = radius, top = radius) {
+            for (level in LOWEST_LEVEL..HIGHEST_LEVEL) {
+                val y = trendY(level, height)
+                drawLine(guide, Offset(-radius, y), Offset(width + radius, y), strokeWidth = GuideWidth.toPx())
             }
-            points.forEach { drawCircle(line, radius, it) }
+            trendPoints(levels, width, height).forEach { points ->
+                if (points.size > 1) {
+                    val path = Path()
+                    points.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y) }
+                    drawPath(
+                        path,
+                        line,
+                        style = Stroke(LineWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+                points.forEach { drawCircle(line, radius, it) }
+            }
         }
     }
 }

@@ -1,0 +1,50 @@
+package com.dayline.app.ui.mood
+
+import androidx.compose.ui.geometry.Offset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TrendPointsTest {
+    @Test
+    fun theHighestLevelIsAtTheTopAndTheLowestAtTheBottom() {
+        val runs = trendPoints(listOf(5, 1, 3), width = 20f, height = 40f)
+        // y grows downwards on screen: level 5 is y = 0, level 1 is y = height, level 3 is in the middle.
+        assertEquals(listOf(listOf(Offset(0f, 0f), Offset(10f, 40f), Offset(20f, 20f))), runs)
+    }
+
+    @Test
+    fun aRisingMoodGoesUpTheScreen() {
+        val points = trendPoints(listOf(2, 4), width = 10f, height = 40f).single()
+        assertTrue("2 -> 4 must move up: $points", points[1].y < points[0].y)
+    }
+
+    @Test
+    fun xIsTheIndexOverTheLastIndexSoDaysSitOnTheirOwnPlace() {
+        val points = trendPoints(List(5) { 3 }, width = 40f, height = 40f).single()
+        assertEquals(listOf(0f, 10f, 20f, 30f, 40f), points.map { it.x })
+    }
+
+    @Test
+    fun aGapBreaksTheLineAndKeepsTheDaysAfterItInPlace() {
+        val runs = trendPoints(listOf(1, 5, null, 3), width = 30f, height = 40f)
+        // Two runs, never one joined across the gap; the day after the gap is at index 3, not 2.
+        assertEquals(
+            listOf(
+                listOf(Offset(0f, 40f), Offset(10f, 0f)),
+                listOf(Offset(30f, 20f)),
+            ),
+            runs,
+        )
+    }
+
+    @Test
+    fun aSingleDayInTheMonthIsCentered() {
+        assertEquals(listOf(listOf(Offset(15f, 0f))), trendPoints(listOf(5), width = 30f, height = 40f))
+    }
+
+    @Test
+    fun noMoodAtAllHasNoPoints() {
+        assertTrue(trendPoints(List(30) { null }, width = 30f, height = 40f).isEmpty())
+    }
+}

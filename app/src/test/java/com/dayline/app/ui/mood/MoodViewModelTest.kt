@@ -101,6 +101,36 @@ class MoodViewModelTest {
             assertNull(ui.selectedMood)
         }
 
+    private fun februaryOf(year: Int): MoodUi =
+        runBlocking {
+            val february = Clock.fixed(Instant.parse("$year-02-15T12:00:00Z"), ZoneOffset.UTC)
+            MoodViewModel(repo, february, DayOfWeek.MONDAY).awaitState { it.loaded }
+        }
+
+    @Test
+    fun februaryHas28DaysInAnOrdinaryYear() {
+        val ui = februaryOf(2026)
+        assertEquals(YearMonth.of(2026, 2), ui.month)
+        assertEquals(28, ui.trend.size)
+        assertEquals(28, ui.days.size)
+        assertEquals(LocalDate.of(2026, 2, 28), ui.days.last().first)
+        // 1 February 2026 is a Sunday: six empty cells, 28 days, one more empty cell make five rows of seven.
+        assertEquals(5, ui.weeks.size)
+        val dates = ui.weeks.flatten().filterNotNull()
+        assertEquals(LocalDate.of(2026, 2, 28), dates.last())
+    }
+
+    @Test
+    fun februaryHas29DaysInALeapYear() {
+        val ui = februaryOf(2028)
+        assertEquals(YearMonth.of(2028, 2), ui.month)
+        assertEquals(29, ui.trend.size)
+        assertEquals(LocalDate.of(2028, 2, 29), ui.days.last().first)
+        val dates = ui.weeks.flatten().filterNotNull()
+        assertEquals(LocalDate.of(2028, 2, 29), dates.last())
+        assertEquals(29, dates.size)
+    }
+
     @Test
     fun theTrendIsTheOrderedLevelsOfTheMonth() =
         runBlocking {

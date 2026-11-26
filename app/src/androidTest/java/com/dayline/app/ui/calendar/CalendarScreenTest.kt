@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -45,6 +46,7 @@ import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -53,6 +55,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 class CalendarScreenTest {
     @get:Rule
@@ -159,6 +164,19 @@ class CalendarScreenTest {
         // The emoji is hidden from TalkBack like the week strip's; the day's description names the mood instead.
         assertTrue(description(busyDay), description(busyDay).contains("Good mood"))
         assertTrue(description(busyDay), description(busyDay).contains("2 entries"))
+    }
+
+    @Test
+    fun theMergedCellHasNoTextAndExactlyItsDescription() {
+        show()
+        val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())
+        val config = day(busyDay).fetchSemanticsNode().config
+        // The number and the emoji must not leak into the cell's node: a screen reader says the description only.
+        assertNull(config.getOrNull(SemanticsProperties.Text))
+        assertEquals(
+            listOf("${format.format(busyDay)}, Good mood, 2 entries"),
+            config[SemanticsProperties.ContentDescription],
+        )
     }
 
     @Test
