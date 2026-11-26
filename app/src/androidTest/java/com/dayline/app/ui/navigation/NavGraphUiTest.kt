@@ -47,6 +47,16 @@ class NavGraphUiTest {
                             Button(onClick = { onOpenEntry(42) }) { Text("open entry") }
                         }
                     },
+                    calendar = { onOpenDay, onOpenEntry, onNewEntry, onSelectedChange ->
+                        Column {
+                            Text("calendar tab")
+                            Button(onClick = { onSelectedChange(otherDay) }) { Text("select day") }
+                            Button(onClick = { onSelectedChange(null) }) { Text("clear selection") }
+                            Button(onClick = { onOpenDay(otherDay) }) { Text("calendar open day") }
+                            Button(onClick = { onOpenEntry(7) }) { Text("calendar open entry") }
+                            Button(onClick = { onNewEntry(otherDay) }) { Text("calendar backfill") }
+                        }
+                    },
                     day = { date, onBack, _, onNewEntry ->
                         Column {
                             Text("day $date")
@@ -90,6 +100,48 @@ class NavGraphUiTest {
         assertEquals(Routes.EDITOR_PATTERN, route())
         assertEquals(today.toString(), dateArgument())
         rule.onNodeWithContentDescription("New entry").assertDoesNotExist()
+    }
+
+    @Test
+    fun onCalendarTheNewEntryButtonUsesTheSelectedDay() {
+        rule.onNodeWithText("Calendar").performClick()
+        rule.onNodeWithText("select day").performClick()
+        rule.onNodeWithContentDescription("New entry").performClick()
+        assertEquals(Routes.EDITOR_PATTERN, route())
+        assertEquals(otherDay.toString(), dateArgument())
+    }
+
+    @Test
+    fun onCalendarWithNoSelectionTheNewEntryButtonUsesToday() {
+        rule.onNodeWithText("Calendar").performClick()
+        rule.onNodeWithText("select day").performClick()
+        rule.onNodeWithText("clear selection").performClick()
+        rule.onNodeWithContentDescription("New entry").performClick()
+        assertEquals(today.toString(), dateArgument())
+    }
+
+    @Test
+    fun theCalendarSelectionDoesNotChangeWhereTheButtonGoesOnOtherTabs() {
+        rule.onNodeWithText("Calendar").performClick()
+        rule.onNodeWithText("select day").performClick()
+        rule.onNodeWithText("Today").performClick()
+        rule.onNodeWithContentDescription("New entry").performClick()
+        assertEquals(today.toString(), dateArgument())
+    }
+
+    @Test
+    fun theCalendarOpensDaysEntriesAndTheEditorForBackfill() {
+        rule.onNodeWithText("Calendar").performClick()
+        rule.onNodeWithText("calendar open day").performClick()
+        assertEquals(Routes.DAY_PATTERN, route())
+        assertEquals(otherDay.toString(), dateArgument())
+        rule.runOnIdle { navController.popBackStack() }
+        rule.onNodeWithText("calendar open entry").performClick()
+        assertEquals(Routes.EDITOR_ENTRY_PATTERN, route())
+        rule.runOnIdle { navController.popBackStack() }
+        rule.onNodeWithText("calendar backfill").performClick()
+        assertEquals(Routes.EDITOR_PATTERN, route())
+        assertEquals(otherDay.toString(), dateArgument())
     }
 
     @Test

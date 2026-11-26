@@ -201,6 +201,27 @@ class JournalRepositoryTest {
         }
 
     @Test
+    fun dayMoodsBetweenIsInclusiveOfBothEndsAndOrderedByDate() =
+        runTest {
+            for (offset in 3L downTo 0L) repo.setDayMood(day.plusDays(offset), offset.toInt() + 1)
+            val moods = repo.dayMoodsBetween(day.plusDays(1), day.plusDays(2)).first()
+            assertEquals(listOf(day.plusDays(1), day.plusDays(2)), moods.map { it.date })
+            assertEquals(listOf(2, 3), moods.map { it.level })
+            assertTrue(repo.dayMoodsBetween(day.plusDays(10), day.plusDays(11)).first().isEmpty())
+        }
+
+    @Test
+    fun dayMoodsBetweenUpdatesWhenAMoodChanges() =
+        runTest {
+            val moods = repo.dayMoodsBetween(day, day.plusDays(1))
+            assertTrue(moods.first().isEmpty())
+            repo.setDayMood(day, 4)
+            assertEquals(listOf(4), moods.first().map { it.level })
+            repo.clearDayMood(day)
+            assertTrue(moods.first().isEmpty())
+        }
+
+    @Test
     fun countsAndEmptiness() =
         runTest {
             assertTrue(repo.isEmpty())

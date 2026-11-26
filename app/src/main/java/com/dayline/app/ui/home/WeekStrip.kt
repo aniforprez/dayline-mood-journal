@@ -52,7 +52,7 @@ import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import kotlin.math.ceil
 
-private const val MAX_PIPS = 3
+internal const val MAX_PIPS = 3
 private const val FAINT_ALPHA = 0.4f
 private val MinTouchTarget = 48.dp
 private val HighlightInset = 4.dp
@@ -216,9 +216,9 @@ private fun DayCellContent(
     }
 }
 
-/** One pip per entry (the caller caps the count); a single faint pip when there are none. */
+/** One pip per entry (the caller caps the count); a single faint pip when there are none. Shared with Calendar. */
 @Composable
-private fun Pips(
+internal fun Pips(
     count: Int,
     color: Color,
 ) {

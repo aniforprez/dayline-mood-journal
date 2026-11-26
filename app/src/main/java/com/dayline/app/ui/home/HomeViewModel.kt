@@ -130,14 +130,13 @@ class HomeViewModel(
 
     private fun observeWeek(today: LocalDate): Flow<HomeUi> {
         val dates = (WEEK_DAYS - 1 downTo 0L).map { today.minusDays(it) }
-        val dayMoods = combine(dates.map { repository.dayMood(it) }) { it.toList() }
         return combine(
             repository.entriesBetween(dates.first(), today),
             repository.checkinsBetween(dates.first(), today),
-            dayMoods,
+            repository.dayMoodsBetween(dates.first(), today),
             order,
         ) { entries, checkins, moods, timelineOrder ->
-            buildUi(today, entries, checkins, moods.filterNotNull(), timelineOrder)
+            buildUi(today, entries, checkins, moods, timelineOrder)
         }
     }
 

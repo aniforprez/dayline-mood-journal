@@ -17,4 +17,10 @@ interface DayMoodDao {
 
     @Query("SELECT * FROM day_moods WHERE date = :date")
     fun forDate(date: LocalDate): Flow<DayMoodEntity?>
+
+    @Query("SELECT * FROM day_moods WHERE date BETWEEN :start AND :end ORDER BY date ASC")
+    fun between(
+        start: LocalDate,
+        end: LocalDate,
+    ): Flow<List<DayMoodEntity>>
 }

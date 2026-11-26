@@ -21,6 +21,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,6 +42,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.dayline.app.DeviceClock
 import com.dayline.app.R
+import com.dayline.app.ui.calendar.CalendarRoute
 import com.dayline.app.ui.day.DayRoute
 import com.dayline.app.ui.day.parseDateArgument
 import com.dayline.app.ui.editor.EditorRoute
@@ -83,6 +87,14 @@ fun NavGraph(
     home: @Composable (onOpenDay: (LocalDate) -> Unit, onOpenEntry: (Long) -> Unit) -> Unit = { openDay, openEntry ->
         HomeRoute(onOpenDay = openDay, onOpenEntry = openEntry)
     },
+    calendar: @Composable (
+        onOpenDay: (LocalDate) -> Unit,
+        onOpenEntry: (Long) -> Unit,
+        onNewEntry: (LocalDate) -> Unit,
+        onSelectedChange: (LocalDate?) -> Unit,
+    ) -> Unit = { openDay, openEntry, newEntry, selectedChange ->
+        CalendarRoute(openDay, openEntry, newEntry, selectedChange)
+    },
     day: @Composable (
         date: LocalDate,
         onBack: () -> Unit,
@@ -98,6 +110,9 @@ fun NavGraph(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val showBar = showsBottomBar(currentDestination?.route)
+
+    // The day selected on the Calendar tab, which the + button opens the editor for while that tab is shown.
+    var calendarSelected by remember { mutableStateOf<LocalDate?>(null) }
 
     // A screen acts only while its own back stack entry is RESUMED. A second tap during the transition, or a
     // close that follows a save, then finds its entry already leaving and does nothing, instead of popping or
@@ -141,7 +156,14 @@ fun NavGraph(
                         { open(entry, Routes.editorEntry(it)) },
                     )
                 }
-                composable(Routes.CALENDAR) { EmptyScreen() }
+                composable(Routes.CALENDAR) { entry ->
+                    calendar(
+                        { open(entry, Routes.day(it)) },
+                        { open(entry, Routes.editorEntry(it)) },
+                        { open(entry, Routes.editor(it)) },
+                        { calendarSelected = it },
+                    )
+                }
                 composable(Routes.MOOD) { EmptyScreen() }
                 composable(Routes.SETTINGS) { EmptyScreen() }
                 composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
@@ -174,7 +196,11 @@ fun NavGraph(
             // Drawn over the whole screen, not inside the bar, so the part of the button above the bar stays tappable.
             NewEntryButton(
                 onClick = {
-                    navController.currentBackStackEntry?.let { open(it, Routes.editor(LocalDate.now(clock))) }
+                    navController.currentBackStackEntry?.let {
+                        val date =
+                            if (it.destination.route == Routes.CALENDAR) calendarSelected else null
+                        open(it, Routes.editor(date ?: LocalDate.now(clock)))
+                    }
                 },
                 modifier =
                     Modifier

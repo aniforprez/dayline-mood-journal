@@ -34,6 +34,9 @@
     <item quantity="other">%d entries</item>
   </plurals>
 
+  <string name="calendar_previous_month">Previous month</string>
+  <string name="calendar_next_month">Next month</string>
+
   <string name="timeline_delete">Delete</string>
   <string name="timeline_open_entry">Open entry</string>
   <string name="timeline_checkin_description">%1$s check-in at %2$s</string>

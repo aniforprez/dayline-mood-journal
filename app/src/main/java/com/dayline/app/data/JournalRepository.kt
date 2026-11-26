@@ -244,6 +244,12 @@ class JournalRepository(
 
     fun dayMood(date: LocalDate): Flow<DayMoodEntity?> = dayMoods.forDate(date)
 
+    /** The day moods the user set from [start] to [end], both included, oldest first. */
+    fun dayMoodsBetween(
+        start: LocalDate,
+        end: LocalDate,
+    ): Flow<List<DayMoodEntity>> = dayMoods.between(start, end)
+
     suspend fun isEmpty(): Boolean = entryCount() == 0 && checkinCount() == 0
 
     suspend fun findEntry(
