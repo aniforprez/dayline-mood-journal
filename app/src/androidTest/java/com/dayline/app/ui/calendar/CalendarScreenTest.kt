@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -17,21 +18,23 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.domain.DayOverview
 import com.dayline.app.ui.day.DayItem
@@ -92,7 +95,8 @@ class CalendarScreenTest {
     private val openedDays = mutableListOf<LocalDate>()
     private val newEntries = mutableListOf<LocalDate>()
     private val openedEntries = mutableListOf<Long>()
-    private val months = mutableListOf<YearMonth>()
+    private val monthSteps = mutableListOf<String>()
+    private val deleted = mutableListOf<DayItem>()
 
     @Composable
     private fun Calendar(modifier: Modifier = Modifier) {
@@ -101,13 +105,14 @@ class CalendarScreenTest {
             pendingDeletions = emptyList(),
             actions =
                 CalendarActions(
-                    onMonthChange = { months += it },
+                    onPreviousMonth = { monthSteps += "previous" },
+                    onNextMonth = { monthSteps += "next" },
                     onSelect = { selects += it },
                     onOpenDay = { openedDays += it },
                     onNewEntry = { newEntries += it },
                     onUndoDelete = {},
                     onDismissDelete = {},
-                    timeline = TimelineActions(onOpenEntry = { openedEntries += it }),
+                    timeline = TimelineActions(onOpenEntry = { openedEntries += it }, onDelete = { deleted += it }),
                 ),
             modifier = modifier,
         )
@@ -133,6 +138,9 @@ class CalendarScreenTest {
     private fun pips(date: LocalDate) =
         rule.onAllNodes(hasTestTag("pip") and hasAnyAncestor(hasTestTag("calendarDay_$date")), useUnmergedTree = true)
 
+    private fun clickLabel(date: LocalDate): String? =
+        day(date).fetchSemanticsNode().config[SemanticsActions.OnClick].label
+
     private fun description(date: LocalDate): String =
         day(date).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
 
@@ -154,32 +162,42 @@ class CalendarScreenTest {
     }
 
     @Test
-    fun aDayWithNothingShowsOneFaintPipAndNoMood() {
+    fun aDayWithNothingShowsNoPipsAndNoMood() {
         show()
-        pips(emptyDay).assertCountEquals(1)
+        pips(emptyDay).assertCountEquals(0)
         assertTrue(description(emptyDay).contains("no mood"))
     }
 
     @Test
-    fun tappingAnEmptyDayOpensTheEditorForThatDate() {
+    fun aFirstTapSelectsTheDayAndOpensNothing() {
         show()
         day(emptyDay).performClick()
-        assertEquals(listOf(emptyDay), newEntries)
         assertEquals(listOf(emptyDay), selects)
-        assertTrue(openedDays.isEmpty())
+        day(moodOnlyDay).performClick()
+        assertEquals(listOf(emptyDay, moodOnlyDay), selects)
+        assertTrue(openedDays.isEmpty() && newEntries.isEmpty())
     }
 
     @Test
-    fun tappingADayWithEntriesOpensTheDayScreen() {
+    fun tappingTheSelectedDayWithEntriesOpensTheDayScreen() {
         show()
         day(busyDay).performClick()
         assertEquals(listOf(busyDay), openedDays)
-        assertEquals(listOf(busyDay), selects)
-        assertTrue(newEntries.isEmpty())
+        assertTrue(selects.isEmpty() && newEntries.isEmpty())
     }
 
     @Test
-    fun tappingADayWithOnlyAMoodOpensTheDayScreen() {
+    fun tappingTheSelectedEmptyDayOpensTheEditorForThatDate() {
+        state = ui(selected = emptyDay, items = emptyList())
+        show()
+        day(emptyDay).performClick()
+        assertEquals(listOf(emptyDay), newEntries)
+        assertTrue(selects.isEmpty() && openedDays.isEmpty())
+    }
+
+    @Test
+    fun tappingTheSelectedDayWithOnlyAMoodOpensTheDayScreen() {
+        state = ui(selected = moodOnlyDay, items = emptyList())
         show()
         day(moodOnlyDay).performClick()
         assertEquals(listOf(moodOnlyDay), openedDays)
@@ -204,12 +222,12 @@ class CalendarScreenTest {
     }
 
     @Test
-    fun theMonthButtonsReportThePreviousAndNextMonth() {
+    fun theMonthButtonsReportPreviousAndNext() {
         state = ui(month = YearMonth.of(2026, 10), selected = null, items = emptyList())
         show()
         rule.onNodeWithContentDescription("Previous month").performClick()
         rule.onNodeWithContentDescription("Next month").performClick()
-        assertEquals(listOf(YearMonth.of(2026, 9), november), months)
+        assertEquals(listOf("previous", "next"), monthSteps)
     }
 
     @Test
@@ -265,15 +283,45 @@ class CalendarScreenTest {
     }
 
     @Test
-    fun cellsAreAtLeast48dpAtFontScale2AndNothingOverflowsAt320dp() {
+    fun allSevenColumnsFitAt320dpAndFontScale2() {
         show(width = 320.dp, height = 640.dp, fontScale = 2f)
-        listOf(busyDay, emptyDay, today).forEach {
-            day(it).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-        }
-        // The grid scrolls sideways when seven 48dp cells do not fit, so the page itself never does.
-        val list = rule.onNodeWithTag("calendarList").getUnclippedBoundsInRoot()
-        assertTrue(list.left >= 0.dp && list.right <= 320.dp)
+        // Monday first: the 1st (a Sunday) is in the seventh column, the 2nd in the first.
+        val first = day(november.atDay(2)).getUnclippedBoundsInRoot()
+        val seventh = day(november.atDay(1)).getUnclippedBoundsInRoot()
+        assertTrue("first column starts at ${first.left}", first.left >= 0.dp)
+        assertTrue("seventh column ends at ${seventh.right}", seventh.right <= 320.dp)
+        assertTrue("seventh column is right of the first", seventh.left > first.right)
+        // Cells share the width: about 45dp each, and at least 48dp tall.
+        listOf(busyDay, emptyDay, today).forEach { day(it).assertHeightIsAtLeast(48.dp) }
+        assertTrue("cell is ${seventh.width}", seventh.width >= 40.dp)
         rule.onNodeWithText("November 2026").assertIsDisplayed()
+    }
+
+    @Test
+    fun cellsAreAtLeast48dpTallAtNormalSize() {
+        show()
+        listOf(busyDay, emptyDay, today).forEach { day(it).assertHeightIsAtLeast(48.dp) }
+    }
+
+    @Test
+    fun longPressingATimelineEntryOffersDeleteAndItReachesTheCallback() {
+        show()
+        rule.onNodeWithTag("calendarList").performScrollToNode(hasText("Walked by the river"))
+        rule.onNodeWithText("Walked by the river").performTouchInput { longClick() }
+        rule.onNodeWithText("Delete").performClick()
+        assertEquals(listOf("e1"), deleted.map { it.key })
+        assertTrue(openedEntries.isEmpty())
+    }
+
+    @Test
+    fun clickLabelsSaySelectOpenDayOrWriteEntry() {
+        show()
+        assertEquals("Select", clickLabel(emptyDay))
+        assertEquals("Open day", clickLabel(busyDay))
+        state = ui(selected = emptyDay, items = emptyList())
+        rule.waitForIdle()
+        assertEquals("Write entry", clickLabel(emptyDay))
+        assertEquals("Select", clickLabel(busyDay))
     }
 
     @Test

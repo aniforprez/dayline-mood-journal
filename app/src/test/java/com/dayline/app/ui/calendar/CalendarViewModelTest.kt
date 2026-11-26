@@ -5,12 +5,19 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.ui.day.DayItem
+import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.settings.TimelineOrder
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -31,7 +38,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 /** Room answers on its own threads, so these tests use `runBlocking` and wait for the state they expect. */
@@ -46,9 +55,24 @@ class CalendarViewModelTest {
     private val november = YearMonth.of(2026, 11)
     private val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
 
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val scope = CoroutineScope(dispatcher + SupervisorJob())
+
+    /** Today's date moves with the test scheduler's virtual time. */
+    private class TestClock(
+        private val scheduler: TestCoroutineScheduler,
+        private val start: Instant,
+    ) : Clock() {
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId): Clock = error("not used")
+
+        override fun instant(): Instant = start.plusMillis(scheduler.currentTime)
+    }
+
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = JournalRepository(db)
@@ -56,6 +80,7 @@ class CalendarViewModelTest {
 
     @After
     fun tearDown() {
+        scope.cancel()
         db.close()
         Dispatchers.resetMain()
     }
@@ -236,5 +261,84 @@ class CalendarViewModelTest {
     fun theUiReportsTodayForDisablingFutureDays() =
         runBlocking {
             assertEquals(today, viewModel().awaitState { it.loaded }.today)
+        }
+
+    @Test
+    fun setMonthNeverGoesPastTheCurrentMonth() =
+        runBlocking {
+            val vm = viewModel()
+            vm.setMonth(YearMonth.of(2026, 12))
+            assertEquals(november, vm.awaitState { it.loaded }.month)
+            vm.setMonth(YearMonth.of(2027, 1))
+            assertEquals(november, vm.awaitState { it.loaded }.month)
+            vm.setMonth(YearMonth.of(2026, 9))
+            assertEquals(YearMonth.of(2026, 9), vm.awaitState { it.month.month.value == 9 && it.loaded }.month)
+        }
+
+    @Test
+    fun twoQuickStepsBackGoTwoMonthsBeforeAnyDataArrives() =
+        runBlocking {
+            val vm = viewModel()
+            vm.previousMonth()
+            vm.previousMonth()
+            assertEquals(YearMonth.of(2026, 9), vm.awaitState { it.month == YearMonth.of(2026, 9) }.month)
+            vm.nextMonth()
+            vm.nextMonth()
+            vm.nextMonth()
+            // The third step is past the current month and goes nowhere.
+            assertEquals(november, vm.awaitState { it.month == november && it.loaded }.month)
+        }
+
+    @Test
+    fun deletingAnItemOnTheSelectedDayUpdatesTheGridAndUndoRestoresIt() =
+        runBlocking {
+            repo.addEntry(today, LocalTime.of(9, 0), "to delete")
+            repo.addCheckin(today, LocalTime.of(10, 0), 4)
+            val vm = viewModel()
+            val before = vm.awaitState { it.selectedItems.size == 2 }
+            assertEquals(1, before.day(today).entryCount)
+
+            vm.delete(before.selectedItems.first { it is DayItem.EntryItem }).join()
+            val after = vm.awaitState { it.selectedItems.size == 1 }
+            assertEquals(0, after.day(today).entryCount)
+            assertEquals(4, after.day(today).moodLevel)
+            val pending = vm.pendingDeletions.value
+            assertEquals(1, pending.size)
+            assertTrue(pending.single() is DeletedItem.Entry)
+
+            vm.undoDelete(pending.single()).join()
+            val restored = vm.awaitState { it.selectedItems.size == 2 }
+            assertEquals(1, restored.day(today).entryCount)
+            assertEquals(listOf("e1", "c1"), restored.selectedItems.map { it.key })
+            assertTrue(vm.pendingDeletions.value.isEmpty())
+        }
+
+    @Test
+    fun dismissingADeletionDropsItsUndo() =
+        runBlocking {
+            repo.addCheckin(today, LocalTime.of(10, 0), 4)
+            val vm = viewModel()
+            vm.delete(vm.awaitState { it.selectedItems.size == 1 }.selectedItems.single()).join()
+            vm.dismissDelete(vm.pendingDeletions.value.single())
+            assertTrue(vm.pendingDeletions.value.isEmpty())
+            assertTrue(vm.awaitState { it.selectedItems.isEmpty() }.selectedItems.isEmpty())
+        }
+
+    @Test
+    fun todayMovesOnAtMidnight() =
+        runBlocking {
+            val testClock = TestClock(dispatcher.scheduler, Instant.parse("2026-11-23T20:00:00Z"))
+            val vm = CalendarViewModel(repo, testClock, order, DayOfWeek.MONDAY)
+            val job = scope.launch { vm.state.collect {} }
+            assertEquals(today, vm.awaitState { it.loaded }.today)
+
+            dispatcher.scheduler.advanceTimeBy(5.hours.inWholeMilliseconds)
+            dispatcher.scheduler.runCurrent()
+
+            assertEquals(today.plusDays(1), vm.awaitState { it.today == today.plusDays(1) }.today)
+            // A day that was in the future is now selectable.
+            vm.select(today.plusDays(1))
+            assertEquals(today.plusDays(1), vm.awaitState { it.selected == today.plusDays(1) }.selected)
+            job.cancel()
         }
 }

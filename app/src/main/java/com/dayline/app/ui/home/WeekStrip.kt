@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -216,17 +217,22 @@ private fun DayCellContent(
     }
 }
 
-/** One pip per entry (the caller caps the count); a single faint pip when there are none. Shared with Calendar. */
+/**
+ * One pip per entry (the caller caps the count). With none, a single faint pip, or, when [faintWhenEmpty] is
+ * false, an empty space of the same height so rows still line up. Shared with Calendar.
+ */
 @Composable
 internal fun Pips(
     count: Int,
     color: Color,
+    faintWhenEmpty: Boolean = true,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.clearAndSetSemantics {},
     ) {
-        repeat(count.coerceAtLeast(1)) {
+        if (count == 0 && !faintWhenEmpty) Spacer(Modifier.size(6.dp))
+        repeat(if (faintWhenEmpty) count.coerceAtLeast(1) else count) {
             Box(
                 Modifier
                     .testTag("pip")

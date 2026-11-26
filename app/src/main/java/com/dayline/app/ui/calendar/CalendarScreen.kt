@@ -6,10 +6,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,9 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -51,7 +47,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,8 +77,7 @@ import java.util.Locale
 private const val DAYS_IN_WEEK = 7
 private const val FUTURE_ALPHA = 0.38f
 private val ScreenPadding = 16.dp
-private val MinTouchTarget = 48.dp
-private val CellMinHeight = 56.dp
+private val CellMinHeight = 48.dp
 private val GridPadding = 8.dp
 private val SectionGap = 16.dp
 
@@ -91,11 +86,13 @@ private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + 8.dp
 
 /** What the Calendar screen can do. */
 class CalendarActions(
-    val onMonthChange: (YearMonth) -> Unit = {},
+    val onPreviousMonth: () -> Unit = {},
+    val onNextMonth: () -> Unit = {},
+    /** A first tap on a day selects it. */
     val onSelect: (LocalDate) -> Unit = {},
-    /** A day that has entries, check-ins or a day mood opens its Day screen. */
+    /** Tapping the selected day, when it has entries, check-ins or a day mood, opens its Day screen. */
     val onOpenDay: (LocalDate) -> Unit = {},
-    /** A day with nothing opens the editor for it, to write about a day after the fact. */
+    /** Tapping the selected day, when it has nothing, opens the editor for it, to write about it after the fact. */
     val onNewEntry: (LocalDate) -> Unit = {},
     val onUndoDelete: (DeletedItem) -> Unit = {},
     val onDismissDelete: (DeletedItem) -> Unit = {},
@@ -123,7 +120,8 @@ fun CalendarRoute(
     val actions =
         remember(viewModel, onOpenDay, onOpenEntry, onNewEntry) {
             CalendarActions(
-                onMonthChange = { viewModel.setMonth(it) },
+                onPreviousMonth = { viewModel.previousMonth() },
+                onNextMonth = { viewModel.nextMonth() },
                 onSelect = { viewModel.select(it) },
                 onOpenDay = onOpenDay,
                 onNewEntry = onNewEntry,
@@ -150,8 +148,9 @@ private fun rememberFactory(firstDay: DayOfWeek): ViewModelProvider.Factory {
 
 /**
  * Stateless Calendar: the month pager, the grid, and below it the selected day's timeline. The whole screen is
- * one scrolling list, so a large font or landscape never clips anything. The grid keeps its cells at 48dp
- * wide, scrolling sideways when seven of them do not fit.
+ * one scrolling list, so a large font or landscape never clips anything. The grid's seven columns share the
+ * width and never scroll sideways; cells are at least 48dp tall (a little under 48dp wide on the narrowest
+ * phones). A first tap on a day selects it; tapping the selected day opens it.
  */
 @Suppress("UnstableCollections") // The pending list holds a few items; the state's lists are small.
 @Composable
@@ -170,7 +169,7 @@ fun CalendarContent(
             // The bottom padding clears the + button, which rises above the bar into the content.
             contentPadding = PaddingValues(top = 8.dp, bottom = ScreenPadding + BottomBarMetrics.BUTTON_PROTRUSION),
         ) {
-            item { MonthHeader(state.month, state.today, actions.onMonthChange) }
+            item { MonthHeader(state.month, state.today, actions.onPreviousMonth, actions.onNextMonth) }
             item { MonthGrid(state, actions) }
             if (state.loaded && state.selected != null) {
                 item { SelectedHeading(state.selected, Modifier.padding(top = SectionGap)) }
@@ -196,7 +195,8 @@ fun CalendarContent(
 private fun MonthHeader(
     month: YearMonth,
     today: LocalDate,
-    onMonthChange: (YearMonth) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val title = remember(month, locale) { monthTitle(month, locale) }
@@ -204,7 +204,7 @@ private fun MonthHeader(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = { onMonthChange(month.minusMonths(1)) }) {
+        IconButton(onClick = onPrevious) {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.calendar_previous_month),
@@ -217,7 +217,7 @@ private fun MonthHeader(
             modifier = Modifier.weight(1f).semantics { heading() },
         )
         // Nothing to see after the current month: every day in it is still to come.
-        IconButton(onClick = { onMonthChange(month.plusMonths(1)) }, enabled = month < YearMonth.from(today)) {
+        IconButton(onClick = onNext, enabled = month < YearMonth.from(today)) {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = stringResource(R.string.calendar_next_month),
@@ -237,7 +237,7 @@ private fun monthTitle(
     return format.format(Date.from(firstMoment))
 }
 
-@Suppress("UnstableCollections")
+/** Seven columns that share the width equally, so the grid never scrolls sideways, however narrow the screen. */
 @Composable
 private fun MonthGrid(
     state: CalendarUi,
@@ -245,23 +245,15 @@ private fun MonthGrid(
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cellWidth = maxOf(MinTouchTarget, (maxWidth - GridPadding * 2) / DAYS_IN_WEEK)
-        Column(
-            Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = GridPadding)
-                .testTag("calendarGrid"),
-        ) {
-            WeekdayRow(state.weeks, locale, cellWidth)
-            state.weeks.forEach { week ->
-                Row {
-                    week.forEach { day ->
-                        if (day == null) {
-                            Box(Modifier.width(cellWidth).heightIn(min = CellMinHeight))
-                        } else {
-                            DayCell(day, state, dateFormat, actions, Modifier.width(cellWidth))
-                        }
+    Column(Modifier.fillMaxWidth().padding(horizontal = GridPadding).testTag("calendarGrid")) {
+        WeekdayRow(state.weeks, locale)
+        state.weeks.forEach { week ->
+            Row(Modifier.fillMaxWidth()) {
+                week.forEach { day ->
+                    if (day == null) {
+                        Box(Modifier.weight(1f).heightIn(min = CellMinHeight))
+                    } else {
+                        DayCell(day, state, dateFormat, actions, Modifier.weight(1f))
                     }
                 }
             }
@@ -270,24 +262,24 @@ private fun MonthGrid(
 }
 
 /** The weekday letters, starting from the weekday of the grid's first column (read off its first date). */
-@Suppress("UnstableCollections")
+@Suppress("UnstableCollections") // Six rows of seven; strong skipping already treats the list as stable.
 @Composable
 private fun WeekdayRow(
     weeks: List<List<DayOverview?>>,
     locale: Locale,
-    cellWidth: Dp,
 ) {
     val firstRow = weeks.firstOrNull() ?: return
     val index = firstRow.indexOfFirst { it != null }
     val firstDay = firstRow[index]?.date?.dayOfWeek?.minus(index.toLong()) ?: return
-    Row(Modifier.clearAndSetSemantics {}) {
+    Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
         repeat(DAYS_IN_WEEK) {
             Text(
                 text = firstDay.plus(it.toLong()).getDisplayName(TextStyle.NARROW, locale),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.width(cellWidth).padding(vertical = 4.dp),
+                maxLines = 1,
+                modifier = Modifier.weight(1f).padding(vertical = 4.dp),
             )
         }
     }
@@ -306,14 +298,26 @@ private fun DayCell(
     val isFuture = day.date.isAfter(state.today)
     val description = dayDescription(day, dateFormat, isToday)
     val hasContent = day.entryCount > 0 || day.moodLevel != null
+    val clickLabel =
+        stringResource(
+            when {
+                !isSelected -> R.string.calendar_select_day
+                hasContent -> R.string.calendar_open_day
+                else -> R.string.calendar_write_entry
+            },
+        )
     Box(
         modifier =
             modifier
                 .testTag("calendarDay_${day.date}")
                 .heightIn(min = CellMinHeight)
-                .clickable(enabled = !isFuture, role = Role.Button) {
-                    actions.onSelect(day.date)
-                    if (hasContent) actions.onOpenDay(day.date) else actions.onNewEntry(day.date)
+                .clickable(enabled = !isFuture, onClickLabel = clickLabel, role = Role.Button) {
+                    // A first tap selects; tapping the selected day opens it: its Day, or the editor if it is empty.
+                    when {
+                        !isSelected -> actions.onSelect(day.date)
+                        hasContent -> actions.onOpenDay(day.date)
+                        else -> actions.onNewEntry(day.date)
+                    }
                 }.semantics {
                     contentDescription = description
                     selected = isSelected
@@ -373,15 +377,24 @@ private fun DayCellContent(
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
             color = if (isFuture) contentColor.copy(alpha = FUTURE_ALPHA) else contentColor,
+            // At a large font in a narrow column the number gives way (ellipsis) rather than wrapping the cell.
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clearAndSetSemantics {},
         )
         Text(
             // A no-break space when there is no mood, so the slot keeps its height and the cells line up.
             text = day.moodLevel?.let { MoodLevels.of(it) }?.emoji ?: " ",
             style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
             modifier = Modifier.clearAndSetSemantics {},
         )
-        Pips(day.entryCount.coerceAtMost(MAX_PIPS), if (isToday) colors.onPrimaryContainer else colors.primary)
+        // Pips only for entries: a day with none has an empty slot, not the strip's faint dot.
+        Pips(
+            count = day.entryCount.coerceAtMost(MAX_PIPS),
+            color = if (isToday) colors.onPrimaryContainer else colors.primary,
+            faintWhenEmpty = false,
+        )
     }
 }
 

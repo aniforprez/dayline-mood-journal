@@ -36,6 +36,9 @@
 
   <string name="calendar_previous_month">Previous month</string>
   <string name="calendar_next_month">Next month</string>
+  <string name="calendar_select_day">Select</string>
+  <string name="calendar_open_day">Open day</string>
+  <string name="calendar_write_entry">Write entry</string>
 
   <string name="timeline_delete">Delete</string>
   <string name="timeline_open_entry">Open entry</string>

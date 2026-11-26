@@ -17,6 +17,7 @@ import com.dayline.app.ui.day.TimelineDeleter
 import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,14 +25,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import java.time.Clock
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZonedDateTime
 import java.time.temporal.WeekFields
 import java.util.Locale
 
@@ -73,6 +77,7 @@ private data class MonthData(
  * (entries, check-ins and day moods), not one per day. Opens on the current month with today selected;
  * changing month drops a selection that is not in the new month. [firstDayOfWeek] is the grid's first column.
  */
+@Suppress("TooManyFunctions") // Month stepping, selection, delete/undo/dismiss: one small function each.
 class CalendarViewModel(
     private val repository: JournalRepository,
     private val clock: Clock,
@@ -100,18 +105,36 @@ class CalendarViewModel(
                 ) { entries, checkins, moods -> MonthData(month, entries, checkins, moods) }
             }
 
+    /** Today's date, read now and again at each midnight; the ticker only runs while something collects [state]. */
+    private val today: Flow<LocalDate> =
+        flow {
+            while (true) {
+                val now = ZonedDateTime.now(clock)
+                emit(now.toLocalDate())
+                delay(untilNextMidnight(now))
+            }
+        }.distinctUntilChanged()
+
     val state: StateFlow<CalendarUi> =
-        combine(position, monthData, order) { position, data, timelineOrder ->
+        combine(position, monthData, order, today) { position, data, timelineOrder, todayDate ->
             // The data may be a moment behind a month change; it is shown with its own month until it catches up.
             val selected = position.selected?.takeIf { YearMonth.from(it) == data.month }
-            buildUi(data, selected, timelineOrder)
+            buildUi(data, selected, timelineOrder, todayDate)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyUi())
 
+    /** Shows [month], or the current month if it is later: there is nothing to see after it. */
     fun setMonth(month: YearMonth) {
+        val shown = minOf(month, YearMonth.now(clock))
         position.update { current ->
-            Position(month, current.selected?.takeIf { YearMonth.from(it) == month })
+            Position(shown, current.selected?.takeIf { YearMonth.from(it) == shown })
         }
     }
+
+    /** One month back from the month last asked for, so quick taps never lose a step while data loads. */
+    fun previousMonth() = setMonth(position.value.month.minusMonths(1))
+
+    /** One month on from the month last asked for; stays on the current month at most. */
+    fun nextMonth() = setMonth(position.value.month.plusMonths(1))
 
     /** Selects [date]; a day after today or outside the shown month is ignored. */
     fun select(date: LocalDate) {
@@ -138,13 +161,14 @@ class CalendarViewModel(
     private fun emptyUi(): CalendarUi {
         val start = position.value
         val data = MonthData(start.month, emptyList(), emptyList(), emptyList())
-        return buildUi(data, start.selected, TimelineOrder.OLDEST_FIRST).copy(loaded = false)
+        return buildUi(data, start.selected, TimelineOrder.OLDEST_FIRST, LocalDate.now(clock)).copy(loaded = false)
     }
 
     private fun buildUi(
         data: MonthData,
         selected: LocalDate?,
         timelineOrder: TimelineOrder,
+        todayDate: LocalDate,
     ): CalendarUi {
         val entriesByDate = data.entries.groupBy { it.date }
         val checkinsByDate = data.checkins.groupBy { it.date }
@@ -175,8 +199,13 @@ class CalendarViewModel(
             weeks = (cells + List(trailing) { null }).chunked(DAYS_IN_WEEK),
             selected = selected,
             selectedItems = selectedItems,
-            today = LocalDate.now(clock),
+            today = todayDate,
         )
+    }
+
+    private fun untilNextMidnight(now: ZonedDateTime): Long {
+        val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+        return Duration.between(now, midnight).toMillis().coerceAtLeast(1)
     }
 
     companion object {
