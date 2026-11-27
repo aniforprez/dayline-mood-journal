@@ -2,6 +2,11 @@ package com.dayline.app.ui.search
 
 import androidx.compose.ui.text.TextRange
 import com.dayline.app.data.SearchText
+import java.text.BreakIterator
+import java.util.Locale
+
+/** Only this many characters from the start of an entry are searched for marks: more cannot show in a result. */
+internal const val HIGHLIGHT_LIMIT = 2_000
 
 /** One original code point and the span of the normalized text it produced (empty for a dropped mark or space). */
 private class Piece(
@@ -31,13 +36,34 @@ fun highlightRanges(
     query: String,
 ): List<TextRange> {
     val parts = SearchText.parseQuery(query)
-    val normalized = if (parts.isEmpty()) null else normalizeWithPieces(text)
+    val shown = shownPrefix(text)
+    val normalized = if (parts.isEmpty()) null else normalizeWithPieces(shown)
     return if (normalized == null) {
         emptyList()
     } else {
         val matches = parts.flatMap { matchesOf(normalized.text, it) }
-        merge(matches.mapNotNull { original(it, normalized) })
+        val ranges = merge(matches.mapNotNull { original(it, normalized) })
+        merge(ranges.map { wholeClusters(shown, it) })
     }
+}
+
+/** The first [HIGHLIGHT_LIMIT] characters of [text], never ending between the halves of a surrogate pair. */
+private fun shownPrefix(text: String): String {
+    if (text.length <= HIGHLIGHT_LIMIT) return text
+    val end = if (text[HIGHLIGHT_LIMIT - 1].isHighSurrogate()) HIGHLIGHT_LIMIT - 1 else HIGHLIGHT_LIMIT
+    return text.substring(0, end)
+}
+
+/** [range] widened to whole grapheme clusters of [text], so a skin tone or a ZWJ sequence is marked whole. */
+private fun wholeClusters(
+    text: String,
+    range: TextRange,
+): TextRange {
+    val clusters = BreakIterator.getCharacterInstance(Locale.ROOT)
+    clusters.setText(text)
+    val start = if (clusters.isBoundary(range.start)) range.start else clusters.preceding(range.start)
+    val end = if (clusters.isBoundary(range.end)) range.end else clusters.following(range.end)
+    return TextRange(start, end)
 }
 
 /** [text] normalized one code point at a time, or null if it is empty or that differs from normalizing it whole. */
@@ -85,7 +111,18 @@ private fun original(
 ): TextRange? {
     var start = Int.MAX_VALUE
     var end = -1
-    normalized.pieces.forEach { piece ->
+    val pieces = normalized.pieces
+    // The pieces are in order, so the ones that can overlap [match] are a run that starts at the first piece
+    // ending at or after the match's start and stops at the first one starting after its end.
+    var low = 0
+    var high = pieces.size
+    while (low < high) {
+        val middle = (low + high) ushr 1
+        if (pieces[middle].to < match.start) low = middle + 1 else high = middle
+    }
+    var index = low
+    while (index < pieces.size && pieces[index].from <= match.end) {
+        val piece = pieces[index++]
         val to = minOf(piece.to, normalized.text.length)
         val overlaps =
             when {

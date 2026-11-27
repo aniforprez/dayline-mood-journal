@@ -298,10 +298,12 @@ class CalendarScreenTest {
 
     @Test
     fun theLastContentClearsThePlusButton() {
-        state = ui(items = (1..12).map { entry(it.toLong(), "Entry $it", LocalTime.of(6 + it, 0)) })
+        val items = (1..12).map { entry(it.toLong(), "Entry $it", LocalTime.of(6 + it, 0)) }
+        state = ui(items = items)
         show()
-        // The month header, the grid, the day's heading and 12 entries: scroll to the very end.
-        rule.onNodeWithTag("calendarList").performScrollToIndex(14)
+        // The month header, the grid and the day's heading come first, then one row per entry: scroll to the end.
+        val lastIndex = 3 + items.size - 1
+        rule.onNodeWithTag("calendarList").performScrollToIndex(lastIndex)
         val list = rule.onNodeWithTag("calendarList").getUnclippedBoundsInRoot()
         val last = rule.onNodeWithText("Entry 12").getUnclippedBoundsInRoot()
         val clear = list.bottom - BottomBarMetrics.BUTTON_PROTRUSION + 0.5.dp

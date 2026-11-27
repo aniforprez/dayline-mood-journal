@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -106,6 +107,27 @@ class NotchedBottomBarTest {
         rule.onNodeWithContentDescription("Today").assertIsDisplayed()
         val tab = rule.onNodeWithContentDescription("Calendar").getUnclippedBoundsInRoot()
         assertEquals(BottomBarMetrics.BAR_HEIGHT.value, tab.height.value, 0.5f)
+    }
+
+    private fun iconCentres() =
+        rule.onAllNodes(hasTestTag("barIcon"), useUnmergedTree = true).fetchSemanticsNodes().map {
+            it.boundsInRoot.center.y
+        }
+
+    @Test
+    fun everyIconSitsAtTheSameHeightWhenUnselectedLabelsAreHidden() {
+        show(320.dp, 2f, selected = 1)
+        val centres = iconCentres()
+        assertEquals(4, centres.size)
+        centres.forEach { assertEquals(centres[0], it, 0.5f) }
+    }
+
+    @Test
+    fun everyIconSitsAtTheSameHeightWhenAllLabelsShow() {
+        show(411.dp, 1f, selected = 2)
+        val centres = iconCentres()
+        assertEquals(4, centres.size)
+        centres.forEach { assertEquals(centres[0], it, 0.5f) }
     }
 
     @Test

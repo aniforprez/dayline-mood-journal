@@ -256,6 +256,16 @@ class TimelineTest {
     }
 
     @Test
+    fun anEntrysDotIsOnTheMirroredLineInRightToLeft() {
+        show(listOf(entry(1, "Slept well.", 8, mood = 4), entry(2, "Lunch.", 12)), direction = LayoutDirection.Rtl)
+        repeat(2) { assertEquals("dot $it", 300f - 11f, nodeCenter(it).first, 0.75f) }
+        // The card is on the line's left, 32dp in from the start edge (the right).
+        val card = rule.onAllNodesWithTag("entryCard")[0].getUnclippedBoundsInRoot()
+        assertEquals(300f - 32f, card.right.value, 0.75f)
+        assertSame(palette.of(4).strong, pixel(300f - 11f, nodeCenter(0).second), "mirrored dot")
+    }
+
+    @Test
     fun anEntrysDotIsLevelWithItsTimeInsideTheCard() {
         show(listOf(entry(1, "Slept well.", 8), entry(2, "Lunch.", 12)))
         val time = rule.onAllNodesWithText("8:00", substring = true, useUnmergedTree = true)[0]

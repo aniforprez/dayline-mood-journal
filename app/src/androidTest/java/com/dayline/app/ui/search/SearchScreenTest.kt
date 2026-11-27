@@ -55,6 +55,7 @@ import com.dayline.app.ui.navigation.Routes
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
+import com.dayline.app.ui.theme.searchMarkFor
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -247,6 +248,12 @@ class SearchScreenTest {
         val text = node.config[SemanticsProperties.Text]
         val marked = text.single().spanStyles.filter { it.item.background != Color.Unspecified }
         assertEquals(listOf(0 to 4, 18 to 21), marked.map { it.start to it.end })
+        // The fixed sand mark and its text colour, not a theme container.
+        val mark = searchMarkFor(dark = false)
+        marked.forEach {
+            assertEquals(mark.background, it.item.background)
+            assertEquals(mark.text, it.item.color)
+        }
     }
 
     @Test

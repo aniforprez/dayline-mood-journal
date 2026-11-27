@@ -65,6 +65,7 @@ import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.theme.DaylineType
 import com.dayline.app.ui.theme.Spacing
+import com.dayline.app.ui.theme.searchMark
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -263,19 +264,21 @@ private fun ResultRow(
     }
 }
 
-/** [text] with the parts that match [query] marked, in the theme's sand container. */
+/**
+ * [text] with the parts that match [query] marked in the fixed sand [searchMark] pair. The ranges are worked out
+ * once per text and query (not on every recomposition), and only for the part of the text that can show.
+ */
 @Composable
 private fun highlighted(
     text: String,
     query: String,
 ): AnnotatedString {
-    val background = MaterialTheme.colorScheme.secondaryContainer
-    val foreground = MaterialTheme.colorScheme.onSecondaryContainer
-    return remember(text, query, background, foreground) {
+    val mark = searchMark()
+    return remember(text, query, mark) {
         buildAnnotatedString {
             append(text)
             highlightRanges(text, query).forEach {
-                addStyle(SpanStyle(color = foreground, background = background), it.start, it.end)
+                addStyle(SpanStyle(color = mark.text, background = mark.background), it.start, it.end)
             }
         }
     }
@@ -293,7 +296,7 @@ private fun EmptyMessage(
             Column(
                 Modifier.padding(horizontal = Spacing.Md).testTag(tag),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.Xs),
             ) {
                 Text(
                     stringResource(titleRes),

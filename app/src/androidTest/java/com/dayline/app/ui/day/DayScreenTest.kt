@@ -279,6 +279,10 @@ class DayScreenTest {
         val number = headerText("23").assertIsDisplayed().getUnclippedBoundsInRoot()
         val weekday = headerText("Monday").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(weekday.left >= number.right && weekday.right <= 320.dp)
+        // Only the big number stops growing (64sp at 1.3 times); the weekday scales with the font (its 26sp line is
+        // 31dp at 1.3 times and 45dp at 2 times, where Android's font scaling is not linear).
+        assertTrue("number is ${number.height}", number.height <= 84.dp)
+        assertTrue("weekday is ${weekday.height}", weekday.height >= 40.dp)
         // The date header is part of the list: scrolling the list moves it away.
         rule.onNodeWithTag("dayList").performScrollToNode(hasText("Long walk after lunch.", substring = true))
         val after = rule.onAllNodesWithText("23", useUnmergedTree = true).fetchSemanticsNodes()

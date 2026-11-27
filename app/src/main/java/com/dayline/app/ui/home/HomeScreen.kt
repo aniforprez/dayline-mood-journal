@@ -60,18 +60,19 @@ import com.dayline.app.ui.day.timelineItems
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.navigation.BottomBarMetrics
 import com.dayline.app.ui.settings.TimelineOrder
+import com.dayline.app.ui.theme.Spacing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import java.time.LocalDate
 
-private val ScreenPadding = 16.dp
+private val ScreenPadding = Spacing.Md
 
 /** The search button is the minimum touch target; the end padding keeps its icon on the screen's 16dp margin. */
 private val SearchButtonSize = 48.dp
-private val SearchButtonEndPadding = 4.dp
+private val SearchButtonEndPadding = Spacing.Xs
 
 /** Space between the week strip and the timeline. */
-private val FeedGap = 8.dp
+private val FeedGap = Spacing.Sm
 
 /** Below this share of the screen's height the header stays put; above it, it scrolls with the list. */
 private const val FIXED_HEADER_MAX_SHARE = 0.4f
@@ -174,7 +175,7 @@ fun HomeContent(
 }
 
 /** Keeps the bottom snackbar above the + button, which rises above the bar into the content. */
-private val snackbarGap get() = BottomBarMetrics.BUTTON_PROTRUSION + 8.dp
+private val snackbarGap get() = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
 
 @Composable
 private fun TimelineList(
@@ -337,7 +338,7 @@ private fun EmptyState(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.testTag("emptyState"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.Xs),
     ) {
         Text(
             text = stringResource(R.string.home_empty_title),

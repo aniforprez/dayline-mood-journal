@@ -33,10 +33,10 @@ private val LightMoodPalette =
     MoodPalette(
         listOf(
             MoodColor(strong = Color(0xFFA8321F), soft = Color(0xFFF6DCD6)),
-            MoodColor(strong = Color(0xFFC26A12), soft = Color(0xFFF9E6D2)),
-            MoodColor(strong = Color(0xFF8F7A12), soft = Color(0xFFF4ECCB)),
-            MoodColor(strong = Color(0xFF5E8A1F), soft = Color(0xFFE2F0D7)),
-            MoodColor(strong = Color(0xFF1E8449), soft = Color(0xFFD4EBE2)),
+            MoodColor(strong = Color(0xFFC26A12), soft = Color(0xFFF3D9BA)),
+            MoodColor(strong = Color(0xFF8F7A12), soft = Color(0xFFEDE0A8)),
+            MoodColor(strong = Color(0xFF5E8A1F), soft = Color(0xFFD5E8C0)),
+            MoodColor(strong = Color(0xFF1E8449), soft = Color(0xFFC4E6D8)),
         ),
     )
 

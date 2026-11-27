@@ -24,7 +24,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-/** Text in the header stops growing here, so the day, weekday and the trailing button still fit a narrow phone. */
+/** The big day number stops growing here (64sp at 1.3 times), so it leaves room for the weekday on a narrow phone. */
 private const val MAX_HEADER_FONT_SCALE = 1.3f
 
 /**
@@ -53,16 +53,17 @@ fun DateHeader(
         horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Only the big number stops growing; the weekday and the month scale fully and wrap.
         CompositionLocalProvider(LocalDensity provides capped) {
             Text(text = parts.day, style = DaylineType.dateNumber)
-            Column(Modifier.weight(1f)) {
-                Text(text = parts.weekday, style = DaylineType.dateWeekday)
-                Text(
-                    text = parts.monthYear,
-                    style = DaylineType.sectionLabel,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(text = parts.weekday, style = DaylineType.dateWeekday)
+            Text(
+                text = parts.monthYear,
+                style = DaylineType.sectionLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         trailing?.invoke()
     }

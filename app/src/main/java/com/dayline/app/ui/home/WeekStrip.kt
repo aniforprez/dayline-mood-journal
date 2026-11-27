@@ -58,7 +58,7 @@ import kotlin.math.ceil
 internal const val MAX_PIPS = 3
 private const val FAINT_ALPHA = 0.4f
 private val MinTouchTarget = 48.dp
-private val HighlightInset = 4.dp
+private val HighlightInset = Spacing.Xs
 
 /** With the 4dp highlight inset, the painted highlight's edge lines up with the 16dp text margin. */
 private val StripPadding = 12.dp
@@ -205,9 +205,9 @@ private fun DayCellContent(
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (isToday) moodTint ?: colors.primaryContainer else colors.background)
                 .indication(interactionSource, ripple())
-                .padding(vertical = 8.dp),
+                .padding(vertical = Spacing.Sm),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.Xs),
     ) {
         Text(
             text = weekday,

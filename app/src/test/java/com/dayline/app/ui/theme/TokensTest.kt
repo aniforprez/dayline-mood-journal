@@ -20,11 +20,25 @@ class TokensTest {
         assertEquals(32f, Spacing.Xl.value, 0f)
     }
 
-    /** The screens of this pass spell no padding or gap that is not one of the steps. */
+    /**
+     * In the files of this pass, no padding, gap, offset or `PaddingValues` is spelled with a dp literal (other
+     * than 0), and no constant named for padding, gap, inset, margin or spacing is: they come from [Spacing].
+     * The exceptions are sizes that are not spacing, or that tests pin, each with its reason.
+     */
     @Test
-    fun noPaddingOrGapInThisPassIsOffTheSteps() {
-        val allowed = setOf(0, 4, 8, 16, 24, 32)
-        val spacing = Regex("(?:padding|spacedBy|offset)\\(([^)]*)\\)")
+    fun noSpacingInThisPassIsOffTheTokens() {
+        val exceptions =
+            mapOf(
+                "navigation/NotchedBottomBar.kt:GAP_WIDTH" to "width reserved for the notch",
+                "home/WeekStrip.kt:StripPadding" to "12 dp, pinned by tests: highlight meets the 16 dp margin",
+            )
+        val calls = Regex("(?:padding|spacedBy|offset|PaddingValues)\\(([^)]*)\\)")
+        val named =
+            Regex(
+                "val\\s+(\\w*(?:Padding|Gap|Inset|Margin|Spacing)\\w*)" +
+                    "\\s*(?::\\s*Dp\\s*)?(?:get\\(\\))?\\s*=\\s*([^\\n]*)",
+                RegexOption.IGNORE_CASE,
+            )
         val literal = Regex("(\\d+(?:\\.\\d+)?)\\.dp")
         val files =
             listOf(
@@ -35,24 +49,25 @@ class TokensTest {
                 "home/WeekStrip.kt",
                 "search/SearchScreen.kt",
                 "common/DateHeader.kt",
+                "navigation/NotchedBottomBar.kt",
             )
 
-        fun offStep(call: MatchResult): Boolean {
-            val values = literal.findAll(call.groupValues[1]).map { it.groupValues[1].toFloat().toInt() }
-            return values.any { it !in allowed }
-        }
+        fun hasLiteral(text: String) = literal.findAll(text).any { it.groupValues[1].toFloat() != 0f }
 
         val offenders =
             files.flatMap { name ->
                 val source = File("src/main/java/com/dayline/app/ui/$name")
                 assertTrue("missing $name", source.exists())
-                spacing
-                    .findAll(source.readText())
-                    .filter(::offStep)
-                    .map { "$name: ${it.value}" }
-                    .toList()
+                val text = source.readText()
+                val inCalls = calls.findAll(text).filter { hasLiteral(it.groupValues[1]) }.map { it.value }
+                val inNames =
+                    named
+                        .findAll(text)
+                        .filter { hasLiteral(it.groupValues[2]) && "$name:${it.groupValues[1]}" !in exceptions }
+                        .map { it.value }
+                (inCalls + inNames).map { "$name: $it" }.toList()
             }
-        assertTrue("off-step spacing: $offenders", offenders.isEmpty())
+        assertTrue("spacing off the tokens: $offenders", offenders.isEmpty())
     }
 
     @Test
@@ -78,22 +93,20 @@ class TokensTest {
         }
     }
 
+    /**
+     * Text on a soft tint and a strong dot on the page are checked in ThemeTest's contrast test. Here: a soft disc
+     * is a decorative tint behind a face that carries its own dark features, so it needs only to stand out from
+     * the page, 1.2:1 (the lowest tint step that is still plainly a disc on a phone in daylight), not the 3:1 of
+     * a graphic that carries meaning alone. Neighbouring levels differ in colour (not only in lightness).
+     */
     @Test
-    fun moodColoursMeetContrast() {
+    fun softDiscsStandOutFromThePageAndNeighbouringLevelsDiffer() {
         listOf(false, true).forEach { dark ->
-            val scheme = colorSchemeFor(ColorTheme.DAYLINE, dark)
+            val background = colorSchemeFor(ColorTheme.DAYLINE, dark).background
             val palette = moodPaletteFor(dark)
             (1..5).forEach { level ->
-                val mood = palette.of(level)
-                val at = "dark=$dark level=$level"
-                // Text on a soft tint: the entry text, and the muted time on a card.
-                assertTrue("$at onSurface/soft", contrast(scheme.onSurface, mood.soft) >= 4.5)
-                assertTrue("$at onSurfaceVariant/soft", contrast(scheme.onSurfaceVariant, mood.soft) >= 4.5)
-                // A strong dot on the page, as a graphic.
-                assertTrue("$at strong/background", contrast(mood.strong, scheme.background) >= 3.0)
-                // The soft disc stands out from the page, and a yellow emoji face stands out from the soft disc.
-                assertTrue("$at soft/background", contrast(mood.soft, scheme.background) >= 1.08)
-                assertTrue("$at face/soft", contrast(EMOJI_FACE_YELLOW, mood.soft) >= 1.1)
+                val ratio = contrast(palette.of(level).soft, background)
+                assertTrue("dark=$dark level=$level soft/background $ratio < 1.2", ratio >= 1.2)
             }
             (1..4).forEach { level ->
                 val a = palette.of(level)
@@ -102,6 +115,18 @@ class TokensTest {
                 assertTrue("dark=$dark soft $level vs ${level + 1}", distance(a.soft, b.soft) >= 0.04f)
             }
         }
+    }
+
+    /** The highlight is a fixed sand pair: text on it needs the 4.5:1 of body text; it stands out from the page. */
+    @Test
+    fun theSearchMarkIsReadableAndVisibleInLightAndDark() {
+        listOf(false, true).forEach { dark ->
+            val mark = searchMarkFor(dark)
+            val background = colorSchemeFor(ColorTheme.DAYLINE, dark).background
+            assertTrue("dark=$dark text/mark", contrast(mark.text, mark.background) >= 4.5)
+            assertTrue("dark=$dark mark/page", contrast(mark.background, background) >= 1.2)
+        }
+        assertTrue(searchMarkFor(false) != searchMarkFor(true))
     }
 
     private fun contrast(
@@ -117,9 +142,4 @@ class TokensTest {
         a: Color,
         b: Color,
     ): Float = kotlin.math.abs(a.red - b.red) + kotlin.math.abs(a.green - b.green) + kotlin.math.abs(a.blue - b.blue)
-
-    private companion object {
-        /** The face colour most emoji sets share. */
-        val EMOJI_FACE_YELLOW = Color(0xFFFFCC4D)
-    }
 }

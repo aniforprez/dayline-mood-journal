@@ -211,6 +211,10 @@ class HomeScreenTest {
         val search = rule.onNodeWithContentDescription("Search").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue("weekday ${weekday.right} runs into search ${search.left}", weekday.right <= search.left)
         assertTrue(number.right <= weekday.left)
+        // Only the big number stops growing (64sp at 1.3 times); the weekday scales with the font (its 26sp line is
+        // 31dp at 1.3 times and 45dp at 2 times, where Android's font scaling is not linear).
+        assertTrue("number is ${number.height}", number.height <= 84.dp)
+        assertTrue("weekday is ${weekday.height}", weekday.height >= 40.dp)
         assertTrue(search.right <= 320.dp)
         assertTrue(weekday.left >= 0.dp)
     }

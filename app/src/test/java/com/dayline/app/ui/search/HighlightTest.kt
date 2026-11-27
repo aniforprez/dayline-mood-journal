@@ -2,6 +2,7 @@ package com.dayline.app.ui.search
 
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HighlightTest {
@@ -82,6 +83,63 @@ class HighlightTest {
         assertEquals(emptyList<TextRange>(), ranges("Slept well", "xyz"))
         assertEquals(emptyList<TextRange>(), ranges("Slept well", "   "))
         assertEquals(emptyList<TextRange>(), ranges("", "a"))
+    }
+
+    @Test
+    fun aLongEntryIsMarkedOnlyInItsShownPrefixAndQuickly() {
+        val text = "e".repeat(5_000)
+        val start = System.nanoTime()
+        val found = ranges(text, "e")
+        val millis = (System.nanoTime() - start) / 1_000_000
+        assertTrue("took $millis ms", millis < 1_000)
+        assertEquals(listOf(TextRange(0, HIGHLIGHT_LIMIT)), found)
+    }
+
+    @Test
+    fun aMatchBeyondTheShownPrefixIsNotMarked() {
+        val text = "a".repeat(HIGHLIGHT_LIMIT + 10) + " needle"
+        assertEquals(emptyList<TextRange>(), ranges(text, "needle"))
+    }
+
+    @Test
+    fun aPrefixCutThroughASurrogatePairDoesNotCrashOrSplitIt() {
+        val text = "a".repeat(HIGHLIGHT_LIMIT - 1) + "🍕 pizza"
+        val found = ranges(text, "a")
+        assertTrue(found.all { it.end <= HIGHLIGHT_LIMIT - 1 })
+    }
+
+    @Test
+    fun aFinalSigmaFallsBackToNoMarksWithoutCrashing() {
+        // Whole-text lower-casing gives "οδος" (final ς); one code point at a time would give "οδοσ".
+        assertEquals(emptyList<TextRange>(), ranges("ΟΔΟΣ", "οδος"))
+        assertEquals(emptyList<TextRange>(), ranges("ΟΔΟΣ", "οδ"))
+    }
+
+    @Test
+    fun aFamilyEmojiIsMarkedAsOneCluster() {
+        val family = "👨‍👩‍👧"
+        val text = "I $family you"
+        assertEquals(listOf(TextRange(2, 2 + family.length)), ranges(text, "👨"))
+        assertEquals(listOf(TextRange(2, 2 + family.length)), ranges(text, "👧"))
+    }
+
+    @Test
+    fun anEmojiWithASkinToneIsMarkedAsOneCluster() {
+        val thumbs = "👍🏽"
+        val text = "ok $thumbs ok"
+        assertEquals(listOf(TextRange(3, 3 + thumbs.length)), ranges(text, "👍"))
+        assertEquals(listOf(TextRange(3, 3 + thumbs.length)), ranges(text, "🏽"))
+    }
+
+    @Test
+    fun noMatchEverSplitsASurrogatePair() {
+        val text = "x 🍕🍔🍟 y"
+        listOf("🍕", "🍔", "🍟", "x", "y", "🍕🍔", "\uD83C").forEach { query ->
+            ranges(text, query).forEach {
+                assertTrue("$query start", it.start == 0 || !text[it.start].isLowSurrogate())
+                assertTrue("$query end", it.end == text.length || !text[it.end].isLowSurrogate())
+            }
+        }
     }
 
     @Test

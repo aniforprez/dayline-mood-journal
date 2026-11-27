@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -33,7 +34,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -190,9 +193,13 @@ internal fun RowScope.BarTab(
     NavigationBarItem(
         selected = selected,
         onClick = onClick,
-        icon = { Icon(icon, contentDescription = null) },
+        icon = { Icon(icon, contentDescription = null, modifier = Modifier.testTag("barIcon")) },
         modifier = Modifier.semantics { contentDescription = label },
-        label = if (showAllLabels || selected) ({ Text(label, maxLines = 1) }) else null,
+        // A hidden label keeps its place (invisible and silent), so every icon sits at the same height.
+        label = {
+            val hidden = if (showAllLabels || selected) Modifier else Modifier.alpha(0f).clearAndSetSemantics {}
+            Text(label, maxLines = 1, modifier = hidden)
+        },
         alwaysShowLabel = true,
     )
 }

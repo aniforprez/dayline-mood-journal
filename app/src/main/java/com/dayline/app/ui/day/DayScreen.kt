@@ -306,7 +306,7 @@ private fun EmptyDay(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.testTag("emptyDay"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.Xs),
     ) {
         Text(
             text = stringResource(R.string.day_empty_title),
@@ -334,7 +334,7 @@ private fun MoodPickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.day_mood_picker_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                 MoodChoiceRow(selected = current, onSelect = onPick)
                 TextButton(onClick = onUseLatest, modifier = Modifier.heightIn(min = MinTouchTarget)) {
                     Text(stringResource(R.string.day_mood_use_latest))
@@ -372,7 +372,7 @@ private fun AddCheckinDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.day_add_checkin_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                 MoodChoiceRow(selected = level, onSelect = { level = it })
                 TextButton(onClick = { pickingTime = true }, modifier = Modifier.heightIn(min = MinTouchTarget)) {
                     Text(timeText)
