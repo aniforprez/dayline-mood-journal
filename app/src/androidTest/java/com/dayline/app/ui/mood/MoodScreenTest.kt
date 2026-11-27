@@ -8,19 +8,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -35,11 +36,15 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
-import com.dayline.app.ui.calendar.CellEmoji
+import com.dayline.app.ui.common.Granularity
+import com.dayline.app.ui.common.Periods
+import com.dayline.app.ui.common.yearRows
 import com.dayline.app.ui.navigation.BottomBarMetrics
+import com.dayline.app.ui.navigation.LocalBottomBarPadding
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
+import com.dayline.app.ui.theme.moodPaletteFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,62 +52,53 @@ import org.junit.Rule
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalTime
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
+import kotlin.math.abs
 
 class MoodScreenTest {
     @get:Rule
     val rule = createComposeRule()
 
     private val today = LocalDate.of(2026, 11, 23)
-    private val november = YearMonth.of(2026, 11)
     private val goodDay = LocalDate.of(2026, 11, 10)
     private val lowDay = LocalDate.of(2026, 11, 14)
     private val emptyDay = LocalDate.of(2026, 11, 12)
+    private val levels = mapOf(goodDay to 4, lowDay to 2)
 
-    private val twoCheckins = listOf(DayCheckin(1, LocalTime.of(8, 30), 4), DayCheckin(2, LocalTime.of(19, 5), 2))
+    private fun period(granularity: Granularity) = Periods.containing(today, granularity, DayOfWeek.MONDAY)
 
-    private fun levelOf(date: LocalDate): Int? =
-        when (date) {
-            goodDay -> 4
-            lowDay -> 2
-            else -> null
-        }
-
-    /** November 2026 with the week starting on Monday; the 1st is a Sunday. */
     private fun ui(
-        month: YearMonth = november,
-        selected: LocalDate? = goodDay,
+        granularity: Granularity = Granularity.MONTH,
+        levels: Map<LocalDate, Int> = this.levels,
         loaded: Boolean = true,
-        levelOf: (LocalDate) -> Int? = this::levelOf,
-        explicit: Boolean = true,
-        checkins: List<DayCheckin> = twoCheckins,
+        canGoNext: Boolean = false,
+        run: Int = 3,
     ): MoodUi {
-        val days = (1..month.lengthOfMonth()).map { month.atDay(it).let { date -> date to levelOf(date) } }
-        val lead = (month.atDay(1).dayOfWeek.value - DayOfWeek.MONDAY.value + 7) % 7
-        val cells = List(lead) { null } + days.map { it.first }
-        val weeks = (cells + List((7 - cells.size % 7) % 7) { null }).chunked(7)
+        val period = period(granularity)
+        val body =
+            if (granularity == Granularity.YEAR) {
+                MoodBody.Year(yearRows(period.start.year, DayOfWeek.MONDAY, today), levels)
+            } else {
+                val dates = generateSequence(period.start) { it.plusDays(1) }.takeWhile { it <= period.end }.toList()
+                MoodBody.Trend(dates, dates.map { if (it <= today) levels[it] else null })
+            }
         return MoodUi(
-            month = month,
-            days = days,
-            selected = selected,
-            trend = days.map { it.second },
-            weeks = weeks,
+            period = period,
             today = today,
-            selectedMood = selected?.let(levelOf),
-            selectedIsExplicit = explicit,
-            selectedCheckins = checkins,
+            canGoNext = canGoNext,
+            recorded = levels.size,
+            counted = period.daysThrough(today),
+            run = run,
+            mix = moodMix(levels.values),
+            body = body,
             loaded = loaded,
         )
     }
 
     private var state by mutableStateOf(ui())
-    private val selects = mutableListOf<LocalDate>()
     private val openedDays = mutableListOf<LocalDate>()
-    private val monthSteps = mutableListOf<String>()
+    private val steps = mutableListOf<String>()
+    private val granularities = mutableListOf<Granularity>()
+    private var barPadding = 0.dp
 
     @Composable
     private fun Mood(modifier: Modifier = Modifier) {
@@ -110,12 +106,13 @@ class MoodScreenTest {
             state = state,
             actions =
                 MoodActions(
-                    onPreviousMonth = { monthSteps += "previous" },
-                    onNextMonth = { monthSteps += "next" },
-                    onSelect = { selects += it },
+                    onPrevious = { steps += "previous" },
+                    onNext = { steps += "next" },
+                    onGranularity = { granularities += it },
                     onOpenDay = { openedDays += it },
                 ),
             modifier = modifier,
+            firstDay = DayOfWeek.MONDAY,
         )
     }
 
@@ -123,215 +120,255 @@ class MoodScreenTest {
         width: Dp = 360.dp,
         height: Dp = 640.dp,
         fontScale: Float = 1f,
+        mode: ThemeMode = ThemeMode.LIGHT,
     ) {
         rule.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale),
+                LocalBottomBarPadding provides barPadding,
+            ) {
+                DaylineTheme(mode, ColorTheme.DAYLINE) {
                     Surface { Mood(Modifier.size(width, height)) }
                 }
             }
         }
     }
 
-    private fun day(date: LocalDate) = rule.onNodeWithTag("moodDay_$date")
+    private fun trend() = rule.onNodeWithTag("moodTrend")
 
-    /** The check-in rows of the detail, each tagged `moodCheckin_<id>`. */
-    private fun checkinRows() =
-        rule.onAllNodes(
-            SemanticsMatcher("is a check-in row") {
-                it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("moodCheckin_") == true
-            },
-        )
-
-    private fun description(date: LocalDate): String =
-        day(date).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString()
-
-    private fun clickLabel(date: LocalDate): String? =
-        day(date).fetchSemanticsNode().config[SemanticsActions.OnClick].label
+    /** Taps the trend at the point of day [index] of [count], on the line of [level]. */
+    private fun tapPoint(
+        index: Int,
+        count: Int,
+        level: Int,
+    ) {
+        trend().performTouchInput {
+            val radius = 4.dp.toPx()
+            val plotHeight = 120.dp.toPx() - 2 * radius
+            click(Offset(radius + trendX(index, count, width - 2 * radius), radius + trendY(level, plotHeight)))
+        }
+    }
 
     @Test
-    fun showsTheMonthTitleAndEveryDateOfIt() {
+    fun theHeaderIsTheTitleThenTheSwitchThenThePeriodWithArrows() {
         show()
+        val title = rule.onNodeWithTag("tabTitle").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val switch = rule.onNodeWithTag("granularity_MONTH").getUnclippedBoundsInRoot()
+        val label = rule.onNodeWithTag("periodLabel").getUnclippedBoundsInRoot()
+        rule.onNodeWithText("Mood").assertIsDisplayed()
         rule.onNodeWithText("November 2026").assertIsDisplayed()
-        (1..30).forEach { day(november.atDay(it)).assertExists() }
-        rule.onNodeWithTag("moodDay_2026-12-01").assertDoesNotExist()
+        assertTrue(title.bottom <= switch.top && switch.bottom <= label.top)
+        // The arrows are at the end of the label's row.
+        val previous = rule.onNodeWithContentDescription("Previous period").getUnclippedBoundsInRoot()
+        val next = rule.onNodeWithContentDescription("Next period").getUnclippedBoundsInRoot()
+        assertTrue(label.right <= previous.left + 1.dp && previous.right <= next.left + 1.dp)
+        listOf("Week", "Month", "Year").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        rule.onNodeWithTag("granularity_MONTH").assertIsSelected()
     }
 
     @Test
-    fun cellsShowOnlyTheMoodEmojiAndBlankWhenThereIsNone() {
+    fun theSwitchReportsTheChosenGranularity() {
         show()
-
-        fun inCell(date: LocalDate) = hasAnyAncestor(hasTestTag("moodDay_$date"))
-
-        fun emoji(
-            date: LocalDate,
-            value: String,
-        ) = rule.onAllNodes(SemanticsMatcher.expectValue(CellEmoji, value) and inCell(date), useUnmergedTree = true)
-        emoji(goodDay, "🙂").assertCountEquals(1)
-        emoji(lowDay, "😕").assertCountEquals(1)
-        // A day without a mood has a blank emoji slot, and no pips on any day here.
-        emoji(emptyDay, "").assertCountEquals(1)
-        rule.onAllNodes(hasTestTag("pip") and inCell(emptyDay), useUnmergedTree = true).assertCountEquals(0)
-        assertTrue(description(goodDay), description(goodDay).contains("Good mood"))
-        assertTrue(description(emptyDay), description(emptyDay).contains("no mood"))
+        rule.onNodeWithTag("granularity_WEEK").performClick()
+        rule.onNodeWithTag("granularity_YEAR").performClick()
+        assertEquals(listOf(Granularity.WEEK, Granularity.YEAR), granularities)
     }
 
     @Test
-    fun theMergedCellHasNoTextAndExactlyItsDescription() {
+    fun nextIsOffOnThePeriodHoldingTodayAndBothArrowsReport() {
         show()
-        val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())
-        val config = day(goodDay).fetchSemanticsNode().config
-        // The number and the emoji must not leak into the cell's node: a screen reader says the description only.
-        assertNull(config.getOrNull(SemanticsProperties.Text))
-        assertEquals(listOf("${format.format(goodDay)}, Good mood"), config[SemanticsProperties.ContentDescription])
-        val empty = day(emptyDay).fetchSemanticsNode().config
-        assertNull(empty.getOrNull(SemanticsProperties.Text))
-        assertEquals(listOf("${format.format(emptyDay)}, no mood"), empty[SemanticsProperties.ContentDescription])
+        rule.onNodeWithContentDescription("Next period").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Previous period").performClick()
+        assertEquals(listOf("previous"), steps)
+        state = ui(canGoNext = true)
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Next period").assertIsEnabled().performClick()
+        assertEquals(listOf("previous", "next"), steps)
     }
 
     @Test
-    fun aFirstTapSelectsAndASecondTapOnTheSelectedDayOpensIt() {
+    fun theStatsAreDaysRecordedOfTheDaysSoFarAndTheRun() {
         show()
-        day(lowDay).performClick()
-        assertEquals(listOf(lowDay), selects)
-        assertTrue(openedDays.isEmpty())
-        day(goodDay).performClick()
-        assertEquals(listOf(goodDay), openedDays)
-        assertEquals(listOf(lowDay), selects)
+        rule.onNodeWithText("2 of 23").assertIsDisplayed()
+        rule.onNodeWithText("days recorded").assertIsDisplayed()
+        rule.onNodeWithText("3").assertIsDisplayed()
+        rule.onNodeWithText("days in a row").assertIsDisplayed()
+        state = ui(run = 1)
+        rule.waitForIdle()
+        rule.onNodeWithText("day in a row").assertIsDisplayed()
     }
 
     @Test
-    fun aSelectedDayWithNothingOpensTheDayScreenToo() {
-        state = ui(selected = emptyDay, checkins = emptyList())
+    fun theMixShowsCountsPerLevelBestFirstAndNoAverage() {
+        state = ui(levels = levels + mapOf(emptyDay to 4))
         show()
-        day(emptyDay).performClick()
-        assertEquals(listOf(emptyDay), openedDays)
+        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodMix_1"))
+
+        fun description(level: Int) =
+            rule.onNodeWithTag("moodMix_$level").fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+
+        assertEquals(listOf("Good, 2 days"), description(4))
+        assertEquals(listOf("Low, 1 day"), description(2))
+        assertEquals(listOf("Great, 0 days"), description(5))
+        val tops = (5 downTo 1).map { rule.onNodeWithTag("moodMix_$it").getUnclippedBoundsInRoot().top }
+        assertEquals(tops.sorted(), tops)
     }
 
     @Test
-    fun clickLabelsSaySelectOrOpenDay() {
+    fun theMonthCalendarGridIsGone() {
         show()
-        assertEquals("Select", clickLabel(lowDay))
-        assertEquals("Open day", clickLabel(goodDay))
-        day(goodDay).assertIsSelected()
-    }
-
-    @Test
-    fun futureDaysAreDisabledAndTodayIsMarked() {
-        show()
-        val future = today.plusDays(1)
-        day(future).assertIsNotEnabled()
-        day(today).assertIsEnabled()
-        day(future).performClick()
-        assertTrue(selects.isEmpty() && openedDays.isEmpty())
-        assertTrue(description(today).startsWith("Today"))
-    }
-
-    @Test
-    fun theDetailShowsTheDaysMoodHowItWasSetAndItsCheckins() {
-        show()
-        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodDetail"))
-        rule.onNodeWithTag("moodDetail").assertIsDisplayed()
-        rule.onNodeWithText("Good").assertIsDisplayed()
-        rule.onNodeWithText("set for the day").assertIsDisplayed()
-        checkinRows().assertCountEquals(2)
-    }
-
-    @Test
-    fun aMoodFromTheLatestCheckinSaysSo() {
-        state = ui(explicit = false)
-        show()
-        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodDetail"))
-        rule.onNodeWithText("auto · from last check-in").assertIsDisplayed()
-    }
-
-    @Test
-    fun aSelectedDayWithNoMoodSaysSo() {
-        state = ui(selected = emptyDay, checkins = emptyList())
-        show()
-        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodDetail"))
-        rule.onNodeWithText("No mood yet").assertIsDisplayed()
-        checkinRows().assertCountEquals(0)
-    }
-
-    @Test
-    fun nothingIsSelectedAfterAMonthChangeSoThereIsNoDetail() {
-        state = ui(month = YearMonth.of(2026, 10), selected = null, checkins = emptyList())
-        show()
+        rule.onAllNodesWithTag("moodGrid").assertCountEquals(0)
+        rule.onAllNodesWithTag("moodDay_$goodDay").assertCountEquals(0)
         rule.onAllNodesWithTag("moodDetail").assertCountEquals(0)
     }
 
     @Test
-    fun theTrendLineHasItsDescription() {
+    fun theTrendHasItsDescription() {
         show()
-        val text = rule.onNodeWithTag("moodTrend").fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        val text = trend().fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
         assertEquals(listOf("Mood trend for November 2026: 2 days recorded"), text)
     }
 
     @Test
-    fun theTrendSaysNothingBeforeTheMonthHasLoaded() {
-        state = ui(loaded = false, levelOf = { null }, selected = null, checkins = emptyList())
+    fun theTrendSaysNothingBeforeThePeriodHasLoaded() {
+        state = ui(loaded = false, levels = emptyMap())
         show()
-        // Still drawn, but with no description, so a screen reader never reads "0 days recorded" too early.
-        val config = rule.onNodeWithTag("moodTrend").fetchSemanticsNode().config
-        assertNull(config.getOrNull(SemanticsProperties.ContentDescription))
+        assertNull(trend().fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription))
         state = ui()
         rule.waitForIdle()
-        val loaded = rule.onNodeWithTag("moodTrend").fetchSemanticsNode().config
         assertEquals(
             listOf("Mood trend for November 2026: 2 days recorded"),
-            loaded[SemanticsProperties.ContentDescription],
+            trend().fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
         )
     }
 
     @Test
-    fun anEmptyMonthStillDrawsTheTrendWithZeroDays() {
-        state = ui(levelOf = { null }, selected = null, checkins = emptyList())
+    fun tappingAPointOpensThatDayAndTappingAGapOpensNothing() {
         show()
-        val text = rule.onNodeWithTag("moodTrend").fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
-        assertEquals(listOf("Mood trend for November 2026: 0 days recorded"), text)
-        rule.onNodeWithTag("moodTrend").assertExists()
+        tapPoint(goodDay.dayOfMonth - 1, 30, 4)
+        assertEquals(listOf(goodDay), openedDays)
+        tapPoint(lowDay.dayOfMonth - 1, 30, 2)
+        assertEquals(listOf(goodDay, lowDay), openedDays)
+        tapPoint(emptyDay.dayOfMonth - 1, 30, 3)
+        assertEquals(listOf(goodDay, lowDay), openedDays)
     }
 
     @Test
-    fun theMonthButtonsReportPreviousAndNextAndCannotPassTheCurrentMonth() {
+    fun theWeekShowsItsSevenDaysAndTapsOpenTheirDay() {
+        state = ui(Granularity.WEEK, levels = mapOf(today to 5))
         show()
-        rule.onNodeWithContentDescription("Next month").assertIsNotEnabled()
-        rule.onNodeWithContentDescription("Previous month").performClick()
-        assertEquals(listOf("previous"), monthSteps)
+        val labelConfig = rule.onNodeWithTag("periodLabel").fetchSemanticsNode().config
+        val label = labelConfig[SemanticsProperties.Text].joinToString()
+        listOf("Nov", "23", "29").forEach { assertTrue("$it in $label", label.contains(it)) }
+        rule.onNodeWithTag("granularity_WEEK").assertIsSelected()
+        rule.onNodeWithText("1 of 1").assertIsDisplayed()
+        tapPoint(0, 7, 5)
+        assertEquals(listOf(today), openedDays)
+    }
+
+    private fun assertDotsTakeTheMoodColours(mode: ThemeMode) {
+        state = ui(Granularity.WEEK, levels = mapOf(today to 5))
+        show(mode = mode)
+        val palette = moodPaletteFor(dark = mode == ThemeMode.DARK)
+        val image = trend().captureToImage().toPixelMap()
+        val density = rule.density.density
+        val radius = 4 * density
+        // Today is the first day of the week: its point is at the left edge of the plot, on the level 5 line.
+        val x = radius.toInt()
+        val y = (radius + trendY(5, 120 * density - 2 * radius)).toInt()
+        assertSame(palette.of(5).strong, image[x, y], "$mode dot")
+    }
+
+    @Test
+    fun theTrendsPointsTakeTheMoodColoursInLight() = assertDotsTakeTheMoodColours(ThemeMode.LIGHT)
+
+    @Test
+    fun theTrendsPointsTakeTheMoodColoursInDark() = assertDotsTakeTheMoodColours(ThemeMode.DARK)
+
+    @Test
+    fun theYearShowsEveryDayUpToTodayAsASquareAndNoneAfter() {
+        state = ui(Granularity.YEAR)
+        show()
+        rule.onNodeWithText("2026").assertIsDisplayed()
+        rule.onNodeWithText("Year in pixels").assertIsDisplayed()
+        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodYear"))
+        rule.onNodeWithTag("moodDay_2026-01-01").assertExists()
+        rule.onNodeWithTag("moodDay_$today").assertExists()
+        rule.onNodeWithTag("moodDay_${today.plusDays(1)}").assertDoesNotExist()
+        // A month name is on the row where the month starts, and only there.
+        rule.onNodeWithTag("yearMonth_NOVEMBER", useUnmergedTree = true).assertExists()
+        rule.onAllNodesWithTag("yearMonth_DECEMBER", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aYearSquareIsColouredByItsMoodAndTappingItOpensThatDay() {
+        state = ui(Granularity.YEAR)
+        show()
+        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodDay_$goodDay"))
+        val palette = moodPaletteFor(dark = false)
+        val square = rule.onNodeWithTag("moodDay_$goodDay")
+        val image = square.captureToImage().toPixelMap()
+        assertSame(palette.of(4).strong, image[image.width / 2, image.height / 2], "good day")
+        square.performClick()
+        assertEquals(listOf(goodDay), openedDays)
+        val none = rule.onNodeWithTag("moodDay_$emptyDay").captureToImage().toPixelMap()
+        assertTrue("no mood is faint", none[none.width / 2, none.height / 2] != palette.of(4).strong)
+    }
+
+    @Test
+    fun allFourteenSquaresFitAt320dpAndFontScale2() {
+        state = ui(Granularity.YEAR)
+        show(width = 320.dp, height = 640.dp, fontScale = 2f)
+        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodYear"))
+        // The row of 2026-01-01: Monday first, so 29 December to 11 January; its last square is 11 January.
+        val first = rule.onNodeWithTag("moodDay_2026-01-01").getUnclippedBoundsInRoot()
+        val last = rule.onNodeWithTag("moodDay_2026-01-11").getUnclippedBoundsInRoot()
+        assertTrue("last square ends at ${last.right}", last.right <= 320.dp)
+        assertTrue("first square starts at ${first.left}", first.left >= 0.dp)
+        assertTrue("squares are ${first.width}", first.width >= 10.dp)
+    }
+
+    @Test
+    fun theHeaderAndStatsFitAt320dpAndFontScale2() {
+        show(width = 320.dp, height = 640.dp, fontScale = 2f)
+        rule.onNodeWithText("Mood").assertIsDisplayed()
+        rule.onNodeWithText("November 2026").assertIsDisplayed()
+        Granularity.entries.forEach { rule.onNodeWithTag("granularity_${it.name}").assertIsDisplayed() }
+        rule.onNodeWithTag("stat_first").assertIsDisplayed()
+        rule.onNodeWithTag("stat_second").assertIsDisplayed()
     }
 
     @Test
     fun theLastContentClearsThePlusButton() {
-        state = ui(checkins = (1..12).map { DayCheckin(it.toLong(), LocalTime.of(6 + it / 2, it % 2 * 30), 3) })
         show()
-        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodCheckin_12"))
-        // Scrolling to the row only brings it into view; a swipe goes on to the end of the list.
+        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodMix_1"))
         rule.onNodeWithTag("moodList").performTouchInput { swipeUp() }
         val list = rule.onNodeWithTag("moodList").getUnclippedBoundsInRoot()
-        val last = rule.onNodeWithTag("moodCheckin_12").getUnclippedBoundsInRoot()
+        val last = rule.onNodeWithTag("moodMix_1").getUnclippedBoundsInRoot()
         val clear = list.bottom - BottomBarMetrics.BUTTON_PROTRUSION + 0.5.dp
         assertTrue("last $last list $list", last.bottom <= clear)
     }
 
     @Test
-    fun allSevenColumnsFitAt320dpAndFontScale2() {
-        show(width = 320.dp, height = 640.dp, fontScale = 2f)
-        // Monday first: the 1st (a Sunday) is in the seventh column, the 2nd in the first.
-        val first = day(november.atDay(2)).getUnclippedBoundsInRoot()
-        val seventh = day(november.atDay(1)).getUnclippedBoundsInRoot()
-        assertTrue("first column starts at ${first.left}", first.left >= 0.dp)
-        assertTrue("seventh column ends at ${seventh.right}", seventh.right <= 320.dp)
-        assertTrue("seventh column is right of the first", seventh.left > first.right)
-        listOf(goodDay, emptyDay, today).forEach { day(it).assertHeightIsAtLeast(48.dp) }
-        assertTrue("cell is ${seventh.width}", seventh.width >= 40.dp)
-        rule.onNodeWithText("November 2026").assertIsDisplayed()
+    fun theLastContentClearsTheBarAndTheButtonWhenTheContentDrawsUnderThem() {
+        barPadding = 80.dp
+        show()
+        rule.onNodeWithTag("moodList").performScrollToNode(hasTestTag("moodMix_1"))
+        rule.onNodeWithTag("moodList").performTouchInput { swipeUp() }
+        val list = rule.onNodeWithTag("moodList").getUnclippedBoundsInRoot()
+        val last = rule.onNodeWithTag("moodMix_1").getUnclippedBoundsInRoot()
+        val clear = list.bottom - 80.dp - BottomBarMetrics.BUTTON_PROTRUSION + 0.5.dp
+        assertTrue("last $last list $list", last.bottom <= clear)
     }
 
-    @Test
-    fun cellsAreAtLeast48dpTallAtNormalSize() {
-        show()
-        listOf(goodDay, emptyDay, today).forEach { day(it).assertHeightIsAtLeast(48.dp) }
+    private fun assertSame(
+        expected: Color,
+        actual: Color,
+        message: String,
+    ) {
+        val distance =
+            abs(expected.red - actual.red) + abs(expected.green - actual.green) + abs(expected.blue - actual.blue)
+        assertTrue("$message: expected $expected but was $actual", distance < 0.06f)
     }
 }

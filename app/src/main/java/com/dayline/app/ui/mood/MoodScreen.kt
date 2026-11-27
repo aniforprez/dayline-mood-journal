@@ -1,17 +1,19 @@
 package com.dayline.app.ui.mood
 
+import android.content.res.Resources
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,45 +23,48 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
 import com.dayline.app.services
-import com.dayline.app.ui.calendar.DayCellInfo
-import com.dayline.app.ui.calendar.MonthDayCell
-import com.dayline.app.ui.calendar.MonthGridLayout
-import com.dayline.app.ui.calendar.MonthHeader
-import com.dayline.app.ui.calendar.SelectedHeading
 import com.dayline.app.ui.calendar.firstDayOfWeekFor
-import com.dayline.app.ui.calendar.monthTitle
-import com.dayline.app.ui.home.TimeOfDayFormatter
-import com.dayline.app.ui.home.rememberTimeFormatter
-import com.dayline.app.ui.navigation.BottomBarMetrics
+import com.dayline.app.ui.common.Granularity
+import com.dayline.app.ui.common.PeriodHeader
+import com.dayline.app.ui.common.Stat
+import com.dayline.app.ui.common.StatCards
+import com.dayline.app.ui.common.YearGrid
+import com.dayline.app.ui.common.periodLabel
+import com.dayline.app.ui.navigation.tabBottomPadding
+import com.dayline.app.ui.theme.DaylineType
+import com.dayline.app.ui.theme.Spacing
+import com.dayline.app.ui.theme.moodPalette
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.util.Locale
 
-private val ScreenPadding = 16.dp
-private val SectionGap = 16.dp
-private val MinTouchTarget = 48.dp
+private val LegendSquare = 10.dp
+private val LegendCorner = 2.dp
+private const val MONTH_LABEL_STEP = 7
 
 /** What the Mood screen can do. */
 class MoodActions(
-    val onPreviousMonth: () -> Unit = {},
-    val onNextMonth: () -> Unit = {},
-    /** A first tap on a day selects it. */
-    val onSelect: (LocalDate) -> Unit = {},
-    /** Tapping the selected day opens its Day screen. */
+    val onPrevious: () -> Unit = {},
+    val onNext: () -> Unit = {},
+    val onGranularity: (Granularity) -> Unit = {},
+    /** Tapping a point of the trend, or a square of the year, opens that day. */
     val onOpenDay: (LocalDate) -> Unit = {},
 )
 
@@ -75,13 +80,13 @@ fun MoodRoute(
     val actions =
         remember(viewModel, onOpenDay) {
             MoodActions(
-                onPreviousMonth = { viewModel.previousMonth() },
-                onNextMonth = { viewModel.nextMonth() },
-                onSelect = { viewModel.select(it) },
+                onPrevious = { viewModel.previous() },
+                onNext = { viewModel.next() },
+                onGranularity = { viewModel.setGranularity(it) },
                 onOpenDay = onOpenDay,
             )
         }
-    MoodContent(state, actions, modifier)
+    MoodContent(state, actions, modifier, firstDay)
 }
 
 @Composable
@@ -91,155 +96,171 @@ private fun rememberFactory(firstDay: DayOfWeek): ViewModelProvider.Factory {
 }
 
 /**
- * Stateless Mood screen: the month pager, the trend line, the emoji grid and the selected day's detail, in one
- * scrolling list so a large font or landscape never clips anything. The grid is the Calendar's; its cells show only
- * the day's mood. A first tap on a day selects it; tapping the selected day opens it.
+ * Stateless Mood screen, in one scrolling list so a large font or landscape never clips anything: the header (title,
+ * Week / Month / Year, the period with its arrows), days recorded and the current run, then the trend (Week, Month)
+ * or the year in squares (Year), then the mood mix. Tapping a point or a square opens that day. [firstDay] is the
+ * first weekday of the year view.
  */
 @Composable
 fun MoodContent(
     state: MoodUi,
     actions: MoodActions,
     modifier: Modifier = Modifier,
+    firstDay: DayOfWeek = firstDayOfWeekFor(LocalConfiguration.current.locales[0]),
 ) {
-    val locale = LocalConfiguration.current.locales[0]
-    val timeFormat = rememberTimeFormatter()
-    val recorded = state.trend.count { it != null }
-    val trendDescription =
-        stringResource(
-            R.string.mood_trend_description,
-            remember(state.month, locale) { monthTitle(state.month, locale) },
-            pluralStringResource(R.plurals.mood_trend_days, recorded, recorded),
-        )
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("moodList"),
-        // The bottom padding clears the + button, which rises above the bar into the content.
-        contentPadding = PaddingValues(top = 8.dp, bottom = ScreenPadding + BottomBarMetrics.BUTTON_PROTRUSION),
+        // The bottom padding clears the + button and the bar, which the content draws under.
+        contentPadding = PaddingValues(bottom = tabBottomPadding(Spacing.Md)),
+        verticalArrangement = Arrangement.spacedBy(Spacing.Md),
     ) {
-        item { MonthHeader(state.month, state.today, actions.onPreviousMonth, actions.onNextMonth) }
-        item { MoodGrid(state, actions) }
         item {
-            TrendLine(
-                levels = state.trend,
-                // Said only once the month is known, so nothing reads "0 days recorded" while it is still loading.
-                description = trendDescription.takeIf { state.loaded },
-                modifier = Modifier.padding(horizontal = ScreenPadding, vertical = SectionGap).testTag("moodTrend"),
+            PeriodHeader(
+                title = stringResource(R.string.nav_mood),
+                period = state.period,
+                canGoNext = state.canGoNext,
+                onGranularity = actions.onGranularity,
+                onPrevious = actions.onPrevious,
+                onNext = actions.onNext,
             )
         }
-        if (state.loaded && state.selected != null) {
-            item { SelectedDayDetail(state, state.selected) }
-            if (state.selectedCheckins.isNotEmpty()) {
-                item { CheckinsHeading(state.selectedCheckins.size) }
-                items(state.selectedCheckins, key = { it.id }) { CheckinRow(it, timeFormat) }
-            }
+        item {
+            val ofDays = stringResource(R.string.stat_of, state.recorded, state.counted)
+            val recorded = Stat(ofDays, stringResource(R.string.mood_days_recorded))
+            val run = Stat(state.run.toString(), pluralStringResource(R.plurals.mood_run_stat, state.run))
+            StatCards(recorded, run)
         }
+        when (val body = state.body) {
+            is MoodBody.Trend -> item { Trend(state, body, actions) }
+            is MoodBody.Year -> item { Year(state, body, firstDay, actions) }
+        }
+        item { Section(stringResource(R.string.mood_mix_title)) { MoodMix(state.mix) } }
     }
 }
 
 @Composable
-private fun MoodGrid(
+private fun Section(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
+        Text(
+            text = title,
+            style = DaylineType.sectionLabel,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = Spacing.Md).semantics { heading() },
+        )
+        content()
+    }
+}
+
+@Composable
+private fun Trend(
     state: MoodUi,
+    body: MoodBody.Trend,
     actions: MoodActions,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
-    val levels = remember(state.days) { state.days.toMap() }
-    MonthGridLayout(state.weeks, { it }, Modifier.testTag("moodGrid")) { date, cellModifier ->
-        val level = levels[date]
-        val isSelected = date == state.selected
-        val moodText =
-            level?.let { MoodLevels.of(it) }?.let { stringResource(R.string.strip_mood, stringResource(it.nameRes)) }
-                ?: stringResource(R.string.strip_no_mood)
-        val description = stringResource(R.string.mood_day_description, dateFormat.format(date), moodText)
-        val spoken = if (date == state.today) stringResource(R.string.strip_today_prefix, description) else description
-        MonthDayCell(
-            date = date,
-            today = state.today,
-            isSelected = isSelected,
-            info =
-                DayCellInfo(
-                    tag = "moodDay_$date",
-                    description = spoken,
-                    clickLabel =
-                        stringResource(if (isSelected) R.string.calendar_open_day else R.string.calendar_select_day),
-                    emoji = level?.let { MoodLevels.of(it) }?.emoji,
-                ),
-            // A first tap selects; tapping the selected day opens it, whether or not it has anything yet.
-            onClick = { if (isSelected) actions.onOpenDay(date) else actions.onSelect(date) },
-            modifier = cellModifier,
+    val recorded = state.recorded
+    val description =
+        stringResource(
+            R.string.mood_trend_description,
+            remember(state.period, locale) { periodLabel(state.period, locale) },
+            pluralStringResource(R.plurals.mood_trend_days, recorded, recorded),
+        )
+    val labels = remember(body, locale) { trendLabels(body.dates, state.period.granularity, locale) }
+    Section(stringResource(R.string.mood_trend_title)) {
+        TrendLine(
+            levels = body.levels,
+            labels = labels,
+            // Said only once the period is known, so nothing reads "0 days recorded" while it is still loading.
+            description = description.takeIf { state.loaded },
+            onPointTap = { actions.onOpenDay(body.dates[it]) },
+            modifier = Modifier.padding(horizontal = Spacing.Md).testTag("moodTrend"),
         )
     }
 }
 
-/** The selected day's date and its mood, worded as the Day screen words it. */
-@Composable
-private fun SelectedDayDetail(
-    state: MoodUi,
-    date: LocalDate,
-) {
-    val mood = state.selectedMood?.let { MoodLevels.of(it) }
-    val title = mood?.let { stringResource(it.nameRes) } ?: stringResource(R.string.day_mood_none)
-    val caption =
+/** Under the week the weekday letters; under the month the day of the month every week. */
+private fun trendLabels(
+    dates: List<LocalDate>,
+    granularity: Granularity,
+    locale: Locale,
+): List<String?> =
+    dates.mapIndexed { index, date ->
         when {
-            mood == null -> stringResource(R.string.day_mood_none_hint)
-            state.selectedIsExplicit -> stringResource(R.string.day_mood_set)
-            else -> stringResource(R.string.day_mood_auto)
+            granularity == Granularity.WEEK -> date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale)
+            index % MONTH_LABEL_STEP == 0 -> date.dayOfMonth.toString()
+            else -> null
         }
-    Column(Modifier.fillMaxWidth().testTag("moodDetail")) {
-        SelectedHeading(date)
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    }
+
+@Composable
+private fun Year(
+    state: MoodUi,
+    body: MoodBody.Year,
+    firstDay: DayOfWeek,
+    actions: MoodActions,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    val palette = moodPalette()
+    val empty = MaterialTheme.colorScheme.surfaceContainerHighest
+    val dateFormat =
+        remember(locale) {
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)
+        }
+    val resources = LocalResources.current
+    val firstDayOfYear = state.period.start
+    val description = stringResource(R.string.mood_year_description, firstDayOfYear.year.toString())
+    Section(stringResource(R.string.mood_year_title)) {
+        Column(
+            Modifier.semantics { contentDescription = description }.testTag("moodYear"),
+            verticalArrangement = Arrangement.spacedBy(Spacing.Md),
         ) {
-            Row(
-                Modifier.padding(16.dp).heightIn(min = MinTouchTarget),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(text = mood?.emoji ?: "·", fontSize = 40.sp, modifier = Modifier.clearAndSetSemantics {})
-                Column {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        caption,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            YearGrid(
+                rows = body.rows,
+                firstDay = firstDay,
+                tag = "moodDay",
+                colorOf = { day -> body.levels[day]?.let { palette.of(it).strong } ?: empty },
+                descriptionOf = { day -> dayDescription(resources, dateFormat.format(day), body.levels[day]) },
+                onOpenDay = actions.onOpenDay,
+            )
+            Legend()
         }
     }
 }
 
-@Composable
-private fun CheckinsHeading(count: Int) {
-    Text(
-        text = pluralStringResource(R.plurals.day_checkin_count, count, count),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = SectionGap, bottom = 4.dp),
-    )
+/** "Monday, 23 November 2026, Good mood": what a screen reader says for a day's square. */
+private fun dayDescription(
+    resources: Resources,
+    date: String,
+    level: Int?,
+): String {
+    val mood = level?.let { MoodLevels.of(it) }
+    val moodText =
+        mood?.let { resources.getString(R.string.strip_mood, resources.getString(it.nameRes)) }
+            ?: resources.getString(R.string.strip_no_mood)
+    return resources.getString(R.string.mood_day_description, date, moodText)
 }
 
-/** One check-in of the day: its time and its emoji. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CheckinRow(
-    checkin: DayCheckin,
-    timeFormat: TimeOfDayFormatter,
-) {
-    val mood = MoodLevels.of(checkin.level)
-    val time = timeFormat.format(checkin.time)
-    val description =
-        mood?.let { stringResource(R.string.timeline_checkin_description, stringResource(it.nameRes), time) } ?: time
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = MinTouchTarget)
-            .padding(horizontal = ScreenPadding)
-            .testTag("moodCheckin_${checkin.id}")
-            .semantics(mergeDescendants = true) { contentDescription = description },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+private fun Legend() {
+    val palette = moodPalette()
+    FlowRow(
+        Modifier.padding(horizontal = Spacing.Md).clearAndSetSemantics {},
+        horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.Xs),
     ) {
-        Text(mood?.emoji ?: "·", style = MaterialTheme.typography.titleLarge)
-        Text(time, style = MaterialTheme.typography.bodyLarge)
+        MoodLevels.all.forEach { mood ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.Xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val shape = RoundedCornerShape(LegendCorner)
+                Box(Modifier.size(LegendSquare).background(palette.of(mood.level).strong, shape))
+                Text(mood.emoji, style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }

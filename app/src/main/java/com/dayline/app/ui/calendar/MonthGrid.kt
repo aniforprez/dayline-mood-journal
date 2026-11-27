@@ -1,7 +1,5 @@
 package com.dayline.app.ui.calendar
 
-import android.icu.text.DateFormat
-import android.icu.util.TimeZone
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,95 +12,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dayline.app.R
+import com.dayline.app.ui.common.DAYS_IN_WEEK
 import java.time.LocalDate
-import java.time.YearMonth
-import java.time.ZoneOffset
 import java.time.format.TextStyle
-import java.util.Date
 import java.util.Locale
-
-/** The emoji a day cell shows (empty when it has none), for tests to read in the unmerged tree. */
-internal val CellEmoji = SemanticsPropertyKey<String>("CellEmoji")
 
 private const val FUTURE_ALPHA = 0.38f
 private val CellMinHeight = 48.dp
 private val GridPadding = 8.dp
-
-/**
- * The month pager shared by the Calendar and Mood screens: the title with a previous and a next button. There is
- * nothing to see after the current month (every day in it is still to come), so Next is off there.
- */
-@Composable
-internal fun MonthHeader(
-    month: YearMonth,
-    today: LocalDate,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-) {
-    val locale = LocalConfiguration.current.locales[0]
-    val title = remember(month, locale) { monthTitle(month, locale) }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onPrevious) {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                contentDescription = stringResource(R.string.calendar_previous_month),
-            )
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        IconButton(onClick = onNext, enabled = month < YearMonth.from(today)) {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = stringResource(R.string.calendar_next_month),
-            )
-        }
-    }
-}
-
-/** "November 2026" in the user's language and order, with the month name by itself ("yMMMM"). */
-internal fun monthTitle(
-    month: YearMonth,
-    locale: Locale,
-): String {
-    val format = DateFormat.getInstanceForSkeleton("yMMMM", locale)
-    format.timeZone = TimeZone.GMT_ZONE
-    val firstMoment = month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant()
-    return format.format(Date.from(firstMoment))
-}
 
 /**
  * Seven columns that share the width equally, so the grid never scrolls sideways, however narrow the screen,
@@ -161,19 +95,17 @@ private fun <T : Any> WeekdayRow(
 
 /**
  * What a screen says about one day cell: its test [tag], what a screen reader says for the whole cell
- * ([description]; the number and the emoji are hidden from it), the label of its click action, and its mood [emoji]
- * (a blank of the same height when there is none).
+ * ([description]; the number is hidden from it) and the label of its click action.
  */
 internal class DayCellInfo(
     val tag: String,
     val description: String,
     val clickLabel: String,
-    val emoji: String?,
 )
 
 /**
- * One day of the grid: its number and mood emoji, with [extra] content below, if the screen has any. Today is
- * filled, the selected day outlined, future days faded and disabled.
+ * One day of the grid: its number, with [extra] content below (the entry pips). Today is filled, the selected day
+ * outlined, future days faded and disabled.
  */
 @Composable
 internal fun MonthDayCell(
@@ -198,14 +130,13 @@ internal fun MonthDayCell(
                     selected = isSelected
                 },
     ) {
-        DayCellContent(date, info.emoji, isToday, isSelected, isFuture, extra)
+        DayCellContent(date, isToday, isSelected, isFuture, extra)
     }
 }
 
 @Composable
 private fun DayCellContent(
     date: LocalDate,
-    emoji: String?,
     isToday: Boolean,
     isSelected: Boolean,
     isFuture: Boolean,
@@ -236,15 +167,6 @@ private fun DayCellContent(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clearAndSetSemantics {},
-        )
-        Text(
-            // A no-break space when there is no mood, so the slot keeps its height and the cells line up.
-            text = emoji ?: " ",
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            // Cleared, so it never reaches the cell's merged node: the cell's description names the mood. The
-            // emoji is kept in a custom property that nothing but tests reads.
-            modifier = Modifier.clearAndSetSemantics { this[CellEmoji] = emoji.orEmpty() },
         )
         extra()
     }

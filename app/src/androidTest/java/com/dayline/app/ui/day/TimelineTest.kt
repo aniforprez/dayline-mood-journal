@@ -64,7 +64,7 @@ class TimelineTest {
 
     private var background = Color.Unspecified
     private var lineColor = Color.Unspecified
-    private var primary = Color.Unspecified
+    private var neutralDot = Color.Unspecified
     private var neutralCard = Color.Unspecified
     private var palette = moodPaletteFor(dark = false)
 
@@ -79,7 +79,7 @@ class TimelineTest {
                 DaylineTheme(mode, ColorTheme.DAYLINE) {
                     background = MaterialTheme.colorScheme.background
                     lineColor = MaterialTheme.colorScheme.outline
-                    primary = MaterialTheme.colorScheme.primary
+                    neutralDot = MaterialTheme.colorScheme.onSurfaceVariant
                     neutralCard = MaterialTheme.colorScheme.surfaceContainer
                     palette = moodPalette()
                     val timeFormat = rememberTimeFormatter()
@@ -112,12 +112,12 @@ class TimelineTest {
     }
 
     @Test
-    fun anEntrysDotTakesItsLinkedMoodsStrongColourAndNoMoodKeepsPrimary() {
+    fun anEntrysDotIsAlwaysTheNeutralColourWhateverItsLinkedMood() {
         show(listOf(entry(1, "Walked.", 8, mood = 5), entry(2, "Lunch.", 9)))
         val (x1, y1) = nodeCenter(0)
-        assertSame(palette.of(5).strong, pixel(x1, y1), "mood dot")
+        assertSame(neutralDot, pixel(x1, y1), "dot of an entry with a mood")
         val (x2, y2) = nodeCenter(1)
-        assertSame(primary, pixel(x2, y2), "plain dot")
+        assertSame(neutralDot, pixel(x2, y2), "dot of an entry with no mood")
     }
 
     @Test
@@ -155,19 +155,19 @@ class TimelineTest {
             assertTrue("level $it tint behind the check-in", distance >= 0.06f)
         }
         val (dx, dy) = nodeCenter(1)
-        assertSame(primary, pixel(dx, dy), "entry dot")
+        assertSame(neutralDot, pixel(dx, dy), "entry dot")
         val card = rule.onNodeWithTag("entryCard").getUnclippedBoundsInRoot()
         assertSame(neutralCard, pixel(card.left.value + 20f, card.top.value + 3f), "entry card")
-        // The linked face is still shown as a face.
-        rule.onNodeWithTag("entryMood", useUnmergedTree = true).assertExists()
+        // Calendar's entries show no mood face either: the journal view leaves mood to the Mood tab.
+        rule.onAllNodesWithTag("entryMood", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
-    fun moodColoursFollowTheTheme() {
+    fun moodColoursFollowTheThemeAndTheDotStaysNeutralInDark() {
         show(listOf(checkin(1, 2, 8), entry(2, "Walked.", 9, mood = 3)), mode = ThemeMode.DARK)
         val dark = moodPaletteFor(dark = true)
         assertSame(dark.of(2).soft, pixel(nodeCenter(0).first - 9.5f, nodeCenter(0).second), "dark disc")
-        assertSame(dark.of(3).strong, pixel(nodeCenter(1).first, nodeCenter(1).second), "dark dot")
+        assertSame(neutralDot, pixel(nodeCenter(1).first, nodeCenter(1).second), "dark dot")
     }
 
     /** The colour at [xDp], [yDp] of the 300 x 400dp timeline. */
@@ -235,7 +235,7 @@ class TimelineTest {
         assertNoLineAt(11f, 4f)
         val node = rule.onAllNodesWithTag("timelineNode", useUnmergedTree = true)[0].getUnclippedBoundsInRoot()
         assertEquals(11f, node.left.value + node.width.value / 2, 0.75f)
-        assertSame(primary, pixel(11f, node.top.value + node.height.value / 2), "dot")
+        assertSame(neutralDot, pixel(11f, node.top.value + node.height.value / 2), "dot")
     }
 
     @Test
@@ -262,7 +262,7 @@ class TimelineTest {
         // The card is on the line's left, 32dp in from the start edge (the right).
         val card = rule.onAllNodesWithTag("entryCard")[0].getUnclippedBoundsInRoot()
         assertEquals(300f - 32f, card.right.value, 0.75f)
-        assertSame(palette.of(4).strong, pixel(300f - 11f, nodeCenter(0).second), "mirrored dot")
+        assertSame(neutralDot, pixel(300f - 11f, nodeCenter(0).second), "mirrored dot")
     }
 
     @Test
@@ -324,7 +324,13 @@ class TimelineTest {
                             val scheme = MaterialTheme.colorScheme
                             val name = "$theme $mode"
                             seen +=
-                                Colors(name, scheme.background, scheme.outline, scheme.primary, scheme.outlineVariant)
+                                Colors(
+                                    name,
+                                    scheme.background,
+                                    scheme.outline,
+                                    scheme.onSurfaceVariant,
+                                    scheme.outlineVariant,
+                                )
                         }
                     }
                 }

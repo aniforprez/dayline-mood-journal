@@ -1,11 +1,13 @@
 package com.dayline.app.ui.calendar
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -29,35 +31,39 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
-import com.dayline.app.domain.DayOverview
 import com.dayline.app.services
+import com.dayline.app.ui.common.Granularity
+import com.dayline.app.ui.common.PeriodHeader
+import com.dayline.app.ui.common.Stat
+import com.dayline.app.ui.common.StatCards
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
 import com.dayline.app.ui.day.TimelineActions
 import com.dayline.app.ui.day.timelineItems
 import com.dayline.app.ui.home.MAX_PIPS
 import com.dayline.app.ui.home.Pips
+import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
-import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.navigation.BottomBarMetrics
+import com.dayline.app.ui.navigation.LocalBottomBarPadding
+import com.dayline.app.ui.navigation.tabBottomPadding
+import com.dayline.app.ui.theme.Spacing
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private val ScreenPadding = 16.dp
-private val SectionGap = 16.dp
-
 /** Keeps a snackbar above the + button, which rises above the bar into the content. */
-private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + 8.dp
+private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
 
 /** What the Calendar screen can do. */
 class CalendarActions(
-    val onPreviousMonth: () -> Unit = {},
-    val onNextMonth: () -> Unit = {},
-    /** A first tap on a day selects it. */
+    val onPrevious: () -> Unit = {},
+    val onNext: () -> Unit = {},
+    val onGranularity: (Granularity) -> Unit = {},
+    /** A first tap on a day of the month grid selects it. */
     val onSelect: (LocalDate) -> Unit = {},
-    /** Tapping the selected day, when it has entries, check-ins or a day mood, opens its Day screen. */
+    /** Tapping the selected day, when it has entries or check-ins, or a day of the week list or the year, opens it. */
     val onOpenDay: (LocalDate) -> Unit = {},
     /** Tapping the selected day, when it has nothing, opens the editor for it, to write about it after the fact. */
     val onNewEntry: (LocalDate) -> Unit = {},
@@ -67,8 +73,8 @@ class CalendarActions(
 )
 
 /**
- * Calendar tab: wires [CalendarViewModel] to [CalendarContent]. [onSelectedChange] reports the selected day, so
- * the + button in the bar can open the editor for it while this tab is shown.
+ * Calendar tab: wires [CalendarViewModel] to [CalendarContent]. [onSelectedChange] reports the selected day (the
+ * Month's; null on Week and Year), so the + button in the bar can open the editor for it while this tab is shown.
  */
 @Composable
 fun CalendarRoute(
@@ -83,12 +89,14 @@ fun CalendarRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pendingDeletions by viewModel.pendingDeletions.collectAsStateWithLifecycle()
     val currentOnSelectedChange by rememberUpdatedState(onSelectedChange)
-    LaunchedEffect(state.selected) { currentOnSelectedChange(state.selected) }
+    val selected = (state.body as? CalendarBody.Month)?.selected
+    LaunchedEffect(selected) { currentOnSelectedChange(selected) }
     val actions =
         remember(viewModel, onOpenDay, onOpenEntry, onNewEntry) {
             CalendarActions(
-                onPreviousMonth = { viewModel.previousMonth() },
-                onNextMonth = { viewModel.nextMonth() },
+                onPrevious = { viewModel.previous() },
+                onNext = { viewModel.next() },
+                onGranularity = { viewModel.setGranularity(it) },
                 onSelect = { viewModel.select(it) },
                 onOpenDay = onOpenDay,
                 onNewEntry = onNewEntry,
@@ -97,7 +105,7 @@ fun CalendarRoute(
                 timeline = TimelineActions(onOpenEntry = onOpenEntry, onDelete = { viewModel.delete(it) }),
             )
         }
-    CalendarContent(state, pendingDeletions, actions, modifier)
+    CalendarContent(state, pendingDeletions, actions, modifier, firstDay)
 }
 
 @Composable
@@ -114,10 +122,10 @@ private fun rememberFactory(firstDay: DayOfWeek): ViewModelProvider.Factory {
 }
 
 /**
- * Stateless Calendar: the month pager, the grid, and below it the selected day's timeline. The whole screen is
- * one scrolling list, so a large font or landscape never clips anything. The grid's seven columns share the
- * width and never scroll sideways; cells are at least 48dp tall (a little under 48dp wide on the narrowest
- * phones). A first tap on a day selects it; tapping the selected day opens it.
+ * Stateless Calendar, the journal view (no mood emoji or colour on it, except the neutral check-in rows of the
+ * Month's timeline): the header (title, Week / Month / Year, the period with its arrows), days written and the
+ * entry count, then the period's body. The whole screen is one scrolling list, so a large font or landscape never
+ * clips anything. [firstDay] is the first weekday of the year view.
  */
 @Suppress("UnstableCollections") // The pending list holds a few items; the state's lists are small.
 @Composable
@@ -126,6 +134,7 @@ fun CalendarContent(
     pendingDeletions: List<DeletedItem>,
     actions: CalendarActions,
     modifier: Modifier = Modifier,
+    firstDay: DayOfWeek = firstDayOfWeekFor(LocalConfiguration.current.locales[0]),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val timeFormat = rememberTimeFormatter()
@@ -133,56 +142,97 @@ fun CalendarContent(
     Column(modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().testTag("calendarList"),
-            // The bottom padding clears the + button, which rises above the bar into the content.
-            contentPadding = PaddingValues(top = 8.dp, bottom = ScreenPadding + BottomBarMetrics.BUTTON_PROTRUSION),
+            // The bottom padding clears the + button and the bar, which the content draws under.
+            contentPadding = PaddingValues(bottom = tabBottomPadding(Spacing.Md)),
+            verticalArrangement = Arrangement.spacedBy(Spacing.Md),
         ) {
-            item { MonthHeader(state.month, state.today, actions.onPreviousMonth, actions.onNextMonth) }
-            item { CalendarGrid(state, actions) }
-            if (state.loaded && state.selected != null) {
-                item { SelectedHeading(state.selected, Modifier.padding(top = SectionGap)) }
-                if (state.selectedItems.isEmpty()) {
-                    item { EmptySelectedDay() }
-                } else {
-                    timelineItems(
-                        items = state.selectedItems,
-                        timeFormat = timeFormat,
-                        actions = actions.timeline,
-                        modifier = Modifier.padding(horizontal = ScreenPadding),
-                        // Calendar shows no mood colours until its own redesign.
-                        moodColors = false,
+            item {
+                PeriodHeader(
+                    title = stringResource(R.string.nav_calendar),
+                    period = state.period,
+                    canGoNext = state.canGoNext,
+                    onGranularity = actions.onGranularity,
+                    onPrevious = actions.onPrevious,
+                    onNext = actions.onNext,
+                )
+            }
+            item {
+                val written =
+                    Stat(
+                        stringResource(R.string.stat_of, state.daysWritten, state.daysCounted),
+                        stringResource(R.string.calendar_days_written),
                     )
-                }
+                val entries =
+                    Stat(
+                        state.entryCount.toString(),
+                        pluralStringResource(R.plurals.calendar_entries_stat, state.entryCount),
+                    )
+                StatCards(written, entries)
+            }
+            when (val body = state.body) {
+                is CalendarBody.Week -> weekItems(body, state.today, actions)
+                is CalendarBody.Month -> monthItems(body, state, actions, timeFormat)
+                is CalendarBody.Year -> item { YearBody(body, state, firstDay, actions) }
             }
         }
-        // In the flow, below the list, so the list gets shorter and the last row never sits under a snackbar.
-        val bottomGap = if (snackbarHostState.currentSnackbarData != null) SnackbarGap else 0.dp
+        // In the flow, below the list, so the list gets shorter and the last row never sits under a snackbar. The
+        // content runs under the bar, so the gap starts at the bar's top.
+        val bottomGap =
+            if (snackbarHostState.currentSnackbarData != null) SnackbarGap + LocalBottomBarPadding.current else 0.dp
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.CenterHorizontally).padding(bottom = bottomGap))
+    }
+}
+
+private fun LazyListScope.monthItems(
+    body: CalendarBody.Month,
+    state: CalendarUi,
+    actions: CalendarActions,
+    timeFormat: TimeOfDayFormatter,
+) {
+    item { CalendarGrid(body, state, actions) }
+    if (state.loaded && body.selected != null) {
+        item { SelectedHeading(body.selected) }
+        if (body.items.isEmpty()) {
+            item { EmptySelectedDay() }
+        } else {
+            timelineItems(
+                items = body.items,
+                timeFormat = timeFormat,
+                actions = actions.timeline,
+                modifier = Modifier.padding(horizontal = Spacing.Md),
+                // The journal view: no mood colours or faces. Check-ins stay as neutral rows.
+                moodColors = false,
+            )
+        }
     }
 }
 
 @Composable
 private fun CalendarGrid(
+    body: CalendarBody.Month,
     state: CalendarUi,
     actions: CalendarActions,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
-    MonthGridLayout(state.weeks, DayOverview::date, Modifier.testTag("calendarGrid")) { day, cellModifier ->
-        DayCell(day, state, dateFormat, actions, cellModifier)
+    MonthGridLayout(body.weeks, CalendarDay::date, Modifier.testTag("calendarGrid")) { day, cellModifier ->
+        DayCell(day, body, state, dateFormat, actions, cellModifier)
     }
 }
 
 @Composable
 private fun DayCell(
-    day: DayOverview,
+    day: CalendarDay,
+    body: CalendarBody.Month,
     state: CalendarUi,
     dateFormat: DateTimeFormatter,
     actions: CalendarActions,
     modifier: Modifier = Modifier,
 ) {
     val isToday = day.date == state.today
-    val isSelected = day.date == state.selected
-    val hasContent = day.entryCount > 0 || day.moodLevel != null
+    val isSelected = day.date == body.selected
+    // The selected day may hold only check-ins, which the Day screen shows.
+    val hasContent = day.entryCount > 0 || (isSelected && body.items.isNotEmpty())
     val clickLabel =
         stringResource(
             when {
@@ -200,7 +250,6 @@ private fun DayCell(
                 tag = "calendarDay_${day.date}",
                 description = dayDescription(day, dateFormat, isToday),
                 clickLabel = clickLabel,
-                emoji = day.moodLevel?.let { MoodLevels.of(it) }?.emoji,
             ),
         // A first tap selects; tapping the selected day opens it: its Day, or the editor if it is empty.
         onClick = {
@@ -222,22 +271,17 @@ private fun DayCell(
     }
 }
 
-/** "Today, Monday, 23 November 2026, Good mood, 2 entries": what a screen reader says for the cell. */
+/** "Today, Monday, 23 November 2026, 2 entries": what a screen reader says for the cell. */
 @Composable
 private fun dayDescription(
-    day: DayOverview,
+    day: CalendarDay,
     dateFormat: DateTimeFormatter,
     isToday: Boolean,
 ): String {
-    val mood = day.moodLevel?.let { MoodLevels.of(it) }
-    val moodText =
-        mood?.let { stringResource(R.string.strip_mood, stringResource(it.nameRes)) }
-            ?: stringResource(R.string.strip_no_mood)
     val description =
         stringResource(
-            R.string.strip_day_description,
+            R.string.calendar_day_description,
             dateFormat.format(day.date),
-            moodText,
             pluralStringResource(R.plurals.strip_entries, day.entryCount, day.entryCount),
         )
     return if (isToday) stringResource(R.string.strip_today_prefix, description) else description
@@ -258,7 +302,7 @@ internal fun SelectedHeading(
         style = MaterialTheme.typography.titleMedium,
         modifier =
             modifier
-                .padding(horizontal = ScreenPadding, vertical = 8.dp)
+                .padding(horizontal = Spacing.Md, vertical = Spacing.Sm)
                 .testTag("selectedDate")
                 .semantics { heading() },
     )
@@ -270,6 +314,6 @@ private fun EmptySelectedDay() {
         text = stringResource(R.string.day_empty_title),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp).testTag("emptySelectedDay"),
+        modifier = Modifier.padding(horizontal = Spacing.Md, vertical = Spacing.Sm).testTag("emptySelectedDay"),
     )
 }

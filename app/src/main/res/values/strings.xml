@@ -42,12 +42,41 @@
     <item quantity="other">%d entries</item>
   </plurals>
 
-  <string name="calendar_previous_month">Previous month</string>
-  <string name="calendar_next_month">Next month</string>
+  <string name="period_week">Week</string>
+  <string name="period_month">Month</string>
+  <string name="period_year">Year</string>
+  <string name="period_switch_description">Show by</string>
+  <string name="period_previous">Previous period</string>
+  <string name="period_next">Next period</string>
+  <string name="stat_of">%1$d of %2$d</string>
+  <string name="year_legend_none">None</string>
+
+  <string name="calendar_day_description">%1$s, %2$s</string>
+  <string name="calendar_week_nothing">Nothing written</string>
+  <string name="calendar_year_legend_more">3+ entries</string>
+  <string name="calendar_year_description">Entries for each day of %1$s, shaded by how many</string>
+  <string name="calendar_days_written">days written</string>
+  <plurals name="calendar_entries_stat">
+    <item quantity="one">entry</item>
+    <item quantity="other">entries</item>
+  </plurals>
   <string name="calendar_select_day">Select</string>
   <string name="calendar_open_day">Open day</string>
   <string name="calendar_write_entry">Write entry</string>
 
+  <string name="mood_days_recorded">days recorded</string>
+  <plurals name="mood_run_stat">
+    <item quantity="one">day in a row</item>
+    <item quantity="other">days in a row</item>
+  </plurals>
+  <string name="mood_mix_title">Mood mix</string>
+  <string name="mood_trend_title">Trend</string>
+  <string name="mood_year_title">Year in pixels</string>
+  <string name="mood_year_description">Mood for each day of %1$s</string>
+  <plurals name="mood_mix_row">
+    <item quantity="one">%1$s, %2$d day</item>
+    <item quantity="other">%1$s, %2$d days</item>
+  </plurals>
   <string name="mood_day_description">%1$s, %2$s</string>
   <string name="mood_trend_description">Mood trend for %1$s: %2$s</string>
   <plurals name="mood_trend_days">

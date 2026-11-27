@@ -59,6 +59,8 @@ import com.dayline.app.ui.day.TimelinePosition
 import com.dayline.app.ui.day.timelineItems
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.navigation.BottomBarMetrics
+import com.dayline.app.ui.navigation.LocalBottomBarPadding
+import com.dayline.app.ui.navigation.tabBottomPadding
 import com.dayline.app.ui.settings.TimelineOrder
 import com.dayline.app.ui.theme.Spacing
 import kotlinx.coroutines.flow.Flow
@@ -168,7 +170,9 @@ fun HomeContent(
                 }
             }
             // In the flow, below the list, so the list gets shorter and the now node never sits under it.
-            val bottomGap = if (snackbarHostState.currentSnackbarData != null) snackbarGap else 0.dp
+            // The content runs under the bar, so the gap starts at the bar's top.
+            val bottomGap =
+                if (snackbarHostState.currentSnackbarData != null) snackbarGap + LocalBottomBarPadding.current else 0.dp
             SnackbarHost(snackbarHostState, Modifier.align(Alignment.CenterHorizontally).padding(bottom = bottomGap))
         }
     }
@@ -192,8 +196,8 @@ private fun TimelineList(
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("homeList"),
         state = listState,
-        // The bottom padding clears the + button, which rises above the bar into the content.
-        contentPadding = PaddingValues(bottom = ScreenPadding + BottomBarMetrics.BUTTON_PROTRUSION),
+        // The bottom padding clears the + button and the bar, which the content draws under.
+        contentPadding = PaddingValues(bottom = tabBottomPadding(ScreenPadding)),
     ) {
         item(key = HEADER_KEY, contentType = HEADER_KEY) { if (!pinHeader) header() }
         timelineItems(
@@ -215,7 +219,7 @@ private fun EmptyHome(
     onCheckIn: (Int) -> Unit,
 ) {
     CenteredRemainder(
-        bottomInset = ScreenPadding + BottomBarMetrics.BUTTON_PROTRUSION,
+        bottomInset = tabBottomPadding(ScreenPadding),
         message = { EmptyState(Modifier.padding(horizontal = ScreenPadding)) },
         modifier = Modifier.testTag("homeList"),
     ) {

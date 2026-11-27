@@ -8,8 +8,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 
 /**
- * One mood level's colours. [strong] is for small marks on the page (an entry's dot); [soft] is a tint that
- * holds a face or text (a check-in disc, an entry card, today's cell).
+ * One mood level's colours. [strong] is for small marks on the page (a trend point, a year square); [soft] is a
+ * tint that holds a face or text (a check-in disc, an entry card, today's cell).
  */
 @Immutable
 class MoodColor(

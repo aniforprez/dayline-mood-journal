@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.ui.common.Granularity
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.settings.TimelineOrder
@@ -93,6 +94,16 @@ class CalendarViewModelTest {
             withTimeoutOrNull(10.seconds) { state.first(predicate) } ?: error("Timed out; last state: ${state.value}")
         }
 
+    private val CalendarUi.monthBody get() = body as CalendarBody.Month
+
+    private val CalendarUi.weeks get() = monthBody.weeks
+
+    private val CalendarUi.selected get() = (body as? CalendarBody.Month)?.selected
+
+    private val CalendarUi.selectedItems get() = (body as? CalendarBody.Month)?.items.orEmpty()
+
+    private val CalendarUi.month get() = YearMonth.from(period.start)
+
     private val CalendarUi.lastWeek get() = weeks.last()
 
     private val CalendarUi.days get() = weeks.flatten().filterNotNull()
@@ -133,28 +144,19 @@ class CalendarViewModelTest {
         }
 
     @Test
-    fun aDayWithTwoEntriesHasTwoAndItsEffectiveMood() =
+    fun aDayWithTwoEntriesHasTwoAndMoodDoesNotCount() =
         runBlocking {
             val day = LocalDate.of(2026, 11, 10)
             repo.addEntry(day, LocalTime.of(9, 0), "one")
             repo.addEntry(day, LocalTime.of(10, 0), "two")
             repo.addCheckin(day, LocalTime.of(8, 0), 2)
-            repo.addCheckin(day, LocalTime.of(18, 0), 4)
-            val explicitDay = LocalDate.of(2026, 11, 11)
-            repo.addCheckin(explicitDay, LocalTime.of(8, 0), 4)
-            repo.setDayMood(explicitDay, 1)
+            repo.setDayMood(LocalDate.of(2026, 11, 11), 1)
 
-            val ui =
-                viewModel().awaitState {
-                    it.loaded && it.day(day).entryCount == 2 && it.day(explicitDay).isExplicit
-                }
+            val ui = viewModel().awaitState { it.loaded && it.day(day).entryCount == 2 }
 
             assertEquals(2, ui.day(day).entryCount)
-            // The latest check-in decides when the user has not set the day's mood.
-            assertEquals(4, ui.day(day).moodLevel)
-            assertFalse(ui.day(day).isExplicit)
-            assertEquals(1, ui.day(explicitDay).moodLevel)
-            assertNull(ui.day(LocalDate.of(2026, 11, 12)).moodLevel)
+            // A day with only a mood has no entries: the Calendar is the journal.
+            assertEquals(0, ui.day(LocalDate.of(2026, 11, 11)).entryCount)
         }
 
     @Test
@@ -217,23 +219,21 @@ class CalendarViewModelTest {
         runBlocking {
             val october = YearMonth.of(2026, 10)
             repo.addEntry(LocalDate.of(2026, 10, 5), LocalTime.of(9, 0), "october")
-            repo.setDayMood(LocalDate.of(2026, 10, 5), 5)
             repo.addEntry(today, LocalTime.of(9, 0), "november")
             val vm = viewModel()
             vm.awaitState { it.loaded && it.day(today).entryCount == 1 }
 
-            vm.setMonth(october)
+            vm.previous()
             val ui = vm.awaitState { it.month == october && it.loaded }
 
             assertEquals(1, ui.day(LocalDate.of(2026, 10, 5)).entryCount)
-            assertEquals(5, ui.day(LocalDate.of(2026, 10, 5)).moodLevel)
             assertEquals(31, ui.days.size)
             assertNull(ui.selected)
             assertTrue(ui.selectedItems.isEmpty())
 
-            vm.setMonth(november)
-            // Today is not selected again by going back.
-            assertNull(vm.awaitState { it.month == november && it.loaded }.selected)
+            vm.next()
+            // The selected day is kept, so coming back to its month shows it again.
+            assertEquals(today, vm.awaitState { it.month == november && it.loaded }.selected)
         }
 
     @Test
@@ -247,14 +247,8 @@ class CalendarViewModelTest {
             repo.addEntry(day, LocalTime.of(9, 0), "new")
             assertEquals(1, vm.awaitState { it.day(day).entryCount == 1 }.day(day).entryCount)
 
-            repo.addCheckin(day, LocalTime.of(9, 0), 3)
-            assertEquals(3, vm.awaitState { it.day(day).moodLevel == 3 }.day(day).moodLevel)
-
-            repo.setDayMood(day, 5)
-            assertTrue(vm.awaitState { it.day(day).moodLevel == 5 }.day(day).isExplicit)
-
-            repo.clearDayMood(day)
-            assertFalse(vm.awaitState { it.day(day).moodLevel == 3 }.day(day).isExplicit)
+            repo.addEntry(day, LocalTime.of(10, 0), "another")
+            assertEquals(2, vm.awaitState { it.day(day).entryCount == 2 }.day(day).entryCount)
         }
 
     @Test
@@ -264,29 +258,87 @@ class CalendarViewModelTest {
         }
 
     @Test
-    fun setMonthNeverGoesPastTheCurrentMonth() =
-        runBlocking {
-            val vm = viewModel()
-            vm.setMonth(YearMonth.of(2026, 12))
-            assertEquals(november, vm.awaitState { it.loaded }.month)
-            vm.setMonth(YearMonth.of(2027, 1))
-            assertEquals(november, vm.awaitState { it.loaded }.month)
-            vm.setMonth(YearMonth.of(2026, 9))
-            assertEquals(YearMonth.of(2026, 9), vm.awaitState { it.month.month.value == 9 && it.loaded }.month)
-        }
-
-    @Test
     fun twoQuickStepsBackGoTwoMonthsBeforeAnyDataArrives() =
         runBlocking {
             val vm = viewModel()
-            vm.previousMonth()
-            vm.previousMonth()
+            vm.previous()
+            vm.previous()
             assertEquals(YearMonth.of(2026, 9), vm.awaitState { it.month == YearMonth.of(2026, 9) }.month)
-            vm.nextMonth()
-            vm.nextMonth()
-            vm.nextMonth()
+            vm.next()
+            vm.next()
+            vm.next()
             // The third step is past the current month and goes nowhere.
-            assertEquals(november, vm.awaitState { it.month == november && it.loaded }.month)
+            val ui = vm.awaitState { it.month == november && it.loaded }
+            assertFalse(ui.canGoNext)
+        }
+
+    @Test
+    fun daysWrittenAndEntriesCountOnlyUpToToday() =
+        runBlocking {
+            repo.addEntry(LocalDate.of(2026, 11, 2), LocalTime.of(9, 0), "a")
+            repo.addEntry(LocalDate.of(2026, 11, 2), LocalTime.of(10, 0), "b")
+            repo.addEntry(LocalDate.of(2026, 11, 9), LocalTime.of(9, 0), "c")
+            // A check-in alone is not a day written.
+            repo.addCheckin(LocalDate.of(2026, 11, 10), LocalTime.of(9, 0), 3)
+
+            val ui = viewModel().awaitState { it.entryCount == 3 }
+
+            assertEquals(2, ui.daysWritten)
+            assertEquals(23, ui.daysCounted)
+        }
+
+    @Test
+    fun theWeekListsEachDaysEntriesWithTheirFirstLine() =
+        runBlocking {
+            repo.addEntry(today, LocalTime.of(9, 5), "Coffee and a quiet start.\nSecond line")
+            repo.addEntry(today, LocalTime.of(13, 0), "Lunch with the team.")
+            repo.addEntry(today.minusDays(1), LocalTime.of(8, 0), "last week")
+            val vm = viewModel()
+            vm.setGranularity(Granularity.WEEK)
+
+            val ui = vm.awaitState { it.period.granularity == Granularity.WEEK && it.entryCount == 2 }
+
+            val week = ui.body as CalendarBody.Week
+            assertEquals((23..29).map { LocalDate.of(2026, 11, it) }, week.days.map { it.date })
+            val expected =
+                listOf(
+                    LocalTime.of(9, 5) to "Coffee and a quiet start.",
+                    LocalTime.of(13, 0) to "Lunch with the team.",
+                )
+            val first = week.days.first().entries
+            assertEquals(expected, first.map { it.time to it.firstLine })
+            assertTrue(week.days.drop(1).all { it.entries.isEmpty() })
+            assertEquals(1, ui.daysWritten)
+            assertEquals(1, ui.daysCounted)
+        }
+
+    @Test
+    fun theYearCountsEntriesPerDayForShading() =
+        runBlocking {
+            repo.addEntry(LocalDate.of(2026, 3, 3), LocalTime.of(9, 0), "a")
+            repo.addEntry(LocalDate.of(2026, 3, 3), LocalTime.of(10, 0), "b")
+            repo.addEntry(LocalDate.of(2026, 9, 1), LocalTime.of(10, 0), "c")
+            val vm = viewModel()
+            vm.setGranularity(Granularity.YEAR)
+
+            val ui = vm.awaitState { it.period.granularity == Granularity.YEAR && it.entryCount == 3 }
+
+            val year = ui.body as CalendarBody.Year
+            assertEquals(mapOf(LocalDate.of(2026, 3, 3) to 2, LocalDate.of(2026, 9, 1) to 1), year.counts)
+            assertEquals(2, ui.daysWritten)
+            assertEquals(327, ui.daysCounted)
+        }
+
+    @Test
+    fun checkinsShowOnTheTimelineUnlessTheSwitchIsOff() =
+        runBlocking {
+            repo.addEntry(today, LocalTime.of(9, 0), "entry")
+            repo.addCheckin(today, LocalTime.of(10, 0), 4)
+            val on = viewModel().awaitState { it.selectedItems.isNotEmpty() && it.entryCount == 1 }
+            assertEquals(listOf("e1", "c1"), on.selectedItems.map { it.key })
+
+            val off = CalendarViewModel(repo, clock, order, DayOfWeek.MONDAY, showCheckins = false)
+            assertEquals(listOf("e1"), off.awaitState { it.selectedItems.isNotEmpty() }.selectedItems.map { it.key })
         }
 
     @Test
@@ -301,7 +353,6 @@ class CalendarViewModelTest {
             vm.delete(before.selectedItems.first { it is DayItem.EntryItem }).join()
             val after = vm.awaitState { it.selectedItems.size == 1 }
             assertEquals(0, after.day(today).entryCount)
-            assertEquals(4, after.day(today).moodLevel)
             val pending = vm.pendingDeletions.value
             assertEquals(1, pending.size)
             assertTrue(pending.single() is DeletedItem.Entry)

@@ -44,6 +44,17 @@ class TrendPointsTest {
     }
 
     @Test
+    fun aTapIsMappedToTheNearestDayAndStaysInRange() {
+        // Five days over 40: the days sit at 0, 10, 20, 30 and 40.
+        assertEquals(0, trendIndexAt(3f, count = 5, width = 40f))
+        assertEquals(1, trendIndexAt(6f, count = 5, width = 40f))
+        assertEquals(4, trendIndexAt(39f, count = 5, width = 40f))
+        assertEquals(0, trendIndexAt(-8f, count = 5, width = 40f))
+        assertEquals(4, trendIndexAt(90f, count = 5, width = 40f))
+        assertEquals(0, trendIndexAt(5f, count = 1, width = 40f))
+    }
+
+    @Test
     fun noMoodAtAllHasNoPoints() {
         assertTrue(trendPoints(List(30) { null }, width = 30f, height = 40f).isEmpty())
     }

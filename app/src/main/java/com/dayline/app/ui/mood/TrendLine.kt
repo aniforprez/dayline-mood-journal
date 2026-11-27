@@ -1,20 +1,27 @@
 package com.dayline.app.ui.mood
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.dayline.app.ui.theme.moodPalette
+import kotlin.math.roundToInt
 
 private const val LOWEST_LEVEL = 1
 private const val HIGHEST_LEVEL = 5
@@ -76,50 +83,85 @@ fun trendPoints(
     }
 
 /**
- * The month's mood as a line: one point per day (left to right is the 1st to the last day), higher is better.
- * It breaks at days with no mood and shows no averages. [description] is what a screen reader says for it, in
- * place of per-point semantics; null (before the month has loaded) says nothing.
+ * The period's mood as a line: one point per day (left to right is the first to the last day), higher is better.
+ * It breaks at days with no mood and shows no averages. Points and the line between them take the mood colours
+ * (a stretch fades from one level's colour to the next). [labels] go under the days that have one. A tap near a
+ * point calls [onPointTap] with its index. [description] is what a screen reader says for it, in place of
+ * per-point semantics; null (before the period has loaded) says nothing.
  */
-@Suppress("UnstableCollections") // One entry per day of a month.
+@Suppress("UnstableCollections") // One entry per day of a period.
 @Composable
 fun TrendLine(
     levels: List<Int?>,
+    labels: List<String?>,
     description: String?,
+    onPointTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val line = MaterialTheme.colorScheme.primary
+    val palette = moodPalette()
     val guide = MaterialTheme.colorScheme.outlineVariant
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val labelStyle = MaterialTheme.typography.labelSmall
+    val measurer = rememberTextMeasurer()
+    val currentOnTap by rememberUpdatedState(onPointTap)
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(TrendHeight)
-            .semantics { description?.let { contentDescription = it } },
+            .height(TrendHeight + LabelHeight)
+            .semantics { description?.let { contentDescription = it } }
+            .pointerInput(levels) {
+                detectTapGestures { tap ->
+                    val radius = DotRadius.toPx()
+                    val index = trendIndexAt(tap.x - radius, levels.size, size.width - 2 * radius)
+                    if (levels.getOrNull(index) != null) currentOnTap(index)
+                }
+            },
     ) {
         val radius = DotRadius.toPx()
         val width = size.width - 2 * radius
-        val height = size.height - 2 * radius
+        val height = TrendHeight.toPx() - 2 * radius
         // The dots are drawn around their points, so the plot is inset by their radius.
         translate(left = radius, top = radius) {
             for (level in LOWEST_LEVEL..HIGHEST_LEVEL) {
                 val y = trendY(level, height)
                 drawLine(guide, Offset(-radius, y), Offset(width + radius, y), strokeWidth = GuideWidth.toPx())
             }
-            trendPoints(levels, width, height).forEach { points ->
-                if (points.size > 1) {
-                    val path = Path()
-                    points.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y) }
-                    drawPath(
-                        path,
-                        line,
-                        style = Stroke(LineWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    )
+            val stroke = Stroke(LineWidth.toPx(), cap = StrokeCap.Round)
+            trendRuns(levels).forEach { run ->
+                val points =
+                    run.levels.indices.map {
+                        Offset(trendX(run.startIndex + it, levels.size, width), trendY(run.levels[it], height))
+                    }
+                points.zipWithNext().forEachIndexed { i, (from, to) ->
+                    val brush =
+                        Brush.linearGradient(
+                            listOf(palette.of(run.levels[i]).strong, palette.of(run.levels[i + 1]).strong),
+                            start = from,
+                            end = to,
+                        )
+                    drawLine(brush, from, to, strokeWidth = stroke.width, cap = stroke.cap)
                 }
-                points.forEach { drawCircle(line, radius, it) }
+                points.forEachIndexed { i, p -> drawCircle(palette.of(run.levels[i]).strong, radius, p) }
+            }
+            labels.forEachIndexed { index, text ->
+                if (text == null) return@forEachIndexed
+                val layout = measurer.measure(text, labelStyle, softWrap = false, maxLines = 1)
+                val x = trendX(index, labels.size, width) - layout.size.width / 2f
+                drawText(layout, labelColor, Offset(x, height + 2 * radius + LabelGap.toPx()))
             }
         }
     }
 }
 
+/** The index of the day whose point is nearest [x] in a plot [width] wide, among [count] days. */
+internal fun trendIndexAt(
+    x: Float,
+    count: Int,
+    width: Float,
+): Int = if (count > 1 && width > 0f) (x / width * (count - 1)).roundToInt().coerceIn(0, count - 1) else 0
+
+private val LabelHeight = 20.dp
+private val LabelGap = 2.dp
 private val TrendHeight = 120.dp
 private val DotRadius = 4.dp
 private val LineWidth = 2.dp

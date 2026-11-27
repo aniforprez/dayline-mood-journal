@@ -1,123 +1,122 @@
 package com.dayline.app.ui.mood
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dayline.app.data.JournalRepository
-import com.dayline.app.data.db.MoodCheckinEntity
-import com.dayline.app.domain.MoodResolver
-import com.dayline.app.ui.calendar.MonthCursor
-import com.dayline.app.ui.calendar.MonthData
-import com.dayline.app.ui.calendar.STOP_TIMEOUT_MILLIS
 import com.dayline.app.ui.calendar.firstDayOfWeekFor
-import com.dayline.app.ui.calendar.monthData
-import com.dayline.app.ui.calendar.monthWeeks
-import com.dayline.app.ui.calendar.todayTicker
+import com.dayline.app.ui.common.Granularity
+import com.dayline.app.ui.common.Period
+import com.dayline.app.ui.common.PeriodCursor
+import com.dayline.app.ui.common.PeriodData
+import com.dayline.app.ui.common.Periods
+import com.dayline.app.ui.common.STOP_TIMEOUT_MILLIS
+import com.dayline.app.ui.common.YearRow
+import com.dayline.app.ui.common.periodData
+import com.dayline.app.ui.common.todayTicker
+import com.dayline.app.ui.common.yearRows
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalTime
-import java.time.YearMonth
 import java.util.Locale
 
-/** One check-in of the selected day, as the detail lists it. */
-data class DayCheckin(
-    val id: Long,
-    val time: LocalTime,
-    val level: Int,
-)
+/** What the period shows: a trend line (Week and Month) or the year in squares (Year). */
+sealed interface MoodBody {
+    /** One entry per day of the period in order: its date and its level, null for a day with no mood or after today. */
+    data class Trend(
+        val dates: List<LocalDate>,
+        val levels: List<Int?>,
+    ) : MoodBody
+
+    /** The year's rows and the level of each day that has a mood. */
+    data class Year(
+        val rows: List<YearRow>,
+        val levels: Map<LocalDate, Int>,
+    ) : MoodBody
+}
 
 data class MoodUi(
-    val month: YearMonth,
-    /** Every date of [month] in order, with its effective mood level (null when the day has none). */
-    val days: List<Pair<LocalDate, Int?>>,
-    /** The day whose detail is shown below the grid; always a day of [month], never a future one. */
-    val selected: LocalDate?,
-    /** The level of each day of [month] in order, null on days with no mood: what the trend line draws. */
-    val trend: List<Int?>,
-    /** The month as rows of seven cells, in week order; null for the days before the 1st and after the last. */
-    val weeks: List<List<LocalDate?>>,
-    /** Today, so the grid can mark it and disable the days after it. */
+    val period: Period,
     val today: LocalDate,
-    /** The selected day's effective mood, or null. */
-    val selectedMood: Int? = null,
-    /** True when the user set the selected day's mood, false when it comes from its latest check-in. */
-    val selectedIsExplicit: Boolean = false,
-    /** The selected day's check-ins by time. */
-    val selectedCheckins: List<DayCheckin> = emptyList(),
+    /** False on the period that holds today: there is nothing after it. */
+    val canGoNext: Boolean,
+    /** Days of the period with an effective mood ("N of M": N). */
+    val recorded: Int,
+    /** Days of the period up to and including today ("N of M": M). */
+    val counted: Int,
+    /** Days in a row with a mood, ending today (or yesterday while today has none yet). */
+    val run: Int,
+    /** Days per day-mood level, index 0 for level 1 to index 4 for level 5. */
+    val mix: List<Int>,
+    val body: MoodBody,
     /** False until the first read of the database, so nothing shows empty before the data is there. */
     val loaded: Boolean = true,
 )
 
 /**
- * The Mood tab: the month's mood by day, as an emoji grid and a trend line, and the selected day's detail. The
- * visible month is read with one set of range queries, as on the Calendar. Opens on the current month with today
- * selected; changing month drops a selection that is not in the new month. [firstDayOfWeek] is the first column.
+ * The Mood tab: how many days of the period have a mood, the current run, the mix of day moods, and the trend (Week,
+ * Month) or the year in squares (Year). The period is read with one set of range queries, as on the Calendar; the
+ * run needs the days before it, so it has a read of its own. The shown period is kept in [savedState]. A day's mood is
+ * its effective one: the one set for the day, else its latest check-in.
  */
 class MoodViewModel(
     repository: JournalRepository,
     private val clock: Clock,
     private val firstDayOfWeek: DayOfWeek = firstDayOfWeekFor(Locale.getDefault()),
+    savedState: SavedStateHandle? = null,
 ) : ViewModel() {
-    private val cursor = MonthCursor(clock)
+    private val cursor = PeriodCursor(clock, firstDayOfWeek, savedState)
 
     val state: StateFlow<MoodUi> =
-        combine(cursor.position, cursor.monthData(repository), todayTicker(clock)) { position, data, todayDate ->
-            // The data may be a moment behind a month change; it is shown with its own month until it catches up.
-            val selected = position.selected?.takeIf { YearMonth.from(it) == data.month }
-            buildUi(data, selected, todayDate)
+        combine(cursor.periodData(repository), runOfDays(repository, clock), todayTicker(clock)) { data, run, today ->
+            buildUi(data, run, today)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyUi())
 
-    /** Shows [month], or the current month if it is later: there is nothing to see after it. */
-    fun setMonth(month: YearMonth) = cursor.setMonth(month)
+    /** One period back from the one last asked for, so quick taps never lose a step while data loads. */
+    fun previous() = cursor.previous()
 
-    /** One month back from the month last asked for, so quick taps never lose a step while data loads. */
-    fun previousMonth() = cursor.previousMonth()
+    /** One period on from the one last asked for; stays on the period holding today at most. */
+    fun next() = cursor.next()
 
-    /** One month on from the month last asked for; stays on the current month at most. */
-    fun nextMonth() = cursor.nextMonth()
+    fun setGranularity(granularity: Granularity) = cursor.setGranularity(granularity)
 
-    /** Selects [date]; a day after today or outside the shown month is ignored. */
-    fun select(date: LocalDate) = cursor.select(date)
-
-    private fun emptyUi(): MoodUi {
-        val start = cursor.position.value
-        return buildUi(MonthData.empty(start.month), start.selected, LocalDate.now(clock)).copy(loaded = false)
-    }
+    private fun emptyUi(): MoodUi =
+        buildUi(PeriodData.empty(cursor.period.value), run = 0, today = LocalDate.now(clock)).copy(loaded = false)
 
     private fun buildUi(
-        data: MonthData,
-        selected: LocalDate?,
-        todayDate: LocalDate,
+        data: PeriodData,
+        run: Int,
+        today: LocalDate,
     ): MoodUi {
-        val checkinsByDate = data.checkins.groupBy { it.date }
-        val moodByDate = data.dayMoods.associateBy { it.date }
-        val days =
-            (1..data.month.lengthOfMonth()).map { day ->
-                val date = data.month.atDay(day)
-                date to MoodResolver.resolveDayMood(checkinsByDate[date].orEmpty(), moodByDate[date])
+        val period = data.period
+        val moods = effectiveMoods(data.checkins, data.dayMoods).filterKeys { !it.isAfter(today) }
+        val body =
+            if (period.granularity == Granularity.YEAR) {
+                MoodBody.Year(yearRows(period.start.year, firstDayOfWeek, today), moods)
+            } else {
+                val dates = generateSequence(period.start) { it.plusDays(1) }.takeWhile { it <= period.end }.toList()
+                MoodBody.Trend(dates, dates.map { moods[it] })
             }
-        val selectedMood = selected?.let { date -> days.first { it.first == date }.second }
         return MoodUi(
-            month = data.month,
-            days = days,
-            selected = selected,
-            trend = days.map { it.second },
-            weeks = monthWeeks(data.month, firstDayOfWeek),
-            today = todayDate,
-            selectedMood = selectedMood,
-            selectedIsExplicit = selected != null && moodByDate[selected] != null,
-            selectedCheckins =
-                selected
-                    ?.let { checkinsByDate[it] }
-                    .orEmpty()
-                    .sortedWith(compareBy<MoodCheckinEntity> { it.time }.thenBy { it.id })
-                    .map { DayCheckin(it.id, it.time, it.level) },
+            period = period,
+            today = today,
+            canGoNext = Periods.canGoNext(period, today),
+            recorded = moods.size,
+            counted = period.daysThrough(today),
+            run = run,
+            mix = moodMix(moods.values),
+            body = body,
         )
     }
 
@@ -126,6 +125,25 @@ class MoodViewModel(
             repository: JournalRepository,
             clock: Clock,
             firstDayOfWeek: DayOfWeek,
-        ) = viewModelFactory { initializer { MoodViewModel(repository, clock, firstDayOfWeek) } }
+        ) = viewModelFactory {
+            initializer { MoodViewModel(repository, clock, firstDayOfWeek, createSavedStateHandle()) }
+        }
     }
 }
+
+/** The first day the run could start from: older than any entry the app can hold. */
+private val HISTORY_START: LocalDate = LocalDate.of(1970, 1, 1)
+
+/** The current run of days with a mood, read from all the history so far and kept live. */
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun runOfDays(
+    repository: JournalRepository,
+    clock: Clock,
+): Flow<Int> =
+    todayTicker(clock)
+        .flatMapLatest { today ->
+            combine(
+                repository.checkinsBetween(HISTORY_START, today),
+                repository.dayMoodsBetween(HISTORY_START, today),
+            ) { checkins, dayMoods -> moodRun(effectiveMoods(checkins, dayMoods).keys, today) }
+        }.distinctUntilChanged()

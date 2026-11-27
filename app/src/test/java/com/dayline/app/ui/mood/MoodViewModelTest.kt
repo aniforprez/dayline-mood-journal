@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.ui.common.Granularity
+import com.dayline.app.ui.common.Periods
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,7 +35,6 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.time.Duration.Companion.hours
@@ -47,7 +48,6 @@ class MoodViewModelTest {
     private lateinit var repo: JournalRepository
 
     private val today = LocalDate.of(2026, 11, 23)
-    private val november = YearMonth.of(2026, 11)
     private val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
 
     private val dispatcher = UnconfinedTestDispatcher()
@@ -87,63 +87,39 @@ class MoodViewModelTest {
             withTimeoutOrNull(10.seconds) { state.first(predicate) } ?: error("Timed out; last state: ${state.value}")
         }
 
-    private fun MoodUi.mood(date: LocalDate): Int? = days.single { it.first == date }.second
+    private val MoodUi.trend get() = (body as MoodBody.Trend)
+
+    private val MoodUi.year get() = (body as MoodBody.Year)
+
+    private fun MoodUi.mood(date: LocalDate): Int? = trend.levels[trend.dates.indexOf(date)]
 
     @Test
-    fun anEmptyMonthHasEveryDayWithNoMoodAndNothingBreaks() =
+    fun opensOnTheMonthWithEveryDayAndNothingRecorded() =
         runBlocking {
             val ui = viewModel().awaitState { it.loaded }
-            assertEquals(november, ui.month)
-            assertEquals((1..30).map { november.atDay(it) }, ui.days.map { it.first })
-            assertTrue(ui.days.all { it.second == null })
-            assertEquals(List(30) { null }, ui.trend)
-            assertTrue(ui.selectedCheckins.isEmpty())
-            assertNull(ui.selectedMood)
-        }
-
-    private fun februaryOf(year: Int): MoodUi =
-        runBlocking {
-            val february = Clock.fixed(Instant.parse("$year-02-15T12:00:00Z"), ZoneOffset.UTC)
-            MoodViewModel(repo, february, DayOfWeek.MONDAY).awaitState { it.loaded }
+            assertEquals(Granularity.MONTH, ui.period.granularity)
+            assertEquals((1..30).map { LocalDate.of(2026, 11, it) }, ui.trend.dates)
+            assertEquals(List(30) { null }, ui.trend.levels)
+            assertEquals(0, ui.recorded)
+            assertEquals(0, ui.run)
+            assertEquals(listOf(0, 0, 0, 0, 0), ui.mix)
         }
 
     @Test
-    fun februaryHas28DaysInAnOrdinaryYear() {
-        val ui = februaryOf(2026)
-        assertEquals(YearMonth.of(2026, 2), ui.month)
-        assertEquals(28, ui.trend.size)
-        assertEquals(28, ui.days.size)
-        assertEquals(LocalDate.of(2026, 2, 28), ui.days.last().first)
-        // 1 February 2026 is a Sunday: six empty cells, 28 days, one more empty cell make five rows of seven.
-        assertEquals(5, ui.weeks.size)
-        val dates = ui.weeks.flatten().filterNotNull()
-        assertEquals(LocalDate.of(2026, 2, 28), dates.last())
-    }
-
-    @Test
-    fun februaryHas29DaysInALeapYear() {
-        val ui = februaryOf(2028)
-        assertEquals(YearMonth.of(2028, 2), ui.month)
-        assertEquals(29, ui.trend.size)
-        assertEquals(LocalDate.of(2028, 2, 29), ui.days.last().first)
-        val dates = ui.weeks.flatten().filterNotNull()
-        assertEquals(LocalDate.of(2028, 2, 29), dates.last())
-        assertEquals(29, dates.size)
-    }
-
-    @Test
-    fun theTrendIsTheOrderedLevelsOfTheMonth() =
+    fun recordedCountsDaysWithAMoodOutOfTheDaysUpToAndIncludingToday() =
         runBlocking {
             repo.addCheckin(LocalDate.of(2026, 11, 1), LocalTime.of(9, 0), 2)
-            repo.addCheckin(LocalDate.of(2026, 11, 3), LocalTime.of(9, 0), 5)
             repo.setDayMood(LocalDate.of(2026, 11, 4), 1)
+            // Two check-ins on one day are still one day.
+            repo.addCheckin(LocalDate.of(2026, 11, 5), LocalTime.of(9, 0), 3)
+            repo.addCheckin(LocalDate.of(2026, 11, 5), LocalTime.of(19, 0), 4)
 
-            val ui = viewModel().awaitState { it.trend.count { level -> level != null } == 3 }
+            val ui = viewModel().awaitState { it.recorded == 3 }
 
-            assertEquals(30, ui.trend.size)
-            assertEquals(listOf(2, null, 5, 1), ui.trend.take(4))
-            assertTrue(ui.trend.drop(4).all { it == null })
-            assertEquals(ui.days.map { it.second }, ui.trend)
+            assertEquals(23, ui.counted)
+            assertEquals(listOf(2, null, null, 1, 4), ui.trend.levels.take(5))
+            // Mixes are counts of days by their day mood, never averages.
+            assertEquals(listOf(1, 1, 0, 1, 0), ui.mix)
         }
 
     @Test
@@ -164,67 +140,82 @@ class MoodViewModelTest {
         }
 
     @Test
-    fun todayIsSelectedAtFirstWithItsMoodAndCheckinsInTimeOrder() =
+    fun theRunEndsTodayOrYesterdayAndLooksBackBeyondTheShownPeriod() =
         runBlocking {
-            repo.addCheckin(today, LocalTime.of(18, 30), 2)
-            repo.addCheckin(today, LocalTime.of(8, 15), 4)
-            repo.addCheckin(today.minusDays(1), LocalTime.of(9, 0), 5)
-
-            val ui = viewModel().awaitState { it.selectedCheckins.size == 2 }
-
-            assertEquals(today, ui.selected)
-            assertEquals(listOf(4, 2), ui.selectedCheckins.map { it.level })
-            assertEquals(listOf(LocalTime.of(8, 15), LocalTime.of(18, 30)), ui.selectedCheckins.map { it.time })
-            // From the latest check-in, not set by the user.
-            assertEquals(2, ui.selectedMood)
-            assertFalse(ui.selectedIsExplicit)
-        }
-
-    @Test
-    fun aSelectedDayWithAnExplicitMoodSaysSo() =
-        runBlocking {
-            val day = LocalDate.of(2026, 11, 10)
-            repo.addCheckin(day, LocalTime.of(9, 0), 4)
-            repo.setDayMood(day, 1)
+            // Three days in a row ending yesterday, across the month boundary.
+            listOf(
+                LocalDate.of(2026, 10, 31),
+                LocalDate.of(2026, 11, 1),
+                LocalDate.of(2026, 11, 22),
+                LocalDate.of(2026, 11, 21),
+            ).forEach { repo.setDayMood(it, 3) }
             val vm = viewModel()
 
-            vm.select(day)
-            val ui = vm.awaitState { it.selected == day && it.selectedMood == 1 }
-
-            assertTrue(ui.selectedIsExplicit)
-            assertEquals(listOf(4), ui.selectedCheckins.map { it.level })
+            assertEquals(2, vm.awaitState { it.recorded == 3 }.run)
+            repo.setDayMood(today, 4)
+            assertEquals(3, vm.awaitState { it.run == 3 }.run)
+            // The run is about today, whichever period is shown.
+            vm.previous()
+            assertEquals(3, vm.awaitState { it.period.start.monthValue == 10 && it.loaded }.run)
         }
 
     @Test
-    fun aFutureOrOutOfMonthDayCannotBeSelected() =
+    fun theWeekShowsSevenDaysFromTheFirstDayOfTheWeekAndDaysAfterTodayHaveNoMood() =
         runBlocking {
+            repo.setDayMood(LocalDate.of(2026, 11, 22), 5)
+            repo.setDayMood(today, 2)
+            val vm = viewModel(DayOfWeek.MONDAY)
+            vm.setGranularity(Granularity.WEEK)
+
+            val ui = vm.awaitState { it.period.granularity == Granularity.WEEK && it.recorded == 1 }
+
+            assertEquals((23..29).map { LocalDate.of(2026, 11, it) }, ui.trend.dates)
+            assertEquals(listOf(2, null, null, null, null, null, null), ui.trend.levels)
+            assertEquals(1, ui.counted)
+            val sunday = viewModel(DayOfWeek.SUNDAY)
+            sunday.setGranularity(Granularity.WEEK)
+            val sundayWeek = sunday.awaitState { it.period.granularity == Granularity.WEEK }
+            assertEquals(LocalDate.of(2026, 11, 22), sundayWeek.period.start)
+        }
+
+    @Test
+    fun theYearColoursEveryDayWithAMoodAndLooksUpTheWholeYearInOneRange() =
+        runBlocking {
+            repo.setDayMood(LocalDate.of(2026, 1, 1), 5)
+            repo.addCheckin(LocalDate.of(2026, 6, 15), LocalTime.of(9, 0), 2)
+            repo.setDayMood(LocalDate.of(2025, 12, 31), 3)
             val vm = viewModel()
-            vm.awaitState { it.loaded }
-            vm.select(today.plusDays(1))
-            vm.select(LocalDate.of(2026, 10, 31))
-            assertEquals(today, vm.awaitState { it.loaded }.selected)
+            vm.setGranularity(Granularity.YEAR)
+
+            val ui = vm.awaitState { it.period.granularity == Granularity.YEAR && it.recorded == 2 }
+
+            assertEquals(mapOf(LocalDate.of(2026, 1, 1) to 5, LocalDate.of(2026, 6, 15) to 2), ui.year.levels)
+            assertEquals(327, ui.counted)
+            assertEquals(24, ui.year.rows.size)
+            assertEquals(listOf(0, 1, 0, 0, 1), ui.mix)
         }
 
     @Test
-    fun changingTheMonthRequeriesAndDropsTheSelection() =
+    fun steppingBackRequeriesThatPeriod() =
         runBlocking {
-            val october = YearMonth.of(2026, 10)
             repo.addCheckin(LocalDate.of(2026, 10, 5), LocalTime.of(9, 0), 5)
             repo.addCheckin(today, LocalTime.of(9, 0), 3)
             val vm = viewModel()
-            vm.awaitState { it.loaded && it.mood(today) == 3 }
+            vm.awaitState { it.loaded && it.recorded == 1 }
 
-            vm.setMonth(october)
-            val ui = vm.awaitState { it.month == october && it.loaded }
+            vm.previous()
+            val ui = vm.awaitState { it.period.start.monthValue == 10 && it.loaded }
 
             assertEquals(5, ui.mood(LocalDate.of(2026, 10, 5)))
-            assertEquals(31, ui.trend.size)
-            assertNull(ui.selected)
-            assertTrue(ui.selectedCheckins.isEmpty())
+            assertEquals(31, ui.trend.levels.size)
+            // A past month counts all its days.
+            assertEquals(31, ui.counted)
+            assertEquals(1, ui.recorded)
+            assertTrue(ui.canGoNext)
         }
 
     @Test
-    fun theShownMonthUpdatesWhenTheDataChanges() =
+    fun theShownPeriodUpdatesWhenTheDataChanges() =
         runBlocking {
             val day = LocalDate.of(2026, 11, 10)
             val vm = viewModel()
@@ -241,53 +232,19 @@ class MoodViewModelTest {
         }
 
     @Test
-    fun theSelectedDayUpdatesWhenACheckinIsAdded() =
+    fun twoQuickStepsBackGoTwoMonthsBeforeAnyDataArrivesAndNextStopsAtThisMonth() =
         runBlocking {
             val vm = viewModel()
-            vm.awaitState { it.loaded }
-
-            repo.addCheckin(today, LocalTime.of(9, 0), 4)
-            val ui = vm.awaitState { it.selectedCheckins.size == 1 }
-
-            assertEquals(4, ui.selectedMood)
-        }
-
-    @Test
-    fun setMonthNeverGoesPastTheCurrentMonth() =
-        runBlocking {
-            val vm = viewModel()
-            vm.setMonth(YearMonth.of(2027, 1))
-            assertEquals(november, vm.awaitState { it.loaded }.month)
-            vm.setMonth(YearMonth.of(2026, 9))
-            assertEquals(YearMonth.of(2026, 9), vm.awaitState { it.month.monthValue == 9 && it.loaded }.month)
-        }
-
-    @Test
-    fun twoQuickStepsBackGoTwoMonthsBeforeAnyDataArrives() =
-        runBlocking {
-            val vm = viewModel()
-            vm.previousMonth()
-            vm.previousMonth()
-            assertEquals(YearMonth.of(2026, 9), vm.awaitState { it.month == YearMonth.of(2026, 9) }.month)
-            vm.nextMonth()
-            vm.nextMonth()
-            vm.nextMonth()
-            // The third step is past the current month and goes nowhere.
-            assertEquals(november, vm.awaitState { it.month == november && it.loaded }.month)
-        }
-
-    @Test
-    fun theWeekStartsOnTheInjectedFirstDay() =
-        runBlocking {
-            val monday = viewModel(DayOfWeek.MONDAY).awaitState { it.loaded }
-            // 1 November 2026 is a Sunday: six empty cells, then the 1st; six weeks in all.
-            assertEquals(6, monday.weeks.size)
-            assertEquals(List(6) { null }, monday.weeks[0].take(6))
-            assertEquals(november.atDay(1), monday.weeks[0][6])
-            val sunday = viewModel(DayOfWeek.SUNDAY).awaitState { it.loaded }
-            assertEquals(5, sunday.weeks.size)
-            assertEquals(november.atDay(1), sunday.weeks[0][0])
-            assertTrue(sunday.weeks.all { it.size == 7 })
+            vm.previous()
+            vm.previous()
+            val september = vm.awaitState { it.period.start.monthValue == 9 }
+            assertEquals(9, september.period.start.monthValue)
+            vm.next()
+            vm.next()
+            vm.next()
+            val thisMonth = Periods.containing(today, Granularity.MONTH, DayOfWeek.MONDAY)
+            val ui = vm.awaitState { it.period == thisMonth && it.loaded }
+            assertFalse(ui.canGoNext)
         }
 
     @Test

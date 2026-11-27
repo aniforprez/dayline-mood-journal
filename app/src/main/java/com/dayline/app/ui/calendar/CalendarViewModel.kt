@@ -1,12 +1,23 @@
 package com.dayline.app.ui.calendar
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dayline.app.data.JournalRepository
-import com.dayline.app.domain.DayOverview
-import com.dayline.app.domain.DayOverviewBuilder
+import com.dayline.app.data.db.EntryEntity
+import com.dayline.app.ui.common.Granularity
+import com.dayline.app.ui.common.Period
+import com.dayline.app.ui.common.PeriodCursor
+import com.dayline.app.ui.common.PeriodData
+import com.dayline.app.ui.common.Periods
+import com.dayline.app.ui.common.STOP_TIMEOUT_MILLIS
+import com.dayline.app.ui.common.YearRow
+import com.dayline.app.ui.common.periodData
+import com.dayline.app.ui.common.todayTicker
+import com.dayline.app.ui.common.yearRows
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.TimelineBuilder
@@ -14,6 +25,7 @@ import com.dayline.app.ui.day.TimelineDeleter
 import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,61 +34,111 @@ import kotlinx.coroutines.flow.stateIn
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.util.Locale
 
+/**
+ * Whether the selected day's timeline on the Calendar still lists check-ins (as neutral rows). The Calendar is the
+ * journal view, so this is open to change: set it to false and only entries show.
+ */
+const val SHOW_CHECKINS_ON_TIMELINE = true
+
+/** A day of the month grid and how many entries it has: the grid shows that as pips and nothing about mood. */
+data class CalendarDay(
+    val date: LocalDate,
+    val entryCount: Int,
+)
+
+/** One entry of the Week list: its time and the first line of its text. */
+data class WeekEntry(
+    val id: Long,
+    val time: LocalTime,
+    val firstLine: String,
+)
+
+data class WeekDay(
+    val date: LocalDate,
+    val entries: List<WeekEntry>,
+)
+
+/** What the period shows. */
+sealed interface CalendarBody {
+    /** The seven days with their entries. */
+    data class Week(
+        val days: List<WeekDay>,
+    ) : CalendarBody
+
+    /**
+     * The month as rows of seven cells, in week order (null before the 1st and after the last), and the timeline of
+     * the [selected] day, a day of the month and never a future one.
+     */
+    data class Month(
+        val weeks: List<List<CalendarDay?>>,
+        val selected: LocalDate?,
+        val items: List<DayItem>,
+    ) : CalendarBody
+
+    /** The year's rows, and the number of entries of each day that has any (squares shade by it). */
+    data class Year(
+        val rows: List<YearRow>,
+        val counts: Map<LocalDate, Int>,
+    ) : CalendarBody
+}
+
 data class CalendarUi(
-    val month: YearMonth,
-    /** The month as rows of seven cells, in week order; null for the days before the 1st and after the last. */
-    val weeks: List<List<DayOverview?>>,
-    /** The day whose timeline is shown below the grid; always a day of [month], never a future one. */
-    val selected: LocalDate?,
-    /** The selected day's check-ins and entries as one timeline, in the user's order. */
-    val selectedItems: List<DayItem>,
-    /** Today, so the grid can mark it and disable the days after it. */
+    val period: Period,
     val today: LocalDate,
+    /** False on the period that holds today: there is nothing after it. */
+    val canGoNext: Boolean,
+    /** Days of the period with at least one entry ("N of M": N). */
+    val daysWritten: Int,
+    /** Days of the period up to and including today ("N of M": M). */
+    val daysCounted: Int,
+    val entryCount: Int,
+    val body: CalendarBody,
     /** False until the first read of the database, so nothing shows empty before the data is there. */
     val loaded: Boolean = true,
 )
 
 /**
- * The month grid and the selected day's timeline. The visible month is read with one set of range queries
- * (entries, check-ins and day moods), not one per day. Opens on the current month with today selected;
- * changing month drops a selection that is not in the new month. [firstDayOfWeek] is the grid's first column.
+ * The Calendar tab: Week, Month or Year of the journal, never of mood. The period is read with one set of range
+ * queries (entries, check-ins and day moods), not one per day, and is kept in [savedState]. The Month's selected
+ * day starts as today and stays selected while it is in the shown month. [firstDayOfWeek] is the first column.
  */
-@Suppress("TooManyFunctions") // Month stepping, selection, delete/undo/dismiss: one small function each.
+@Suppress("TooManyFunctions", "LongParameterList") // Paging, selection, delete/undo/dismiss: one small function each.
 class CalendarViewModel(
     private val repository: JournalRepository,
     private val clock: Clock,
     private val order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
     private val firstDayOfWeek: DayOfWeek = firstDayOfWeekFor(Locale.getDefault()),
+    private val showCheckins: Boolean = SHOW_CHECKINS_ON_TIMELINE,
+    savedState: SavedStateHandle? = null,
 ) : ViewModel() {
     private val deleter = TimelineDeleter(repository, viewModelScope)
-    private val cursor = MonthCursor(clock)
+    private val cursor = PeriodCursor(clock, firstDayOfWeek, savedState)
+    private val selectedDay = MutableStateFlow<LocalDate?>(LocalDate.now(clock))
 
     /** Deletions from the timeline whose Undo is still on offer, oldest first. */
     val pendingDeletions: StateFlow<List<DeletedItem>> = deleter.pending
 
-    private val monthData = cursor.monthData(repository)
-
     val state: StateFlow<CalendarUi> =
-        combine(cursor.position, monthData, order, todayTicker(clock)) { position, data, sortOrder, day ->
-            // The data may be a moment behind a month change; it is shown with its own month until it catches up.
-            val selected = position.selected?.takeIf { YearMonth.from(it) == data.month }
-            buildUi(data, selected, sortOrder, day)
+        combine(cursor.periodData(repository), selectedDay, order, todayTicker(clock)) { data, selected, sorting, day ->
+            buildUi(data, selected, sorting, day)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyUi())
 
-    /** Shows [month], or the current month if it is later: there is nothing to see after it. */
-    fun setMonth(month: YearMonth) = cursor.setMonth(month)
+    /** One period back from the one last asked for, so quick taps never lose a step while data loads. */
+    fun previous() = cursor.previous()
 
-    /** One month back from the month last asked for, so quick taps never lose a step while data loads. */
-    fun previousMonth() = cursor.previousMonth()
+    /** One period on from the one last asked for; stays on the period holding today at most. */
+    fun next() = cursor.next()
 
-    /** One month on from the month last asked for; stays on the current month at most. */
-    fun nextMonth() = cursor.nextMonth()
+    fun setGranularity(granularity: Granularity) = cursor.setGranularity(granularity)
 
-    /** Selects [date]; a day after today or outside the shown month is ignored. */
-    fun select(date: LocalDate) = cursor.select(date)
+    /** Selects [date]; a day after today or outside the shown period is ignored. */
+    fun select(date: LocalDate) {
+        if (!date.isAfter(LocalDate.now(clock)) && date in cursor.period.value) selectedDay.value = date
+    }
 
     fun delete(item: DayItem): Job = deleter.delete(item)
 
@@ -85,45 +147,83 @@ class CalendarViewModel(
     fun dismissDelete(item: DeletedItem) = deleter.dismiss(item)
 
     private fun emptyUi(): CalendarUi {
-        val start = cursor.position.value
-        return buildUi(MonthData.empty(start.month), start.selected, TimelineOrder.OLDEST_FIRST, LocalDate.now(clock))
-            .copy(loaded = false)
+        val empty = PeriodData.empty(cursor.period.value)
+        return buildUi(empty, selectedDay.value, TimelineOrder.OLDEST_FIRST, LocalDate.now(clock)).copy(loaded = false)
     }
 
     private fun buildUi(
-        data: MonthData,
+        data: PeriodData,
         selected: LocalDate?,
         timelineOrder: TimelineOrder,
-        todayDate: LocalDate,
+        today: LocalDate,
     ): CalendarUi {
-        val entriesByDate = data.entries.groupBy { it.date }
-        val checkinsByDate = data.checkins.groupBy { it.date }
-        val moodByDate = data.dayMoods.associateBy { it.date }
-        val overviews =
-            (1..data.month.lengthOfMonth()).associate { day ->
-                val date = data.month.atDay(day)
-                date to
-                    DayOverviewBuilder.build(
-                        date,
-                        entriesByDate[date].orEmpty(),
-                        checkinsByDate[date].orEmpty(),
-                        moodByDate[date],
+        val period = data.period
+        val entries = data.entries.filter { !it.date.isAfter(today) }
+        val entriesByDate = entries.groupBy { it.date }
+        val body =
+            when (period.granularity) {
+                Granularity.WEEK -> weekBody(period, entriesByDate)
+                Granularity.MONTH -> monthBody(data, selected?.takeIf { it in period }, timelineOrder, entriesByDate)
+                Granularity.YEAR ->
+                    CalendarBody.Year(
+                        yearRows(period.start.year, firstDayOfWeek, today),
+                        entriesByDate.mapValues { it.value.size },
                     )
             }
-        val selectedItems =
+        return CalendarUi(
+            period = period,
+            today = today,
+            canGoNext = Periods.canGoNext(period, today),
+            daysWritten = entriesByDate.size,
+            daysCounted = period.daysThrough(today),
+            entryCount = entries.size,
+            body = body,
+        )
+    }
+
+    private fun weekBody(
+        period: Period,
+        entriesByDate: Map<LocalDate, List<EntryEntity>>,
+    ): CalendarBody.Week =
+        CalendarBody.Week(
+            generateSequence(period.start) { it.plusDays(1) }
+                .takeWhile { it <= period.end }
+                .map { date ->
+                    val byTime = compareBy<EntryEntity> { it.time }.thenBy { it.id }
+                    val entries = entriesByDate[date].orEmpty().sortedWith(byTime)
+                    WeekDay(date, entries.map { WeekEntry(it.id, it.time, firstLine(it.text)) })
+                }.toList(),
+        )
+
+    private fun monthBody(
+        data: PeriodData,
+        selected: LocalDate?,
+        timelineOrder: TimelineOrder,
+        entriesByDate: Map<LocalDate, List<EntryEntity>>,
+    ): CalendarBody.Month {
+        val month = YearMonth.from(data.period.start)
+        val days =
+            (1..month.lengthOfMonth()).associate { day ->
+                val date = month.atDay(day)
+                date to CalendarDay(date, entriesByDate[date].orEmpty().size)
+            }
+        val items =
             if (selected == null) {
                 emptyList()
             } else {
-                val entries = entriesByDate[selected].orEmpty()
-                TimelineBuilder.build(entries, checkinsByDate[selected].orEmpty(), timelineOrder)
+                val checkins = if (showCheckins) data.checkins.filter { it.date == selected } else emptyList()
+                TimelineBuilder.build(entriesByDate[selected].orEmpty(), checkins, timelineOrder)
             }
-        return CalendarUi(
-            month = data.month,
-            weeks = monthWeeks(data.month, firstDayOfWeek).map { week -> week.map { date -> overviews[date] } },
+        return CalendarBody.Month(
+            weeks = monthWeeks(month, firstDayOfWeek).map { week -> week.map { date -> days[date] } },
             selected = selected,
-            selectedItems = selectedItems,
-            today = todayDate,
+            items = items,
         )
+    }
+
+    private fun firstLine(text: String): String {
+        val line = text.lineSequence().firstOrNull { it.isNotBlank() }
+        return line?.trim().orEmpty()
     }
 
     companion object {
@@ -132,6 +232,16 @@ class CalendarViewModel(
             clock: Clock,
             order: Flow<TimelineOrder>,
             firstDayOfWeek: DayOfWeek,
-        ) = viewModelFactory { initializer { CalendarViewModel(repository, clock, order, firstDayOfWeek) } }
+        ) = viewModelFactory {
+            initializer {
+                CalendarViewModel(
+                    repository,
+                    clock,
+                    order,
+                    firstDayOfWeek,
+                    savedState = createSavedStateHandle(),
+                )
+            }
+        }
     }
 }

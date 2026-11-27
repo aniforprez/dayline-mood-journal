@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,7 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
@@ -155,54 +158,63 @@ fun NavGraph(
                 }
             },
         ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = Routes.HOME,
-                // consumeWindowInsets: the padding above already covers the system bars, so the Day and editor
-                // screens (which handle the keyboard with imePadding) must not add it a second time.
-                modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
-            ) {
-                composable(Routes.HOME) { entry ->
-                    home(
-                        { open(entry, Routes.day(it)) },
-                        { open(entry, Routes.editorEntry(it)) },
-                        { open(entry, Routes.SEARCH) },
-                    )
+            val layoutDirection = LocalLayoutDirection.current
+            // On a tab the content draws under the bar, so the notch around the + button shows it and not the
+            // plain page: the host takes everything but the bottom padding, which each tab screen gets through
+            // LocalBottomBarPadding and adds to its own bottom content padding. Elsewhere the content stops above
+            // the bar (or there is none), as before.
+            val hostPadding = hostPadding(showBar, innerPadding, layoutDirection)
+            val barPadding = if (showBar) innerPadding.calculateBottomPadding() else 0.dp
+            CompositionLocalProvider(LocalBottomBarPadding provides barPadding) {
+                NavHost(
+                    navController = navController,
+                    startDestination = Routes.HOME,
+                    // consumeWindowInsets: the padding above already covers the system bars, so the Day and editor
+                    // screens (which handle the keyboard with imePadding) must not add it a second time.
+                    modifier = Modifier.padding(hostPadding).consumeWindowInsets(innerPadding),
+                ) {
+                    composable(Routes.HOME) { entry ->
+                        home(
+                            { open(entry, Routes.day(it)) },
+                            { open(entry, Routes.editorEntry(it)) },
+                            { open(entry, Routes.SEARCH) },
+                        )
+                    }
+                    composable(Routes.CALENDAR) { entry ->
+                        calendar(
+                            { open(entry, Routes.day(it)) },
+                            { open(entry, Routes.editorEntry(it)) },
+                            { open(entry, Routes.editor(it)) },
+                            { calendarSelected = it },
+                        )
+                    }
+                    composable(Routes.MOOD) { entry -> mood { open(entry, Routes.day(it)) } }
+                    composable(Routes.SETTINGS) { EmptyScreen() }
+                    composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
+                        // A malformed or future date falls back to today instead of crashing.
+                        val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
+                        day(
+                            date,
+                            { close(entry) },
+                            { open(entry, Routes.editorEntry(it)) },
+                            { open(entry, Routes.editor(it)) },
+                        )
+                    }
+                    composable(Routes.EDITOR_PATTERN, arguments = dateArguments) { entry ->
+                        val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
+                        editor(null, date) { close(entry) }
+                    }
+                    composable(Routes.EDITOR_ENTRY_PATTERN, arguments = entryArguments) { entry ->
+                        val id = entry.arguments?.getLong(Routes.ARG_ENTRY_ID) ?: 0L
+                        editor(id, LocalDate.now(clock)) { close(entry) }
+                    }
+                    composable(Routes.SEARCH) { entry -> search({ close(entry) }, { open(entry, Routes.day(it)) }) }
+                    // Placeholders; later tasks replace these.
+                    composable(Routes.LOCK) { EmptyScreen() }
+                    composable(Routes.IMPORT) { EmptyScreen() }
+                    composable(Routes.EXPORT) { EmptyScreen() }
+                    composable(Routes.ONBOARDING) { EmptyScreen() }
                 }
-                composable(Routes.CALENDAR) { entry ->
-                    calendar(
-                        { open(entry, Routes.day(it)) },
-                        { open(entry, Routes.editorEntry(it)) },
-                        { open(entry, Routes.editor(it)) },
-                        { calendarSelected = it },
-                    )
-                }
-                composable(Routes.MOOD) { entry -> mood { open(entry, Routes.day(it)) } }
-                composable(Routes.SETTINGS) { EmptyScreen() }
-                composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
-                    // A malformed or future date falls back to today instead of crashing.
-                    val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
-                    day(
-                        date,
-                        { close(entry) },
-                        { open(entry, Routes.editorEntry(it)) },
-                        { open(entry, Routes.editor(it)) },
-                    )
-                }
-                composable(Routes.EDITOR_PATTERN, arguments = dateArguments) { entry ->
-                    val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
-                    editor(null, date) { close(entry) }
-                }
-                composable(Routes.EDITOR_ENTRY_PATTERN, arguments = entryArguments) { entry ->
-                    val id = entry.arguments?.getLong(Routes.ARG_ENTRY_ID) ?: 0L
-                    editor(id, LocalDate.now(clock)) { close(entry) }
-                }
-                composable(Routes.SEARCH) { entry -> search({ close(entry) }, { open(entry, Routes.day(it)) }) }
-                // Placeholders; later tasks replace these.
-                composable(Routes.LOCK) { EmptyScreen() }
-                composable(Routes.IMPORT) { EmptyScreen() }
-                composable(Routes.EXPORT) { EmptyScreen() }
-                composable(Routes.ONBOARDING) { EmptyScreen() }
             }
         }
         if (showBar) {

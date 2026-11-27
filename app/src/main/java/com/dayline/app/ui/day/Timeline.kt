@@ -133,9 +133,10 @@ private const val NOW_KEY = "now"
 /**
  * The timeline of a day, as rows of a lazy list. A line in the left gutter joins the nodes (a check-in's face on
  * a soft disc, or an entry's dot) and runs only from the first to the last; a lone node has none. An entry sits
- * in a borderless tinted card beside its dot; a check-in stays a small row. With [moodColors], a linked mood
- * colours an entry's dot (strong) and card (soft) and a check-in's disc is its mood's soft colour; without,
- * Calendar's neutral look: a plain face, the primary dot and a neutral card. [items] are already in the order
+ * in a borderless tinted card beside its dot, which is always the neutral `onSurfaceVariant` (on every screen, light
+ * and dark, with or without a linked mood); a check-in stays a small row. With [moodColors], a linked mood tints an
+ * entry's card (soft) and shows its face, and a check-in's disc is its mood's soft colour; without, Calendar's
+ * neutral look: no face on the entry, a plain check-in face and a neutral card. [items] are already in the order
  * to show. [now], for Home, is one more node, drawn by the caller: it goes after the items, or before them when
  * [nowFirst]; it is given its [TimelinePosition] and [modifier]. Long-press (or the accessibility action)
  * deletes; an entry opens on tap. [modifier] goes on every row.
@@ -269,8 +270,8 @@ private fun CheckinRow(
 
 /**
  * An entry: a borderless tinted card (its linked mood's soft colour, else a neutral tint) holding its time, 4 dp
- * above its text. The dot is the node, in the gutter and level with the time: its linked mood's strong colour, or
- * the primary colour without one.
+ * above its text. The dot is the node, in the gutter and level with the time, always the neutral colour so it stays
+ * distinct from the line (`outline`) and never competes with the card's tint.
  */
 @Composable
 private fun EntryRow(
@@ -288,10 +289,10 @@ private fun EntryRow(
     // Until the time line is measured, the middle of one at the normal font size.
     var nodeCenterY by remember { mutableFloatStateOf(with(density) { (Spacing.Sm + TimeRowHeight / 2).toPx() }) }
     val deleteLabel = stringResource(R.string.timeline_delete)
-    val mood = item.moodLevel?.let { MoodLevels.of(it) }
+    val mood = if (moodColors) item.moodLevel?.let { MoodLevels.of(it) } else null
     val palette = moodPalette()
-    val moodColor = if (moodColors) mood?.let { palette.of(it.level) } else null
-    val dotColor = moodColor?.strong ?: MaterialTheme.colorScheme.primary
+    val moodColor = mood?.let { palette.of(it.level) }
+    val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
     val cardColor = moodColor?.soft ?: MaterialTheme.colorScheme.surfaceContainer
     Box(modifier.testTag("timelineEntry").timelineLine(position, timelineLineColor) { nodeCenterY }) {
         Column(
