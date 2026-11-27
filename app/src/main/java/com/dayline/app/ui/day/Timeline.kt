@@ -3,16 +3,19 @@ package com.dayline.app.ui.day
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -30,8 +33,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -41,7 +46,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dayline.app.R
 import com.dayline.app.data.db.EntryEntity
@@ -49,7 +57,11 @@ import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.settings.TimelineOrder
+import com.dayline.app.ui.theme.DaylineType
+import com.dayline.app.ui.theme.Spacing
+import com.dayline.app.ui.theme.moodPalette
 import java.time.LocalTime
+import kotlin.math.roundToInt
 
 /** One line of a day's timeline: a check-in that has no entry on this day, or an entry. */
 sealed interface DayItem {
@@ -111,18 +123,22 @@ class TimelineActions(
 
 private val RowMinHeight = 48.dp
 private val EntryDotSize = 12.dp
-private val EntryGap = 12.dp
-private val MoodGap = 8.dp
-private val CheckinEmojiSize = 18.dp
+private val CardCorner = 16.dp
+private val CheckinFaceSize = 13.dp
+private val CheckinNeutralFaceSize = 18.dp
+private val FaceLineHeight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 private const val ENTRY_PREVIEW_LINES = 8
 private const val NOW_KEY = "now"
 
 /**
- * The open timeline of a day, as rows of a lazy list: no cards. A line in the left gutter joins the nodes (a
- * check-in's mood emoji, or an entry's dot) and runs only from the first to the last; a lone node has none.
- * [items] are already in the order to show. [now], for Home, is one more node, drawn by the caller: it goes
- * after the items, or before them when [nowFirst]; it is given its [TimelinePosition] and [modifier].
- * Long-press (or the accessibility action) deletes; an entry opens on tap. [modifier] goes on every row.
+ * The timeline of a day, as rows of a lazy list. A line in the left gutter joins the nodes (a check-in's face on
+ * a soft disc, or an entry's dot) and runs only from the first to the last; a lone node has none. An entry sits
+ * in a borderless tinted card beside its dot; a check-in stays a small row. With [moodColors], a linked mood
+ * colours an entry's dot (strong) and card (soft) and a check-in's disc is its mood's soft colour; without,
+ * Calendar's neutral look: a plain face, the primary dot and a neutral card. [items] are already in the order
+ * to show. [now], for Home, is one more node, drawn by the caller: it goes after the items, or before them when
+ * [nowFirst]; it is given its [TimelinePosition] and [modifier]. Long-press (or the accessibility action)
+ * deletes; an entry opens on tap. [modifier] goes on every row.
  */
 fun LazyListScope.timelineItems(
     items: List<DayItem>,
@@ -131,6 +147,7 @@ fun LazyListScope.timelineItems(
     modifier: Modifier = Modifier,
     now: (@Composable (TimelinePosition, Modifier) -> Unit)? = null,
     nowFirst: Boolean = false,
+    moodColors: Boolean = true,
 ) {
     val count = items.size + if (now != null) 1 else 0
     val firstIndex = if (now != null && nowFirst) 1 else 0
@@ -140,12 +157,14 @@ fun LazyListScope.timelineItems(
     itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, item -> item::class }) { index, item ->
         val position = positionOf(firstIndex + index)
         when (item) {
-            is DayItem.MoodCheckinItem -> CheckinRow(item, timeFormat, position, { actions.onDelete(item) }, modifier)
+            is DayItem.MoodCheckinItem ->
+                CheckinRow(item, timeFormat, position, moodColors, { actions.onDelete(item) }, modifier)
             is DayItem.EntryItem ->
                 EntryRow(
                     item = item,
                     timeFormat = timeFormat,
                     position = position,
+                    moodColors = moodColors,
                     onOpen = { actions.onOpenEntry(item.entry.id) },
                     onDelete = { actions.onDelete(item) },
                     modifier = modifier,
@@ -172,18 +191,21 @@ private fun DeleteMenu(
     }
 }
 
-/** A check-in: its mood emoji is the node, then "time · mood name". */
+/** A check-in: its face on a soft disc of its mood's colour is the node, then "time · mood name". */
 @Composable
 private fun CheckinRow(
     item: DayItem.MoodCheckinItem,
     timeFormat: TimeOfDayFormatter,
     position: TimelinePosition,
+    moodColors: Boolean,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var nodeCenterY by remember { mutableFloatStateOf(0f) }
     val mood = MoodLevels.of(item.level)
+    val palette = moodPalette()
+    val disc = if (moodColors) mood?.let { palette.of(it.level).soft } else null
     val moodName = mood?.let { stringResource(it.nameRes) }.orEmpty()
     val time = timeFormat.format(item.time)
     val description = stringResource(R.string.timeline_checkin_description, moodName, time)
@@ -217,16 +239,27 @@ private fun CheckinRow(
                     Modifier
                         .testTag("timelineNode")
                         .size(TimelineNodeSlot)
-                        .nodeBackdrop(MaterialTheme.colorScheme.background)
+                        .nodeBackdrop(disc ?: MaterialTheme.colorScheme.background)
                         .clearAndSetSemantics {},
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = mood?.emoji.orEmpty(), fontSize = fixedSp(CheckinEmojiSize))
+                    // A fixed line height as well as a fixed size, so a large font setting cannot push the face
+                    // out of its disc.
+                    val faceSize = fixedSp(if (disc != null) CheckinFaceSize else CheckinNeutralFaceSize)
+                    Text(
+                        text = mood?.emoji.orEmpty(),
+                        style =
+                            TextStyle(
+                                fontSize = faceSize,
+                                lineHeight = faceSize,
+                                lineHeightStyle = FaceLineHeight,
+                            ),
+                    )
                 }
             }
             Text(
                 text = stringResource(R.string.timeline_checkin_summary, time, moodName),
-                style = MaterialTheme.typography.bodyMedium,
+                style = DaylineType.time,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -234,25 +267,40 @@ private fun CheckinRow(
     }
 }
 
-/** An entry: a filled dot as the node, its time and linked mood emoji, then its text on the page. */
+/**
+ * An entry: a borderless tinted card (its linked mood's soft colour, else a neutral tint) holding its time, 4 dp
+ * above its text. The dot is the node, in the gutter and level with the time: its linked mood's strong colour, or
+ * the primary colour without one.
+ */
 @Composable
 private fun EntryRow(
     item: DayItem.EntryItem,
     timeFormat: TimeOfDayFormatter,
     position: TimelinePosition,
+    moodColors: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    var nodeCenterY by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val cardPadding = with(density) { Spacing.Sm.toPx() }
+    // Until the time line is measured, the middle of one at the normal font size.
+    var nodeCenterY by remember { mutableFloatStateOf(with(density) { (Spacing.Sm + TimeRowHeight / 2).toPx() }) }
     val deleteLabel = stringResource(R.string.timeline_delete)
     val mood = item.moodLevel?.let { MoodLevels.of(it) }
-    val dotColor = MaterialTheme.colorScheme.primary
+    val palette = moodPalette()
+    val moodColor = if (moodColors) mood?.let { palette.of(it.level) } else null
+    val dotColor = moodColor?.strong ?: MaterialTheme.colorScheme.primary
+    val cardColor = moodColor?.soft ?: MaterialTheme.colorScheme.surfaceContainer
     Box(modifier.testTag("timelineEntry").timelineLine(position, timelineLineColor) { nodeCenterY }) {
         Column(
             Modifier
+                .padding(start = TimelineGutter, bottom = Spacing.Sm)
                 .fillMaxWidth()
+                .testTag("entryCard")
+                .clip(RoundedCornerShape(CardCorner))
+                .background(cardColor)
                 .combinedClickable(
                     onClickLabel = stringResource(R.string.timeline_open_entry),
                     onLongClickLabel = deleteLabel,
@@ -266,27 +314,26 @@ private fun EntryRow(
                                 true
                             },
                         )
-                }.padding(bottom = EntryGap),
+                }.padding(horizontal = Spacing.Md, vertical = Spacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.Xs),
         ) {
             Row(
-                Modifier.heightIn(min = RowMinHeight).onSizeChanged { nodeCenterY = it.height / 2f },
+                Modifier.onSizeChanged { nodeCenterY = cardPadding + it.height / 2f },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NodeSlot {
-                    Box(Modifier.testTag("timelineNode").size(EntryDotSize).background(dotColor, CircleShape))
-                }
                 Text(
                     text = timeFormat.format(item.entry.time),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = DaylineType.time,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (mood != null) {
                     val moodName = stringResource(mood.nameRes)
                     Text(
                         text = mood.emoji,
+                        style = DaylineType.time,
                         modifier =
                             Modifier
-                                .padding(start = MoodGap)
+                                .padding(start = Spacing.Sm)
                                 .testTag("entryMood")
                                 .semantics { contentDescription = moodName },
                     )
@@ -294,15 +341,28 @@ private fun EntryRow(
             }
             Text(
                 text = item.entry.text,
-                style = MaterialTheme.typography.bodyLarge,
+                style = DaylineType.entryText,
                 maxLines = ENTRY_PREVIEW_LINES,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = TimelineGutter),
             )
         }
+        Box(
+            Modifier
+                .offset {
+                    IntOffset(
+                        (TimelineLineCenter - EntryDotSize / 2).roundToPx(),
+                        (nodeCenterY - EntryDotSize.toPx() / 2).roundToInt(),
+                    )
+                }.testTag("timelineNode")
+                .size(EntryDotSize)
+                .background(dotColor, CircleShape),
+        )
         DeleteMenu(menuOpen, { menuOpen = false }, onDelete)
     }
 }
+
+/** The height of the time line in a card, before the font is scaled. */
+private val TimeRowHeight = 22.dp
 
 /**
  * Shows "deleted" with Undo for the oldest of the [pending] deletions, then the next one in turn. A deletion

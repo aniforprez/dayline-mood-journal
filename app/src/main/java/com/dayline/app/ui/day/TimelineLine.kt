@@ -16,9 +16,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.dayline.app.ui.theme.Spacing
 
 /** The space left of a row's text, holding its node and the line. */
-internal val TimelineGutter = 32.dp
+internal val TimelineGutter = Spacing.Xl
 
 /** Distance from the row's start edge to the middle of the line, and so to the middle of every node. */
 internal val TimelineLineCenter = 11.dp

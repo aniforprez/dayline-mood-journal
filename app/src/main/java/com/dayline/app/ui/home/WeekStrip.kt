@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import com.dayline.app.R
 import com.dayline.app.domain.DayOverview
 import com.dayline.app.ui.mood.MoodLevels
+import com.dayline.app.ui.theme.Spacing
+import com.dayline.app.ui.theme.moodPalette
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -75,6 +77,7 @@ fun WeekStrip(
     val today = week.lastOrNull()?.date
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
+    val palette = moodPalette()
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // Seven equal cells fill the width between the start and end padding; when they would be narrower than a
         // touch target, they stay at the minimum and the strip scrolls, starting at today (the last day). The
@@ -106,6 +109,7 @@ fun WeekStrip(
                     emoji = moodLevel?.emoji,
                     pips = day.entryCount.coerceAtMost(MAX_PIPS),
                     isToday = isToday,
+                    moodTint = if (isToday) moodLevel?.let { palette.of(it.level).soft } else null,
                     description =
                         if (isToday) stringResource(R.string.strip_today_prefix, description) else description,
                     onClick = { onDayClick(day.date) },
@@ -152,6 +156,7 @@ private fun DayCell(
     emoji: String?,
     pips: Int,
     isToday: Boolean,
+    moodTint: Color?,
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -170,20 +175,26 @@ private fun DayCell(
                     onClick = onClick,
                 ).semantics { contentDescription = description },
     ) {
-        DayCellContent(weekday, emoji, pips, isToday, interactionSource)
+        DayCellContent(weekday, emoji, pips, isToday, moodTint, interactionSource)
     }
 }
 
+/**
+ * Today's cell is tinted with the day's mood when it has one, else the primary container; the text on it is the
+ * theme's own text colour for that background.
+ */
 @Composable
 private fun DayCellContent(
     weekday: String,
     emoji: String?,
     pips: Int,
     isToday: Boolean,
+    moodTint: Color?,
     interactionSource: MutableInteractionSource,
 ) {
     val colors = MaterialTheme.colorScheme
-    val contentColor = if (isToday) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val todayText = if (moodTint != null) colors.onSurface else colors.onPrimaryContainer
+    val contentColor = if (isToday) todayText else colors.onSurfaceVariant
     Column(
         modifier =
             Modifier
@@ -192,7 +203,7 @@ private fun DayCellContent(
                 .testTag("dayHighlight")
                 .heightIn(min = MinTouchTarget)
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (isToday) colors.primaryContainer else colors.background)
+                .background(if (isToday) moodTint ?: colors.primaryContainer else colors.background)
                 .indication(interactionSource, ripple())
                 .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -213,7 +224,7 @@ private fun DayCellContent(
             modifier = Modifier.clearAndSetSemantics {},
         )
         // Pips use the cell's strongest text colour so they stand out on the highlighted today cell too.
-        Pips(pips, if (isToday) colors.onPrimaryContainer else colors.primary)
+        Pips(pips, if (isToday) todayText else colors.primary)
     }
 }
 
@@ -228,7 +239,7 @@ internal fun Pips(
     faintWhenEmpty: Boolean = true,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.Xs),
         modifier = Modifier.clearAndSetSemantics {},
     ) {
         if (count == 0 && !faintWhenEmpty) Spacer(Modifier.size(6.dp))

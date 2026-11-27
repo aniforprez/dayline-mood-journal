@@ -20,6 +20,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.LayoutDirection
@@ -31,6 +32,8 @@ import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
+import com.dayline.app.ui.theme.moodPalette
+import com.dayline.app.ui.theme.moodPaletteFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,17 +65,23 @@ class TimelineTest {
     private var background = Color.Unspecified
     private var lineColor = Color.Unspecified
     private var primary = Color.Unspecified
+    private var neutralCard = Color.Unspecified
+    private var palette = moodPaletteFor(dark = false)
 
     private fun show(
         items: List<DayItem>,
         direction: LayoutDirection = LayoutDirection.Ltr,
+        moodColors: Boolean = true,
+        mode: ThemeMode = ThemeMode.LIGHT,
     ) {
         rule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                DaylineTheme(mode, ColorTheme.DAYLINE) {
                     background = MaterialTheme.colorScheme.background
                     lineColor = MaterialTheme.colorScheme.outline
                     primary = MaterialTheme.colorScheme.primary
+                    neutralCard = MaterialTheme.colorScheme.surfaceContainer
+                    palette = moodPalette()
                     val timeFormat = rememberTimeFormatter()
                     val listModifier =
                         Modifier
@@ -80,11 +89,85 @@ class TimelineTest {
                             .background(MaterialTheme.colorScheme.background)
                             .testTag("timeline")
                     LazyColumn(listModifier) {
-                        timelineItems(items, timeFormat, TimelineActions())
+                        timelineItems(items, timeFormat, TimelineActions(), moodColors = moodColors)
                     }
                 }
             }
         }
+    }
+
+    private fun nodeCenter(index: Int): Pair<Float, Float> {
+        val node = rule.onAllNodesWithTag("timelineNode", useUnmergedTree = true)[index].getUnclippedBoundsInRoot()
+        return (node.left.value + node.width.value / 2) to (node.top.value + node.height.value / 2)
+    }
+
+    @Test
+    fun aCheckinNodeIsASoftMoodDiscWithTheFaceInside() {
+        show(listOf(checkin(1, 4, 8), checkin(2, 1, 9)))
+        // 9.5dp left of the centre: inside the 22dp disc, outside the 13sp face.
+        val (x, y) = nodeCenter(0)
+        assertSame(palette.of(4).soft, pixel(x - 9.5f, y), "level 4 disc")
+        assertSame(palette.of(1).soft, pixel(nodeCenter(1).first - 9.5f, nodeCenter(1).second), "level 1 disc")
+        rule.onAllNodesWithText("🙂", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun anEntrysDotTakesItsLinkedMoodsStrongColourAndNoMoodKeepsPrimary() {
+        show(listOf(entry(1, "Walked.", 8, mood = 5), entry(2, "Lunch.", 9)))
+        val (x1, y1) = nodeCenter(0)
+        assertSame(palette.of(5).strong, pixel(x1, y1), "mood dot")
+        val (x2, y2) = nodeCenter(1)
+        assertSame(primary, pixel(x2, y2), "plain dot")
+    }
+
+    @Test
+    fun entriesSitInBorderlessCardsWith16dpCornersTintedByTheirMood() {
+        show(listOf(entry(1, "Walked.", 8, mood = 4), entry(2, "Lunch.", 12)))
+        val cards = rule.onAllNodesWithTag("entryCard")
+        val mood = cards[0].getUnclippedBoundsInRoot()
+        // Inside the top padding, clear of the text and of the corner arc.
+        assertSame(palette.of(4).soft, pixel(mood.left.value + 20f, mood.top.value + 3f), "mood card")
+        assertSame(palette.of(4).soft, pixel(mood.left.value + 16f, mood.top.value + 1f), "card top edge")
+        // The corner is rounded away, and nothing (no border) is drawn outside the card.
+        assertSame(background, pixel(mood.left.value + 1f, mood.top.value + 1f), "rounded corner")
+        assertSame(background, pixel(mood.left.value - 1f, (mood.top.value + mood.bottom.value) / 2), "no border")
+        val plain = cards[1].getUnclippedBoundsInRoot()
+        assertSame(neutralCard, pixel(plain.left.value + 20f, plain.top.value + 3f), "neutral card")
+    }
+
+    @Test
+    fun theTimeSits4dpAboveTheText() {
+        show(listOf(entry(1, "Walked by the river.", 9)))
+        val time = rule.onNodeWithText("9:00", substring = true, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val text = rule.onNodeWithText("Walked by the river.", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(4f, (text.top - time.bottom).value, 0.75f)
+    }
+
+    @Test
+    fun aNeutralTimelineHasNoMoodColourAtAll() {
+        show(listOf(checkin(1, 4, 8), entry(2, "Walked.", 9, mood = 5)), moodColors = false)
+        val (cx, cy) = nodeCenter(0)
+        // The 18sp face fills most of the disc; its edge pixel is the face, never a mood's soft tint.
+        val edge = pixel(cx - 10.5f, cy)
+        (1..5).forEach {
+            val soft = palette.of(it).soft
+            val distance = abs(soft.red - edge.red) + abs(soft.green - edge.green) + abs(soft.blue - edge.blue)
+            assertTrue("level $it tint behind the check-in", distance >= 0.06f)
+        }
+        val (dx, dy) = nodeCenter(1)
+        assertSame(primary, pixel(dx, dy), "entry dot")
+        val card = rule.onNodeWithTag("entryCard").getUnclippedBoundsInRoot()
+        assertSame(neutralCard, pixel(card.left.value + 20f, card.top.value + 3f), "entry card")
+        // The linked face is still shown as a face.
+        rule.onNodeWithTag("entryMood", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun moodColoursFollowTheTheme() {
+        show(listOf(checkin(1, 2, 8), entry(2, "Walked.", 9, mood = 3)), mode = ThemeMode.DARK)
+        val dark = moodPaletteFor(dark = true)
+        assertSame(dark.of(2).soft, pixel(nodeCenter(0).first - 9.5f, nodeCenter(0).second), "dark disc")
+        assertSame(dark.of(3).strong, pixel(nodeCenter(1).first, nodeCenter(1).second), "dark dot")
     }
 
     /** The colour at [xDp], [yDp] of the 300 x 400dp timeline. */
@@ -156,7 +239,7 @@ class TimelineTest {
     }
 
     @Test
-    fun nodesAreCenteredOnTheLineAndTextStartsAt32dp() {
+    fun nodesAreCenteredOnTheLineAndCheckinsAndCardsStartAt32dp() {
         show(listOf(checkin(1, 3, 8), entry(2, "Walked by the river.", 9, mood = 5)))
         val nodes = rule.onAllNodesWithTag("timelineNode", useUnmergedTree = true)
         repeat(2) {
@@ -165,8 +248,19 @@ class TimelineTest {
         }
         val summary = rule.onNodeWithText("· Okay", substring = true, useUnmergedTree = true)
         assertEquals(32f, summary.getUnclippedBoundsInRoot().left.value, 0.75f)
+        val card = rule.onNodeWithTag("entryCard").getUnclippedBoundsInRoot()
+        assertEquals(32f, card.left.value, 0.75f)
+        // The text sits 16dp inside its card.
         val text = rule.onNodeWithText("Walked by the river.", useUnmergedTree = true)
-        assertEquals(32f, text.getUnclippedBoundsInRoot().left.value, 0.75f)
+        assertEquals(48f, text.getUnclippedBoundsInRoot().left.value, 0.75f)
+    }
+
+    @Test
+    fun anEntrysDotIsLevelWithItsTimeInsideTheCard() {
+        show(listOf(entry(1, "Slept well.", 8), entry(2, "Lunch.", 12)))
+        val time = rule.onAllNodesWithText("8:00", substring = true, useUnmergedTree = true)[0]
+        val bounds = time.getUnclippedBoundsInRoot()
+        assertEquals((bounds.top.value + bounds.bottom.value) / 2, nodeCenter(0).second, 1.5f)
     }
 
     @Test
@@ -179,12 +273,13 @@ class TimelineTest {
     @Test
     fun rightToLeftMirrorsTheLineTheNodesAndTheText() {
         show(listOf(checkin(1, 3, 8), entry(2, "Walked by the river.", 9)), direction = LayoutDirection.Rtl)
-        assertLineAt(300f - 11f, 60f)
-        assertNoLineAt(11f, 60f)
+        // Below the check-in's disc and above the entry's card, where only the line is.
+        assertLineAt(300f - 11f, 44f)
+        assertNoLineAt(11f, 44f)
         val node = rule.onAllNodesWithTag("timelineNode", useUnmergedTree = true)[0].getUnclippedBoundsInRoot()
         assertEquals(300f - 11f, node.left.value + node.width.value / 2, 0.75f)
         val text = rule.onNodeWithText("Walked by the river.", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(300f - 32f, text.right.value, 0.75f)
+        assertEquals(300f - 48f, text.right.value, 0.75f)
     }
 
     @Test

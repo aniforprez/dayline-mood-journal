@@ -148,6 +148,8 @@ fun CalendarContent(
                         timeFormat = timeFormat,
                         actions = actions.timeline,
                         modifier = Modifier.padding(horizontal = ScreenPadding),
+                        // Calendar shows no mood colours until its own redesign.
+                        moodColors = false,
                     )
                 }
             }

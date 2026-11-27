@@ -36,23 +36,29 @@ import com.dayline.app.ui.day.timelineLine
 import com.dayline.app.ui.day.timelineLineColor
 import com.dayline.app.ui.mood.MoodLevel
 import com.dayline.app.ui.mood.MoodLevels
+import com.dayline.app.ui.theme.DaylineType
+import com.dayline.app.ui.theme.Spacing
+import com.dayline.app.ui.theme.moodPalette
 
 private val MinTouchTarget = 48.dp
 private val RingSize = 14.dp
 private val RingStroke = 2.dp
-private val PromptTopGap = 4.dp
-private val PromptBottomGap = 8.dp
+private val PromptTopGap = Spacing.Xs
+private val PromptBottomGap = Spacing.Sm
 private val PromptCorner = 18.dp
 private val PromptBorder = 1.dp
-private val PromptTopPadding = 10.dp
-private val PromptSidePadding = 4.dp
-private val LabelSidePadding = 8.dp
+private val PromptTopPadding = Spacing.Sm
+private val PromptSidePadding = Spacing.Xs
+private val LabelSidePadding = Spacing.Sm
 private val FaceSize = 26.dp
+private val FaceDiscSize = 44.dp
 
 /**
  * Home's "now" node on the timeline: a ring on the line, level with the question, and beside it a light
- * rounded border around "How are you feeling now?" and the five faces. A face adds a check-in for now; it
- * never shows a selection. [position] says whether the line continues above or below the ring.
+ * rounded border around "How are you feeling now?" and the five faces, each on a soft disc of its mood's
+ * colour. The border is as wide as an entry card: it starts where a card starts, after the gutter, and ends
+ * where a card ends. A face adds a check-in for now; it never shows a selection. [position] says whether the
+ * line continues above or below the ring.
  */
 @Composable
 fun NowRow(
@@ -60,7 +66,7 @@ fun NowRow(
     onCheckIn: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val labelStyle = MaterialTheme.typography.labelLarge
+    val labelStyle = DaylineType.sectionLabel
     val ringCenterY =
         with(LocalDensity.current) {
             // The ring is level with the middle of the question's first line.
@@ -73,7 +79,12 @@ fun NowRow(
                 .fillMaxWidth()
                 .testTag("nowPrompt")
                 .border(PromptBorder, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(PromptCorner))
-                .padding(start = PromptSidePadding, end = PromptSidePadding, top = PromptTopPadding, bottom = 4.dp),
+                .padding(
+                    start = PromptSidePadding,
+                    end = PromptSidePadding,
+                    top = PromptTopPadding,
+                    bottom = Spacing.Xs,
+                ),
         ) {
             Text(
                 text = stringResource(R.string.home_feeling_now),
@@ -116,12 +127,17 @@ private fun MoodButton(
                 .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = mood.emoji,
-            // Fixed size: a larger font setting must not push five faces past the width of the border.
-            fontSize = fixedSp(FaceSize),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.clearAndSetSemantics {},
-        )
+        Box(
+            Modifier.size(FaceDiscSize).background(moodPalette().of(mood.level).soft, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = mood.emoji,
+                // Fixed size: a larger font setting must not push five faces past the width of the border.
+                fontSize = fixedSp(FaceSize),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.dayline.app.ui.search
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,17 +14,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,13 +37,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,11 +63,12 @@ import com.dayline.app.ui.common.CenteredRemainder
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodLevels
+import com.dayline.app.ui.theme.DaylineType
+import com.dayline.app.ui.theme.Spacing
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private val ScreenPadding = 16.dp
 private val MinTouchTarget = 48.dp
 private const val RESULT_MAX_LINES = 3
 
@@ -94,7 +102,7 @@ fun SearchContent(
     Column(modifier.fillMaxSize().imePadding()) {
         SearchBar(state.query, onQueryChange, onBack)
         when {
-            state.results.isNotEmpty() -> Results(state.results, onOpenResult)
+            state.results.isNotEmpty() -> Results(state.results, state.query, onOpenResult)
             state.query.isBlank() -> EmptyMessage("searchHint", R.string.search_hint_title, R.string.search_hint_body)
             state.loaded ->
                 EmptyMessage("searchNoResults", R.string.search_no_results_title, R.string.search_no_results_body)
@@ -120,18 +128,27 @@ private fun SearchBar(
         }
     }
     Row(
-        Modifier.fillMaxWidth().padding(end = ScreenPadding, top = 8.dp),
+        Modifier.fillMaxWidth().padding(start = Spacing.Xs, end = Spacing.Md, top = Spacing.Sm),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.Xs),
     ) {
         IconButton(onClick = onBack, Modifier.size(MinTouchTarget)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
         }
-        OutlinedTextField(
+        TextField(
             value = query,
             onValueChange = onQueryChange,
             modifier = Modifier.weight(1f).focusRequester(focusRequester).testTag("searchField"),
             placeholder = { Text(stringResource(R.string.search_field_label)) },
             singleLine = true,
+            shape = CircleShape,
+            colors =
+                TextFieldDefaults.colors(
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    errorIndicatorColor = Color.Transparent,
+                ),
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { onQueryChange("") }, Modifier.size(MinTouchTarget)) {
@@ -145,63 +162,122 @@ private fun SearchBar(
     }
 }
 
+/** The results in their order, with each run of results on one day under that day. */
+internal fun groupByDay(results: List<SearchResult>): List<Pair<LocalDate, List<SearchResult>>> {
+    val groups = mutableListOf<Pair<LocalDate, MutableList<SearchResult>>>()
+    results.forEach {
+        val last = groups.lastOrNull()
+        if (last != null && last.first == it.entry.date) {
+            last.second += it
+        } else {
+            groups += it.entry.date to mutableListOf(it)
+        }
+    }
+    return groups
+}
+
+/** Results grouped under a day heading, each in the timeline style: its time, then its text. */
 @Suppress("UnstableCollections") // A list of results that is replaced as a whole.
 @Composable
 private fun Results(
     results: List<SearchResult>,
+    query: String,
     onOpenResult: (LocalDate) -> Unit,
 ) {
     val timeFormat = rememberTimeFormatter()
     val locale = LocalConfiguration.current.locales[0]
-    val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
+    val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
+    val groups = remember(results) { groupByDay(results) }
     LazyColumn(
         Modifier.fillMaxSize().testTag("searchResults"),
-        contentPadding = PaddingValues(top = 8.dp, bottom = ScreenPadding),
+        contentPadding = PaddingValues(start = Spacing.Md, end = Spacing.Md, top = Spacing.Sm, bottom = Spacing.Md),
     ) {
-        items(results, key = { it.entry.id }) { result ->
-            ResultRow(result, dateFormat, timeFormat, onOpenResult)
-            HorizontalDivider()
+        groups.forEachIndexed { index, (date, group) ->
+            item(key = "day-$date", contentType = "day") {
+                DayHeading(dateFormat.format(date), isFirst = index == 0, onClick = { onOpenResult(date) })
+            }
+            items(group, key = { it.entry.id }, contentType = { "result" }) { result ->
+                ResultRow(result, query, timeFormat, onOpenResult)
+            }
         }
+    }
+}
+
+@Composable
+private fun DayHeading(
+    text: String,
+    isFirst: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = if (isFirst) 0.dp else Spacing.Lg)
+            .heightIn(min = MinTouchTarget)
+            .clickable(onClickLabel = stringResource(R.string.calendar_open_day), onClick = onClick),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = text,
+            style = DaylineType.sectionLabel,
+            modifier = Modifier.semantics { heading() },
+        )
     }
 }
 
 @Composable
 private fun ResultRow(
     result: SearchResult,
-    dateFormat: DateTimeFormatter,
+    query: String,
     timeFormat: TimeOfDayFormatter,
     onOpen: (LocalDate) -> Unit,
 ) {
     val entry = result.entry
     val mood = result.level?.let { MoodLevels.of(it) }
+    val text = highlighted(entry.text, query)
     Column(
         Modifier
             .testTag("searchResult")
             .fillMaxWidth()
             .heightIn(min = MinTouchTarget)
             .clickable(onClickLabel = stringResource(R.string.calendar_open_day)) { onOpen(entry.date) }
-            .padding(horizontal = ScreenPadding, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(vertical = Spacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.Xs),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val whenText =
-                stringResource(
-                    R.string.search_result_when,
-                    dateFormat.format(entry.date),
-                    timeFormat.format(entry.time),
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = whenText,
-                style = MaterialTheme.typography.labelLarge,
+                text = timeFormat.format(entry.time),
+                style = DaylineType.time,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
             )
             if (mood != null) {
                 val description = stringResource(R.string.strip_mood, stringResource(mood.nameRes))
-                Text(mood.emoji, Modifier.semantics { contentDescription = description })
+                Text(
+                    text = mood.emoji,
+                    style = DaylineType.time,
+                    modifier = Modifier.padding(start = Spacing.Sm).semantics { contentDescription = description },
+                )
             }
         }
-        Text(entry.text, maxLines = RESULT_MAX_LINES, overflow = TextOverflow.Ellipsis)
+        Text(text, style = DaylineType.entryText, maxLines = RESULT_MAX_LINES, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** [text] with the parts that match [query] marked, in the theme's sand container. */
+@Composable
+private fun highlighted(
+    text: String,
+    query: String,
+): AnnotatedString {
+    val background = MaterialTheme.colorScheme.secondaryContainer
+    val foreground = MaterialTheme.colorScheme.onSecondaryContainer
+    return remember(text, query, background, foreground) {
+        buildAnnotatedString {
+            append(text)
+            highlightRanges(text, query).forEach {
+                addStyle(SpanStyle(color = foreground, background = background), it.start, it.end)
+            }
+        }
     }
 }
 
@@ -215,7 +291,7 @@ private fun EmptyMessage(
         bottomInset = 0.dp,
         message = {
             Column(
-                Modifier.padding(horizontal = ScreenPadding).testTag(tag),
+                Modifier.padding(horizontal = Spacing.Md).testTag(tag),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {

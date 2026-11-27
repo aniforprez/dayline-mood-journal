@@ -26,15 +26,23 @@ object SearchText {
      * case, then "ß" to "ss" and dotless "ı" to "i", then every whitespace run to one space, then trimmed:
      * "Café" and "CAFE" both become "cafe".
      */
-    fun normalize(text: String): String =
+    fun normalize(text: String): String = fold(text).replace(Whitespace, " ").trim()
+
+    /**
+     * [normalize] without collapsing and trimming whitespace: accents, case and ligatures only. Folding a text one
+     * character at a time (to map a match back onto the original) agrees with folding it whole, except in the few
+     * places case folding looks at neighbours (a Greek final sigma).
+     */
+    fun fold(text: String): String =
         Normalizer
             .normalize(text, Normalizer.Form.NFKD)
             .replace(Marks, "")
             .lowercase(Locale.ROOT)
             .replace("ß", "ss")
             .replace("ı", "i")
-            .replace(Whitespace, " ")
-            .trim()
+
+    /** Whether [char] is whitespace as [normalize] sees it. */
+    fun isSpace(char: Char): Boolean = Whitespace.matches(char.toString())
 
     /**
      * The parts of a query, each normalized, for an AND search: words split on whitespace, and text in double

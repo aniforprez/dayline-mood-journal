@@ -29,6 +29,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
@@ -47,6 +48,7 @@ import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.settings.TimelineOrder
 import com.dayline.app.ui.theme.DaylineTheme
+import com.dayline.app.ui.theme.moodPaletteFor
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +58,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.math.abs
 
 /** The Home timeline: the now node, the order, scrolling and the empty state. */
 class HomeTimelineTest {
@@ -168,6 +171,44 @@ class HomeTimelineTest {
         assertEquals(11f, ring.left.value + ring.width.value / 2 - row.left.value, 0.75f)
         val question = rule.onNodeWithText("How are you feeling now?").getUnclippedBoundsInRoot()
         assertEquals(question.top.value + question.height.value / 2, ring.top.value + ring.height.value / 2, 1.5f)
+    }
+
+    private fun assertPromptMatchesCardsAt(width: Dp) {
+        show(ui(listOf(entry(1, "First"), entry(2, "Second", LocalTime.of(9, 0)))), width = width)
+        val prompt = rule.onNodeWithTag("nowPrompt").getUnclippedBoundsInRoot()
+        rule.onAllNodesWithTag("entryCard").fetchSemanticsNodes().indices.forEach {
+            val card = rule.onAllNodesWithTag("entryCard")[it].getUnclippedBoundsInRoot()
+            assertEquals("start at $width", card.left.value, prompt.left.value, 0.5f)
+            assertEquals("end at $width", card.right.value, prompt.right.value, 0.5f)
+        }
+        // The card edge is where the 32dp gutter ends, inside the screen's 16dp margin.
+        assertEquals(48f, prompt.left.value, 0.5f)
+        assertEquals(width.value - 16f, prompt.right.value, 0.5f)
+    }
+
+    @Test
+    fun theNowPromptIsExactlyAsWideAsTheEntryCardsAt360dp() = assertPromptMatchesCardsAt(360.dp)
+
+    @Test
+    fun theNowPromptIsExactlyAsWideAsTheEntryCardsAt320dp() = assertPromptMatchesCardsAt(320.dp)
+
+    @Test
+    fun theFacesSitOnSoftMoodDiscs() {
+        show(ui(listOf(entry(1, "First"))))
+        val palette = moodPaletteFor(dark = false)
+        val image = rule.onRoot().captureToImage().toPixelMap()
+        val density = rule.density.density
+        moodNames.forEachIndexed { index, name ->
+            val face = rule.onNodeWithContentDescription("Check in: $name").getUnclippedBoundsInRoot()
+            // 18dp left of the face's centre: inside the 44dp disc, clear of the 26sp face.
+            val x = ((face.left.value + face.width.value / 2 - 18f) * density).toInt()
+            val y = ((face.top.value + face.height.value / 2) * density).toInt()
+            val expected = palette.of(index + 1).soft
+            val actual = image[x, y]
+            val distance =
+                abs(expected.red - actual.red) + abs(expected.green - actual.green) + abs(expected.blue - actual.blue)
+            assertTrue("$name disc: expected $expected but was $actual", distance < 0.06f)
+        }
     }
 
     @Test

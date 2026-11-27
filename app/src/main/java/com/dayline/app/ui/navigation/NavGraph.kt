@@ -15,10 +15,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,11 +140,16 @@ fun NavGraph(
             bottomBar = {
                 if (showBar) {
                     NotchedBottomBar(
-                        startTabs = {
-                            topLevelDestinations.take(2).forEach { Tab(it, currentDestination, navController) }
+                        labels = topLevelDestinations.map { stringResource(it.labelRes) },
+                        startTabs = { showAllLabels ->
+                            topLevelDestinations.take(2).forEach {
+                                Tab(it, currentDestination, navController, showAllLabels)
+                            }
                         },
-                        endTabs = {
-                            topLevelDestinations.drop(2).forEach { Tab(it, currentDestination, navController) }
+                        endTabs = { showAllLabels ->
+                            topLevelDestinations.drop(2).forEach {
+                                Tab(it, currentDestination, navController, showAllLabels)
+                            }
                         },
                     )
                 }
@@ -233,9 +235,13 @@ private fun RowScope.Tab(
     destination: TopLevelDestination,
     currentDestination: NavDestination?,
     navController: NavHostController,
+    showAllLabels: Boolean,
 ) {
-    NavigationBarItem(
+    BarTab(
+        label = stringResource(destination.labelRes),
+        icon = destination.icon,
         selected = currentDestination?.hierarchy?.any { it.route == destination.route } == true,
+        showAllLabels = showAllLabels,
         onClick = {
             navController.navigate(destination.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -243,8 +249,6 @@ private fun RowScope.Tab(
                 restoreState = true
             }
         },
-        icon = { Icon(destination.icon, contentDescription = null) },
-        label = { Text(stringResource(destination.labelRes)) },
     )
 }
 

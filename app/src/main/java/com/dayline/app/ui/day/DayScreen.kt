@@ -1,11 +1,11 @@
 package com.dayline.app.ui.day
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,24 +13,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,17 +37,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
@@ -59,24 +54,23 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
 import com.dayline.app.services
 import com.dayline.app.ui.common.CenteredRemainder
+import com.dayline.app.ui.common.DateHeader
 import com.dayline.app.ui.common.TimePickerDialog
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
 import com.dayline.app.ui.mood.MoodLevels
+import com.dayline.app.ui.theme.DaylineType
+import com.dayline.app.ui.theme.Spacing
+import com.dayline.app.ui.theme.moodPalette
 import kotlinx.coroutines.flow.Flow
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 private val MinTouchTarget = 48.dp
-private val ScreenPadding = 16.dp
-private val TopGap = 8.dp
-private val SectionGap = 16.dp
-private val SummaryGap = 4.dp
+private val MoodBandCorner = 16.dp
 
 /** Space kept clear at the bottom of the list for the + button. */
 private val FabClearance = 96.dp
@@ -132,7 +126,6 @@ private fun rememberDayViewModelFactory(date: LocalDate): ViewModelProvider.Fact
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Suppress("UnstableCollections") // The pending list holds a few items.
 @Composable
 fun DayContent(
@@ -155,17 +148,7 @@ fun DayContent(
         modifier = modifier.fillMaxSize(),
         // The navigation host already pads for the system bars.
         contentWindowInsets = WindowInsets(0),
-        topBar = {
-            TopAppBar(
-                title = { DayTitle(state.date) },
-                navigationIcon = {
-                    IconButton(onClick = actions.onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                },
-                windowInsets = WindowInsets(0),
-            )
-        },
+        topBar = { BackBar(actions.onBack) },
         floatingActionButton = {
             FloatingActionButton(onClick = actions.onNewEntry) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_entry))
@@ -175,32 +158,31 @@ fun DayContent(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             if (state.loaded && state.items.isEmpty()) {
-                // Nothing yet: the message is centered in the space below the card and the button.
+                // Nothing yet: the message is centered in the space below the date and the mood row.
                 CenteredRemainder(
                     bottomInset = FabClearance,
                     message = { EmptyDay() },
-                    modifier = Modifier.testTag("dayList").padding(horizontal = ScreenPadding),
+                    modifier = Modifier.testTag("dayList").padding(horizontal = Spacing.Md),
                 ) {
-                    Spacer(Modifier.height(TopGap))
-                    MoodCard(state, onClick = { showMoodPicker = true })
-                    Spacer(Modifier.height(SectionGap))
-                    AddCheckinButton(onClick = { showAddCheckin = true })
+                    DateHeader(state.date, Modifier.padding(bottom = Spacing.Md))
+                    MoodRow(state, { showMoodPicker = true }, { showAddCheckin = true })
                 }
             } else {
                 // Opens at the top in either order. The bottom padding clears the + button.
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().testTag("dayList"),
-                    contentPadding =
-                        PaddingValues(start = ScreenPadding, end = ScreenPadding, top = TopGap, bottom = FabClearance),
+                    contentPadding = PaddingValues(start = Spacing.Md, end = Spacing.Md, bottom = FabClearance),
                 ) {
-                    item { MoodCard(state, onClick = { showMoodPicker = true }, Modifier.padding(bottom = SectionGap)) }
+                    item { DateHeader(state.date, Modifier.padding(bottom = Spacing.Md)) }
                     item {
-                        AddCheckinButton(onClick = { showAddCheckin = true }, Modifier.padding(bottom = SectionGap))
+                        MoodRow(
+                            state = state,
+                            onChange = { showMoodPicker = true },
+                            onCheckIn = { showAddCheckin = true },
+                            modifier = Modifier.padding(bottom = Spacing.Md),
+                        )
                     }
-                    if (state.loaded) {
-                        item { Summary(state.items, Modifier.padding(bottom = SummaryGap)) }
-                        timelineItems(state.items, timeFormat, actions.timeline)
-                    }
+                    if (state.loaded) timelineItems(state.items, timeFormat, actions.timeline)
                 }
             }
         }
@@ -234,83 +216,89 @@ fun DayContent(
     }
 }
 
+/** A slim bar with only the back button; the date is a header of the list, below it. */
 @Composable
-private fun DayTitle(date: LocalDate) {
-    val locale = LocalConfiguration.current.locales[0]
-    val text =
-        remember(date, locale) {
-            DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(date)
+private fun BackBar(onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(MinTouchTarget).padding(start = Spacing.Xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
         }
-    Text(text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+    }
+}
+
+/**
+ * The day's mood and what to do with it, in one row: its face and name on a band tinted with the mood, with the
+ * source of the mood and the counts of the day as its caption, then a "Change" chip (set it for the day, or
+ * follow the latest check-in again) and a "Check in" chip (add a check-in).
+ */
+@Composable
+private fun MoodRow(
+    state: DayUi,
+    onChange: () -> Unit,
+    onCheckIn: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        MoodBand(state)
+        Row(
+            Modifier.padding(top = Spacing.Sm).testTag("dayMoodChips"),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+        ) {
+            AssistChip(onClick = onChange, label = { Text(stringResource(R.string.day_mood_change)) })
+            AssistChip(onClick = onCheckIn, label = { Text(stringResource(R.string.day_mood_checkin)) })
+        }
+    }
 }
 
 @Composable
-private fun MoodCard(
-    state: DayUi,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun MoodBand(state: DayUi) {
     val mood = state.dayMood?.let { MoodLevels.of(it) }
     val title = mood?.let { stringResource(it.nameRes) } ?: stringResource(R.string.day_mood_none)
-    val caption =
+    val source =
         when {
             mood == null -> stringResource(R.string.day_mood_none_hint)
             state.isExplicit -> stringResource(R.string.day_mood_set)
             else -> stringResource(R.string.day_mood_auto)
         }
-    val description = stringResource(R.string.day_mood_card_description, title, caption)
-    Card(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().testTag("dayMoodCard").semantics { contentDescription = description },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    val caption =
+        if (state.items.isEmpty()) source else stringResource(R.string.day_mood_caption, source, counts(state))
+    val description = stringResource(R.string.day_mood_row_description, title, caption)
+    val palette = moodPalette()
+    val tint = mood?.let { palette.of(it.level).soft } ?: MaterialTheme.colorScheme.surfaceContainerLow
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .testTag("dayMoodCard")
+            .clip(RoundedCornerShape(MoodBandCorner))
+            .background(tint)
+            .semantics { contentDescription = description }
+            .padding(Spacing.Md)
+            .heightIn(min = MinTouchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.Md),
     ) {
-        Row(
-            Modifier.padding(16.dp).heightIn(min = MinTouchTarget),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(text = mood?.emoji ?: "·", fontSize = 40.sp, modifier = Modifier.clearAndSetSemantics {})
-            Column(Modifier.clearAndSetSemantics {}) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    caption,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        Text(text = mood?.emoji ?: "·", fontSize = 36.sp, modifier = Modifier.clearAndSetSemantics {})
+        Column(Modifier.clearAndSetSemantics {}) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(caption, style = DaylineType.time, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-@Suppress("UnstableCollections")
+/** "3 entries · 5 check-ins": an entry's linked mood counts as a check-in. */
 @Composable
-private fun Summary(
-    items: List<DayItem>,
-    modifier: Modifier = Modifier,
-) {
-    val entries = items.count { it is DayItem.EntryItem }
-    val checkins = items.count { it is DayItem.MoodCheckinItem || (it is DayItem.EntryItem && it.moodLevel != null) }
-    Text(
-        text =
-            stringResource(
-                R.string.day_summary,
-                pluralStringResource(R.plurals.strip_entries, entries, entries),
-                pluralStringResource(R.plurals.day_checkin_count, checkins, checkins),
-            ),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier,
+private fun counts(state: DayUi): String {
+    val entries = state.items.count { it is DayItem.EntryItem }
+    val checkins =
+        state.items.count { it is DayItem.MoodCheckinItem || (it is DayItem.EntryItem && it.moodLevel != null) }
+    return stringResource(
+        R.string.day_summary,
+        pluralStringResource(R.plurals.strip_entries, entries, entries),
+        pluralStringResource(R.plurals.day_checkin_count, checkins, checkins),
     )
-}
-
-@Composable
-private fun AddCheckinButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = MinTouchTarget)) {
-        Text(stringResource(R.string.day_add_checkin))
-    }
 }
 
 @Composable

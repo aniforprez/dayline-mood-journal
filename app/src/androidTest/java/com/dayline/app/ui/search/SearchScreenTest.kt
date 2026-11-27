@@ -11,26 +11,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -161,16 +168,94 @@ class SearchScreenTest {
     }
 
     @Test
-    fun aResultShowsDateTimeMoodAndText() {
+    fun aResultShowsItsDayHeadingTimeMoodAndText() {
         state = SearchUi("cafe", listOf(result(1, "Café au lait with Sam", level = 4)), loaded = true)
         show()
-        val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()).format(day)
-        rule.onNodeWithText(date, substring = true).assertIsDisplayed()
+        rule.onNodeWithText(fullDate(day)).assertIsDisplayed()
         // 9:00 whether the device shows 9:00 AM or 09:00.
         rule.onNodeWithText("9:00", substring = true).assertIsDisplayed()
         rule.onNodeWithText("🙂").assertIsDisplayed()
         rule.onNodeWithContentDescription("Good mood").assertIsDisplayed()
         rule.onNodeWithText("Café au lait with Sam").assertIsDisplayed()
+    }
+
+    private fun fullDate(date: LocalDate) =
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault()).format(date)
+
+    @Test
+    fun resultsAreGroupedUnderOneHeadingPerDayInTheTimelineStyle() {
+        val earlier = day.minusDays(5)
+        state =
+            SearchUi(
+                "note",
+                listOf(
+                    result(1, "Evening note", date = day, time = LocalTime.of(20, 0)),
+                    result(2, "Morning note", date = day, time = LocalTime.of(9, 0)),
+                    result(3, "Old note", date = earlier, time = LocalTime.of(10, 0)),
+                ),
+                loaded = true,
+            )
+        show(Modifier.size(360.dp, 640.dp))
+        closeKeyboard()
+        rule.onAllNodesWithText(fullDate(day)).assertCountEquals(1)
+        rule.onAllNodesWithText(fullDate(earlier)).assertCountEquals(1)
+        val heading = rule.onNodeWithText(fullDate(day)).getUnclippedBoundsInRoot()
+        val evening = rule.onNodeWithText("Evening note", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val morning = rule.onNodeWithText("Morning note", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val oldHeading = rule.onNodeWithText(fullDate(earlier)).getUnclippedBoundsInRoot()
+        val old = rule.onNodeWithText("Old note", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(heading.bottom <= evening.top && evening.bottom <= morning.top)
+        assertTrue(morning.bottom <= oldHeading.top && oldHeading.bottom <= old.top)
+        // The time sits 4dp above its text.
+        val time = rule.onNodeWithText("9:00", substring = true, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(4f, (morning.top - time.bottom).value, 0.75f)
+    }
+
+    @Test
+    fun theDayHeadingOpensThatDay() {
+        state = SearchUi("note", listOf(result(1, "A note")), loaded = true)
+        show()
+        rule.onNodeWithText(fullDate(day)).performClick()
+        assertEquals(listOf(day), opened)
+    }
+
+    @Test
+    fun theFieldIsAFilledPillStarting4dpAfterTheBackTarget() {
+        show(Modifier.size(360.dp, 640.dp))
+        closeKeyboard()
+        val back = rule.onNodeWithContentDescription("Back").getUnclippedBoundsInRoot()
+        val field = rule.onNodeWithTag("searchField").getUnclippedBoundsInRoot()
+        assertEquals(48f, back.width.value, 0.5f)
+        assertEquals(4f, (field.left - back.right).value, 0.5f)
+        // Filled and borderless: the field's own background is not the page's.
+        val image = rule.onRoot().captureToImage().toPixelMap()
+        val density = rule.density.density
+        val middle = ((field.top.value + field.bottom.value) / 2 * density).toInt()
+        val inside = image[((field.left.value + 10f) * density).toInt(), middle]
+        val page = image[((field.left.value - 2f) * density).toInt(), middle]
+        assertTrue("field $inside is the page $page", inside != page)
+        // A pill: the corner of its box shows the page.
+        val corner = image[((field.left.value + 1f) * density).toInt(), ((field.top.value + 1f) * density).toInt()]
+        assertEquals(page, corner)
+    }
+
+    @Test
+    fun matchedWordsAreHighlightedInTheOriginalText() {
+        state = SearchUi("cafe sam", listOf(result(1, "Café au lait with Sam")), loaded = true)
+        show()
+        val node = rule.onNodeWithText("Café au lait with Sam", useUnmergedTree = true).fetchSemanticsNode()
+        val text = node.config[SemanticsProperties.Text]
+        val marked = text.single().spanStyles.filter { it.item.background != Color.Unspecified }
+        assertEquals(listOf(0 to 4, 18 to 21), marked.map { it.start to it.end })
+    }
+
+    @Test
+    fun anUnmatchedResultTextHasNoHighlight() {
+        state = SearchUi("zzz", listOf(result(1, "Café au lait")), loaded = true)
+        show()
+        val node = rule.onNodeWithText("Café au lait", useUnmergedTree = true).fetchSemanticsNode()
+        val text = node.config[SemanticsProperties.Text]
+        assertEquals(0, text.single().spanStyles.size)
     }
 
     @Test

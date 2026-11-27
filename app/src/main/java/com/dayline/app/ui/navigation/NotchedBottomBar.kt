@@ -1,6 +1,6 @@
 package com.dayline.app.ui.navigation
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -18,9 +18,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -28,13 +31,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dayline.app.R
+import com.dayline.app.ui.theme.Spacing
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
@@ -114,12 +122,16 @@ internal object NotchedBarShape : Shape {
 
 /**
  * The bottom bar: [startTabs] and [endTabs] either side of the notch. The bar's surface runs under the
- * navigation bar (gesture or 3-button) and its tabs sit above it.
+ * navigation bar (gesture or 3-button) and its tabs sit above it. [labels] are the names of all the tabs: when
+ * any of them would not fit on one line in its slot, at the current width and font size, the tabs are told so
+ * (`showAllLabels` false) and show a label only when selected.
  */
+@Suppress("UnstableCollections") // Four labels, which never change while the bar is shown.
 @Composable
 internal fun NotchedBottomBar(
-    startTabs: @Composable RowScope.() -> Unit,
-    endTabs: @Composable RowScope.() -> Unit,
+    labels: List<String>,
+    startTabs: @Composable RowScope.(showAllLabels: Boolean) -> Unit,
+    endTabs: @Composable RowScope.(showAllLabels: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -130,15 +142,59 @@ internal fun NotchedBottomBar(
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         CompositionLocalProvider(LocalDensity provides cappedDensity) {
-            Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+            val insets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+            BoxWithConstraints(Modifier.windowInsetsPadding(insets)) {
+                val slot = (maxWidth - BottomBarMetrics.GAP_WIDTH) / labels.size.coerceAtLeast(1)
+                val showAllLabels = allLabelsFit(labels, slot)
                 Row(Modifier.fillMaxWidth().height(BottomBarMetrics.BAR_HEIGHT)) {
-                    startTabs()
+                    startTabs(showAllLabels)
                     Spacer(Modifier.width(BottomBarMetrics.GAP_WIDTH))
-                    endTabs()
+                    endTabs(showAllLabels)
                 }
             }
         }
     }
+}
+
+/**
+ * Whether every one of [labels] fits on one line in a tab's [slot] (less the item's own side padding), measured
+ * at the density the bar is drawn with. All the labels are measured, not only the unselected ones, so the answer
+ * does not change from one tab to the next.
+ */
+@Suppress("UnstableCollections") // Four labels, which never change while the bar is shown.
+@Composable
+private fun allLabelsFit(
+    labels: List<String>,
+    slot: Dp,
+): Boolean {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelMedium
+    val available = with(LocalDensity.current) { (slot - Spacing.Xs * 2).toPx() }
+    return remember(labels, style, available, measurer) {
+        labels.all { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width <= available }
+    }
+}
+
+/**
+ * One tab of the bar. The label shows when [showAllLabels] or when selected; the tab's name always goes to
+ * TalkBack, shown or not.
+ */
+@Composable
+internal fun RowScope.BarTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    showAllLabels: Boolean,
+    onClick: () -> Unit,
+) {
+    NavigationBarItem(
+        selected = selected,
+        onClick = onClick,
+        icon = { Icon(icon, contentDescription = null) },
+        modifier = Modifier.semantics { contentDescription = label },
+        label = if (showAllLabels || selected) ({ Text(label, maxLines = 1) }) else null,
+        alwaysShowLabel = true,
+    )
 }
 
 /** The round + button that sits in the bar's cutout. */

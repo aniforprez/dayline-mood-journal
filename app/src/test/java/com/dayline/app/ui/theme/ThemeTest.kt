@@ -50,11 +50,11 @@ class ThemeTest {
     fun daylineTextPairsMeetContrast() {
         listOf(false, true).forEach { dark ->
             val scheme = colorSchemeFor(ColorTheme.DAYLINE, dark)
-            textPairs(scheme).forEach { (name, fg, bg) ->
+            (textPairs(scheme) + moodTextPairs(scheme, dark)).forEach { (name, fg, bg) ->
                 val ratio = contrast(fg, bg)
                 assertTrue("dark=$dark $name contrast $ratio < 4.5", ratio >= 4.5)
             }
-            outlinePairs(scheme).forEach { (name, fg, bg) ->
+            (outlinePairs(scheme) + moodDotPairs(scheme, dark)).forEach { (name, fg, bg) ->
                 val ratio = contrast(fg, bg)
                 assertTrue("dark=$dark $name contrast $ratio < 3.0", ratio >= 3.0)
             }
@@ -84,6 +84,24 @@ class ThemeTest {
             Triple("inverseOnSurface/inverseSurface", s.inverseOnSurface, s.inverseSurface),
             Triple("primary/background", s.primary, s.background),
         )
+
+    // Text on a mood's soft tint: an entry's text and its muted time on a card, a caption in the Day mood row.
+    private fun moodTextPairs(
+        s: ColorScheme,
+        dark: Boolean,
+    ) = (1..5).flatMap { level ->
+        val soft = moodPaletteFor(dark).of(level).soft
+        listOf(
+            Triple("onSurface/mood$level soft", s.onSurface, soft),
+            Triple("onSurfaceVariant/mood$level soft", s.onSurfaceVariant, soft),
+        )
+    } + Triple("onSurfaceVariant/surfaceContainer", s.onSurfaceVariant, s.surfaceContainer)
+
+    // A mood's strong colour is a dot on the page.
+    private fun moodDotPairs(
+        s: ColorScheme,
+        dark: Boolean,
+    ) = (1..5).map { Triple("mood$it strong/background", moodPaletteFor(dark).of(it).strong, s.background) }
 
     // Non-text UI boundaries only need 3:1.
     private fun outlinePairs(s: ColorScheme) = listOf(Triple("outline/background", s.outline, s.background))

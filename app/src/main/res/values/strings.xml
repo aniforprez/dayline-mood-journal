@@ -17,7 +17,6 @@
   <string name="mood_good">Good</string>
   <string name="mood_great">Great</string>
 
-  <string name="home_title">Today</string>
   <string name="home_feeling_now">How are you feeling now?</string>
   <string name="home_check_in_as">Check in: %1$s</string>
   <string name="home_checked_in">Checked in %1$s at %2$s</string>
@@ -33,7 +32,6 @@
   <string name="search_hint_body">Every word must appear. Use quotes for an exact phrase.</string>
   <string name="search_no_results_title">No entries found</string>
   <string name="search_no_results_body">Try a shorter or different word.</string>
-  <string name="search_result_when">%1$s · %2$s</string>
 
   <string name="strip_day_description">%1$s, %2$s, %3$s</string>
   <string name="strip_today_prefix">Today, %1$s</string>
@@ -69,14 +67,16 @@
     <item quantity="one">%d check-in</item>
     <item quantity="other">%d check-ins</item>
   </plurals>
-  <string name="day_mood_card_description">Mood for the day: %1$s, %2$s. Tap to change.</string>
+  <string name="day_mood_row_description">Mood for the day: %1$s, %2$s</string>
+  <string name="day_mood_caption">%1$s · %2$s</string>
+  <string name="day_mood_change">Change</string>
+  <string name="day_mood_checkin">Check in</string>
   <string name="day_mood_auto">auto · from last check-in</string>
   <string name="day_mood_set">set for the day</string>
   <string name="day_mood_none">No mood yet</string>
   <string name="day_mood_none_hint">Add a check-in or set one for the day</string>
   <string name="day_mood_picker_title">Mood for the day</string>
   <string name="day_mood_use_latest">Use latest check-in</string>
-  <string name="day_add_checkin">Add check-in</string>
   <string name="day_checkin_refused">No check-in added: that time is in the future</string>
   <string name="day_add_checkin_title">Add a check-in</string>
   <string name="day_add_checkin_time">Time: %1$s</string>

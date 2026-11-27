@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,14 +36,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -55,6 +51,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
 import com.dayline.app.services
 import com.dayline.app.ui.common.CenteredRemainder
+import com.dayline.app.ui.common.DateHeader
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
 import com.dayline.app.ui.day.TimelineActions
@@ -66,8 +63,6 @@ import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 private val ScreenPadding = 16.dp
 
@@ -238,8 +233,11 @@ private fun HomeHeader(
 ) {
     // The strip uses the full screen width; the heading pads itself.
     Column(modifier.padding(top = ScreenPadding, bottom = FeedGap)) {
-        Row(Modifier.padding(start = ScreenPadding, end = SearchButtonEndPadding, bottom = 20.dp)) {
-            Header(state.todayDate, Modifier.weight(1f))
+        DateHeader(
+            date = state.todayDate,
+            modifier = Modifier.padding(start = ScreenPadding, end = SearchButtonEndPadding, bottom = ScreenPadding),
+            isToday = true,
+        ) {
             IconButton(onClick = onSearch, Modifier.size(SearchButtonSize)) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.home_search))
             }
@@ -331,30 +329,6 @@ private fun ConfirmationSnackbars(
                 snackbarHostState.showSnackbar(message, undoLabel, duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) currentOnUndo(confirmation.checkinId)
         }
-    }
-}
-
-@Composable
-private fun Header(
-    date: LocalDate,
-    modifier: Modifier = Modifier,
-) {
-    val locale = LocalConfiguration.current.locales[0]
-    val dateText =
-        remember(date, locale) {
-            DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(date)
-        }
-    Column(modifier) {
-        Text(
-            text = stringResource(R.string.home_title),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            text = dateText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

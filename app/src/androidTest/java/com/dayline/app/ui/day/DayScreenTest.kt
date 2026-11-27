@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
@@ -13,23 +14,29 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.dayline.app.data.DeletedEntry
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
+import com.dayline.app.ui.theme.moodPaletteFor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -42,6 +49,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import kotlin.math.abs
 
 class DayScreenTest {
     @get:Rule
@@ -162,9 +170,9 @@ class DayScreenTest {
     }
 
     @Test
-    fun theEmptyMessageIsCenteredInTheSpaceBelowTheAddCheckinButton() {
+    fun theEmptyMessageIsCenteredInTheSpaceBelowTheMoodRowChips() {
         show(modifier = Modifier.size(360.dp, 640.dp))
-        val button = rule.onNodeWithText("Add check-in").getUnclippedBoundsInRoot()
+        val button = rule.onNodeWithTag("dayMoodChips").getUnclippedBoundsInRoot()
         val list = rule.onNodeWithTag("dayList").getUnclippedBoundsInRoot()
         val message = rule.onNodeWithTag("emptyDay").getUnclippedBoundsInRoot()
         // The list keeps 96dp clear below for the + button.
@@ -191,12 +199,91 @@ class DayScreenTest {
     }
 
     @Test
-    fun theDayHasNoNowNodeAndKeepsItsMoodCardAndAddCheckin() {
+    fun theDayHasNoNowNodeAndOneMoodRowWithChangeAndCheckInChips() {
         show(ui(items = listOf(entry(1, "Went for a run."))))
         rule.onAllNodesWithTag("nowNode").assertCountEquals(0)
         rule.onNodeWithText("How are you feeling now?").assertDoesNotExist()
         rule.onNodeWithTag("dayMoodCard").assertIsDisplayed()
-        rule.onNodeWithText("Add check-in").assertIsDisplayed()
+        rule.onNodeWithText("Change").assertIsDisplayed()
+        rule.onNodeWithText("Check in").assertIsDisplayed()
+        // The separate button and the separate counts line are gone.
+        rule.onNodeWithText("Add check-in").assertDoesNotExist()
+        rule.onAllNodesWithTag("daySummary").assertCountEquals(0)
+    }
+
+    @Test
+    fun theMoodRowHoldsTheCountsInItsCaption() {
+        val items =
+            listOf(
+                entry(1, "Went for a run.", LocalTime.of(8, 0), mood = 4),
+                entry(2, "Lunch.", LocalTime.of(12, 0)),
+                DayItem.MoodCheckinItem(3, 2, LocalTime.of(15, 0), null),
+            )
+        show(ui(items = items, mood = 2))
+        val caption = "Low, auto · from last check-in · 2 entries · 2 check-ins"
+        rule.onNodeWithTag("dayMoodCard").assertContentDescriptionContains(caption, substring = true)
+    }
+
+    @Test
+    fun theMoodRowIsTintedWithTheDayMood() {
+        show(ui(mood = 4), modifier = Modifier.size(360.dp, 640.dp))
+        val band = rule.onNodeWithTag("dayMoodCard").getUnclippedBoundsInRoot()
+        val image = rule.onRoot().captureToImage().toPixelMap()
+        val density = rule.density.density
+        // Inside the band's top padding, clear of the corner arc and of the face.
+        val x = ((band.left.value + 24f) * density).toInt()
+        val y = ((band.top.value + 3f) * density).toInt()
+        val expected = moodPaletteFor(dark = false).of(4).soft
+        val actual = image[x, y]
+        val distance =
+            abs(expected.red - actual.red) + abs(expected.green - actual.green) + abs(expected.blue - actual.blue)
+        assertTrue("expected $expected but was $actual", distance < 0.06f)
+    }
+
+    /** The header is one merged heading; its parts are looked up in the unmerged tree. */
+    private fun headerText(text: String) = rule.onNodeWithText(text, useUnmergedTree = true)
+
+    @Test
+    fun theHeaderIsASlimBackBarAboveTheDateLedHeader() {
+        show(ui(), modifier = Modifier.size(360.dp, 640.dp))
+        val back = rule.onNodeWithContentDescription("Back").assertIsDisplayed().getUnclippedBoundsInRoot()
+        // 2026-11-23 is a Monday.
+        val number = headerText("23").assertIsDisplayed().getUnclippedBoundsInRoot()
+        headerText("Monday").assertIsDisplayed()
+        headerText("November 2026").assertIsDisplayed()
+        assertTrue("back bar is ${back.height} tall", back.height <= 48.dp)
+        assertTrue(number.top >= back.bottom)
+        // The long date no longer runs across a bar.
+        rule.onNodeWithText("Monday, November 23, 2026").assertDoesNotExist()
+        rule.onNodeWithText("Monday, November 23, 2026", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun theHeaderStillFitsAt320dpAndFontScale2AndScrollsWithTheList() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                    DayContent(
+                        state = ui(items = listOf(entry(1, "Long walk after lunch. ".repeat(10))), mood = 3),
+                        pendingDeletions = emptyList(),
+                        refusals = emptyFlow(),
+                        actions = DayActions(),
+                        clock = clock,
+                        modifier = Modifier.size(320.dp, 480.dp),
+                    )
+                }
+            }
+        }
+        rule.onNodeWithContentDescription("Back").assertIsDisplayed()
+        val number = headerText("23").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val weekday = headerText("Monday").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(weekday.left >= number.right && weekday.right <= 320.dp)
+        // The date header is part of the list: scrolling the list moves it away.
+        rule.onNodeWithTag("dayList").performScrollToNode(hasText("Long walk after lunch.", substring = true))
+        val after = rule.onAllNodesWithText("23", useUnmergedTree = true).fetchSemanticsNodes()
+        val moved = after.isEmpty() || headerText("23").getUnclippedBoundsInRoot().top < number.top
+        assertTrue("the header stayed put", moved)
     }
 
     @Test
@@ -230,9 +317,11 @@ class DayScreenTest {
     }
 
     @Test
-    fun theMoodCardHasATouchTargetOfAtLeast48dp() {
+    fun theMoodRowAndItsChipsHaveTouchTargetsOfAtLeast48dp() {
         show()
         rule.onNodeWithTag("dayMoodCard").assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithText("Change").assertTouchHeightIsEqualTo(48.dp)
+        rule.onNodeWithText("Check in").assertTouchHeightIsEqualTo(48.dp)
     }
 
     @Test
@@ -241,12 +330,12 @@ class DayScreenTest {
         var cleared = 0
         show(actions = DayActions(onSetDayMood = { set += it }, onClearDayMood = { cleared++ }))
 
-        rule.onNodeWithTag("dayMoodCard").performClick()
+        rule.onNodeWithText("Change").performClick()
         moodNames.forEach { rule.onNodeWithContentDescription(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp) }
         rule.onNodeWithContentDescription("Great").performClick()
         assertEquals(listOf(5), set)
 
-        rule.onNodeWithTag("dayMoodCard").performClick()
+        rule.onNodeWithText("Change").performClick()
         rule.onNodeWithText("Use latest check-in").performClick()
         assertEquals(1, cleared)
         rule.onNodeWithText("Use latest check-in").assertDoesNotExist()
@@ -257,7 +346,7 @@ class DayScreenTest {
         val added = mutableListOf<Pair<Int, LocalTime?>>()
         show(actions = DayActions(onAddCheckin = { level, time -> added += level to time }))
 
-        rule.onNodeWithText("Add check-in").performClick()
+        rule.onNodeWithText("Check in").performClick()
         rule.onNodeWithText("Add").assertIsNotEnabled()
         rule.onNodeWithContentDescription("Good").performClick()
         rule.onNodeWithText("Add").assertIsEnabled().performClick()

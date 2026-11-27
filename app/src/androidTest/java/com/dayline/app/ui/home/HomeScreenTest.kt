@@ -1,11 +1,14 @@
 package com.dayline.app.ui.home
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -26,6 +30,7 @@ import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
@@ -33,6 +38,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.domain.DayOverview
@@ -43,6 +49,7 @@ import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.settings.TimelineOrder
 import com.dayline.app.ui.theme.DaylineTheme
+import com.dayline.app.ui.theme.moodPaletteFor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -53,6 +60,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.math.abs
 
 class HomeScreenTest {
     @get:Rule
@@ -107,6 +115,8 @@ class HomeScreenTest {
         liveState = state
         rule.setContent {
             DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                capturedScheme =
+                    Scheme(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primaryContainer)
                 HomeContent(
                     state = liveState,
                     confirmations = confirmations,
@@ -131,6 +141,123 @@ class HomeScreenTest {
         rule.onNodeWithContentDescription("Search").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         rule.onNodeWithContentDescription("Search").performClick()
         assertEquals(1, searches)
+    }
+
+    /** The header is one merged heading; its parts are looked up in the unmerged tree. */
+    private fun headerText(text: String) = rule.onNodeWithText(text, useUnmergedTree = true)
+
+    @Test
+    fun theHeaderLeadsWithABigDayNumberBesideTheWeekdayAndMonth() {
+        show(modifier = Modifier.size(360.dp, 640.dp))
+        // 2026-11-23 is a Monday.
+        val number = headerText("23").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val weekday = headerText("Monday").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val month = headerText("November 2026").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(weekday.left >= number.right)
+        assertTrue(month.top >= weekday.bottom - 1.dp)
+        // It replaces the old "Today" title and date line.
+        rule.onNodeWithText("Today").assertDoesNotExist()
+        rule.onNodeWithText("Monday, November 23, 2026").assertDoesNotExist()
+        // The big number is the big type: 64sp.
+        assertTrue("number is ${number.height}", number.height >= 60.dp)
+    }
+
+    @Test
+    fun theHeaderIsOneHeadingThatTalkBackReadsAsTodayWithTheFullDate() {
+        show()
+        val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        rule.onNode(hasContentDescription("Today, Monday, November 23, 2026") and heading).assertExists()
+    }
+
+    @Test
+    fun searchSitsOnTheRightOfTheHeaderRow() {
+        show(modifier = Modifier.size(360.dp, 640.dp))
+        val search = rule.onNodeWithContentDescription("Search").getUnclippedBoundsInRoot()
+        val number = headerText("23").getUnclippedBoundsInRoot()
+        assertTrue(search.left > number.right)
+        // The icon is on the screen's 16dp margin: the 48dp button ends 4dp short of the edge.
+        assertEquals(360f - 4f, search.right.value, 0.5f)
+        // And level with the day number, in the same row.
+        assertTrue(search.top < number.bottom)
+    }
+
+    @Test
+    fun theHeaderStillFitsAt320dpAndFontScale2AndScrollsWithTheList() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                    HomeContent(
+                        state = ui(items = listOf(entry(1, "Slept well."), entry(2, "Lunch.", LocalTime.of(12, 0)))),
+                        confirmations = emptyFlow(),
+                        pendingDeletions = emptyList(),
+                        onDayClick = {},
+                        onCheckIn = {},
+                        onUndo = {},
+                        actions = TimelineActions(),
+                        onUndoDelete = {},
+                        onDismissDelete = {},
+                        onSearch = {},
+                        modifier = Modifier.size(320.dp, 480.dp),
+                    )
+                }
+            }
+        }
+        val list = rule.onNodeWithTag("homeList")
+        // The list opens at the bottom, so the header is not on screen until it is scrolled to.
+        list.performScrollToNode(hasText("23") or hasContentDescription("Today, ", substring = true))
+        val number = headerText("23").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val weekday = headerText("Monday").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val search = rule.onNodeWithContentDescription("Search").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("weekday ${weekday.right} runs into search ${search.left}", weekday.right <= search.left)
+        assertTrue(number.right <= weekday.left)
+        assertTrue(search.right <= 320.dp)
+        assertTrue(weekday.left >= 0.dp)
+    }
+
+    @Test
+    fun todaysCellInTheStripIsTintedWithTheDayMood() {
+        val moods = listOf(null, null, null, null, null, 2, 4)
+        show(ui(week = week(moods = moods)), modifier = Modifier.size(360.dp, 640.dp))
+        val palette = moodPaletteFor(dark = false)
+        assertSame(palette.of(4).soft, highlightPixel(6), "today with a mood")
+        // Another day's cell has no tint of its own, whatever its mood.
+        assertSame(capturedScheme.background, highlightPixel(5), "yesterday")
+    }
+
+    @Test
+    fun todaysCellKeepsTheDefaultTintWithoutADayMood() {
+        show(ui(), modifier = Modifier.size(360.dp, 640.dp))
+        assertSame(capturedScheme.primaryContainer, highlightPixel(6), "today without a mood")
+    }
+
+    private class Scheme(
+        val background: Color,
+        val primaryContainer: Color,
+    )
+
+    /** The colours of the theme the last [show] drew with. */
+    private var capturedScheme = Scheme(Color.Unspecified, Color.Unspecified)
+
+    /** The colour of a cell's highlight at its left edge, level with its middle, clear of its content. */
+    private fun highlightPixel(index: Int): Color {
+        val highlight =
+            rule.onAllNodes(hasTestTag("dayHighlight"), useUnmergedTree = true)[index].getUnclippedBoundsInRoot()
+        val image = rule.onRoot().captureToImage().toPixelMap()
+        val density = rule.density.density
+        val x = ((highlight.left.value + 4f) * density).toInt()
+        val y = ((highlight.top.value + highlight.bottom.value) / 2 * density).toInt()
+        return image[x, y]
+    }
+
+    private fun assertSame(
+        expected: Color,
+        actual: Color,
+        message: String,
+    ) {
+        val distance =
+            abs(expected.red - actual.red) + abs(expected.green - actual.green) + abs(expected.blue - actual.blue)
+        assertTrue("$message: expected $expected but was $actual", distance < 0.06f)
     }
 
     /** What the view model holds: read by the screen, changed by Undo and by a snackbar timing out. */

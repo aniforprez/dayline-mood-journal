@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -29,7 +32,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
@@ -44,6 +49,7 @@ import com.dayline.app.ui.navigation.BottomBarMetrics
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
+import com.dayline.app.ui.theme.moodPaletteFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +64,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.abs
 
 class CalendarScreenTest {
     @get:Rule
@@ -293,7 +300,8 @@ class CalendarScreenTest {
     fun theLastContentClearsThePlusButton() {
         state = ui(items = (1..12).map { entry(it.toLong(), "Entry $it", LocalTime.of(6 + it, 0)) })
         show()
-        rule.onNodeWithTag("calendarList").performScrollToNode(hasText("Entry 12"))
+        // The month header, the grid, the day's heading and 12 entries: scroll to the very end.
+        rule.onNodeWithTag("calendarList").performScrollToIndex(14)
         val list = rule.onNodeWithTag("calendarList").getUnclippedBoundsInRoot()
         val last = rule.onNodeWithText("Entry 12").getUnclippedBoundsInRoot()
         val clear = list.bottom - BottomBarMetrics.BUTTON_PROTRUSION + 0.5.dp
@@ -340,6 +348,43 @@ class CalendarScreenTest {
         rule.waitForIdle()
         assertEquals("Write entry", clickLabel(emptyDay))
         assertEquals("Select", clickLabel(busyDay))
+    }
+
+    @Test
+    fun theSelectedDaysTimelineShowsNoMoodColours() {
+        val items =
+            listOf(
+                DayItem.MoodCheckinItem(2, 4, LocalTime.of(7, 0), null),
+                DayItem.EntryItem(entry(1, "Walked", LocalTime.of(8, 0)).entry, 5),
+            )
+        state = ui(items = items)
+        show()
+        rule.onNodeWithTag("calendarList").performScrollToNode(hasTestTag("entryCard"))
+        val palette = moodPaletteFor(dark = false)
+        val image = rule.onRoot().captureToImage().toPixelMap()
+        val density = rule.density.density
+        val nodes = rule.onAllNodes(hasTestTag("timelineNode"), useUnmergedTree = true)
+        val disc = nodes[0].getUnclippedBoundsInRoot()
+        val dot = nodes[1].getUnclippedBoundsInRoot()
+
+        fun at(
+            x: Float,
+            y: Float,
+        ) = image[(x * density).toInt(), (y * density).toInt()]
+
+        // The disc is read 1.5dp inside its left edge, where a soft disc would show its colour.
+        fun isMood(color: Color) =
+            (1..5).any { level ->
+                listOf(palette.of(level).soft, palette.of(level).strong).any {
+                    abs(it.red - color.red) + abs(it.green - color.green) + abs(it.blue - color.blue) < 0.06f
+                }
+            }
+        val discMiddle = (disc.top.value + disc.bottom.value) / 2
+        assertFalse("check-in node is tinted", isMood(at(disc.left.value + 1.5f, discMiddle)))
+        val dotMiddle = (dot.top.value + dot.bottom.value) / 2
+        assertFalse("entry dot is mood coloured", isMood(at((dot.left.value + dot.right.value) / 2, dotMiddle)))
+        val card = rule.onNodeWithTag("entryCard").getUnclippedBoundsInRoot()
+        assertFalse("entry card is tinted", isMood(at(card.left.value + 20f, card.top.value + 3f)))
     }
 
     @Test
