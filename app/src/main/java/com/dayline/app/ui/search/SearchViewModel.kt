@@ -1,5 +1,6 @@
 package com.dayline.app.ui.search
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.createSavedStateHandle
@@ -10,6 +11,7 @@ import com.dayline.app.data.db.SearchResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -48,7 +50,17 @@ class SearchViewModel(
     search: (String) -> Flow<List<SearchResult>>,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
-    private val query = savedState.getStateFlow(QUERY_KEY, "")
+    /**
+     * What the search field shows. A Compose state that [setQuery] changes at once, so the field is never given
+     * back an older value (that would reset its text, cursor and IME composition and lose or reorder fast typing).
+     * It starts from the saved query, so it survives process death too.
+     */
+    val query: String get() = queryState.value
+
+    private val queryState = mutableStateOf(savedState.get<String>(QUERY_KEY).orEmpty())
+
+    /** The same query as a flow, for the search pipeline; it is never what the field is bound to. */
+    private val queries = MutableStateFlow(queryState.value)
 
     /** The last answer. The upstream stops while the screen is away, so this seeds it when it comes back. */
     private var lastFound: Found? = null
@@ -59,8 +71,8 @@ class SearchViewModel(
      */
     private val queriesToSearch: Flow<String> =
         merge(
-            query.take(1),
-            query.drop(1).debounce { if (it.isBlank()) 0L else DEBOUNCE_MILLIS },
+            queries.take(1),
+            queries.drop(1).debounce { if (it.isBlank()) 0L else DEBOUNCE_MILLIS },
         )
 
     private val found: Flow<Found?> =
@@ -69,15 +81,18 @@ class SearchViewModel(
             .onStart<Found?> { emit(lastFound) }
 
     val state: StateFlow<SearchUi> =
-        combine(query, found) { q, latest ->
+        combine(queries, found) { q, latest ->
             SearchUi(q, latest?.results.orEmpty(), loaded = latest?.query == q)
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            SearchUi(query.value, emptyList(), loaded = false),
+            SearchUi(queries.value, emptyList(), loaded = false),
         )
 
     fun setQuery(text: String) {
+        // The field's own state first, so it already has the text when it next draws; then the rest.
+        queryState.value = text
+        queries.value = text
         savedState[QUERY_KEY] = text
     }
 

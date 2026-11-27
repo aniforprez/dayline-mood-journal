@@ -184,6 +184,29 @@ class SearchViewModelTest {
             assertEquals(listOf("Moved house"), restored.ui.texts())
         }
 
+    /**
+     * What the field shows is a state the view model changes the moment a character is typed, with no flow,
+     * dispatcher or collector between: a value that comes back later resets the text, the cursor and an IME's
+     * composition, and fast typing is lost or reordered.
+     */
+    @Test
+    fun theTypedQueryIsInTheFieldsStateAtOnceWithNothingRunning() {
+        val handle = SavedStateHandle()
+        val vm = SearchViewModel(fakeSearch, handle)
+        assertEquals("", vm.query)
+        vm.setQuery("r")
+        vm.setQuery("ri")
+        vm.setQuery("riv")
+        assertEquals("riv", vm.query)
+        assertEquals("riv", handle.get<String>(SearchViewModel.QUERY_KEY))
+    }
+
+    @Test
+    fun theFieldsStateStartsFromTheSavedQuery() {
+        val vm = SearchViewModel(fakeSearch, SavedStateHandle(mapOf(SearchViewModel.QUERY_KEY to "moved")))
+        assertEquals("moved", vm.query)
+    }
+
     @Test
     fun resultsAreStillThereWhenTheScreenComesBackAfterTheUpstreamStopped() =
         runTest {

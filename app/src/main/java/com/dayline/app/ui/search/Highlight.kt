@@ -43,7 +43,8 @@ fun highlightRanges(
     } else {
         val matches = parts.flatMap { matchesOf(normalized.text, it) }
         val ranges = merge(matches.mapNotNull { original(it, normalized) })
-        merge(ranges.map { wholeClusters(shown, it) })
+        val clusters = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(shown) }
+        merge(ranges.map { wholeClusters(clusters, it) })
     }
 }
 
@@ -54,13 +55,14 @@ private fun shownPrefix(text: String): String {
     return text.substring(0, end)
 }
 
-/** [range] widened to whole grapheme clusters of [text], so a skin tone or a ZWJ sequence is marked whole. */
+/**
+ * [range] widened to whole grapheme clusters, so a skin tone or a ZWJ sequence is marked whole. [clusters] is one
+ * iterator, set on the text once for all the ranges.
+ */
 private fun wholeClusters(
-    text: String,
+    clusters: BreakIterator,
     range: TextRange,
 ): TextRange {
-    val clusters = BreakIterator.getCharacterInstance(Locale.ROOT)
-    clusters.setText(text)
     val start = if (clusters.isBoundary(range.start)) range.start else clusters.preceding(range.start)
     val end = if (clusters.isBoundary(range.end)) range.end else clusters.following(range.end)
     return TextRange(start, end)

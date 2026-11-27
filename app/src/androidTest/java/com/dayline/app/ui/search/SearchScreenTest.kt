@@ -2,6 +2,7 @@ package com.dayline.app.ui.search
 
 import android.app.Activity
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import android.view.View
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -41,11 +43,13 @@ import androidx.compose.ui.unit.width
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.data.db.EntryEntity
@@ -56,6 +60,7 @@ import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import com.dayline.app.ui.theme.searchMarkFor
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -290,6 +295,54 @@ class SearchScreenTest {
         rule.onNodeWithTag("searchField").performTextInput("caf")
         assertEquals("caf", typed.last())
         rule.onNodeWithTag("searchField").assertTextContains("caf")
+    }
+
+    /**
+     * The real view model behind the real route, typed into key by key as fast as the instrumentation can send
+     * (no waiting for the screen between keys), the way a quick typist or a swipe keyboard does. The field must
+     * keep every character, in order. (An IME composition itself cannot be driven from a test without a real
+     * IME; the same fast path is what scrambled it, and it is checked by hand with `adb shell input text`.)
+     */
+    @Test
+    fun fastTypingThroughTheRealViewModelKeepsEveryCharacterInOrder() {
+        val viewModel = SearchViewModel({ flowOf(emptyList()) }, SavedStateHandle())
+        rule.setContent {
+            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                SearchRoute(onBack = {}, onOpenDay = {}, viewModel = viewModel)
+            }
+        }
+        rule.onNodeWithTag("searchField").assertIsFocused()
+        val typed = "river dentist walk by the lake"
+        // The same `input text` command as adb: its key events arrive back to back, not one per frame.
+        val shell =
+            InstrumentationRegistry
+                .getInstrumentation()
+                .uiAutomation
+                .executeShellCommand("input text ${typed.replace(" ", "%s")}")
+        ParcelFileDescriptor.AutoCloseInputStream(shell).use { it.readBytes() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("searchField").assertTextEquals(typed)
+        assertEquals(typed, viewModel.state.value.query)
+    }
+
+    /**
+     * Several inputs with the screen's frame clock stopped between them, so the view model's answer cannot come
+     * back before the next key: the field must be bound to a state that already has what was typed.
+     */
+    @Test
+    fun typingSeveralTimesBeforeTheScreenHasRecomposedKeepsEverything() {
+        val viewModel = SearchViewModel({ flowOf(emptyList()) }, SavedStateHandle())
+        rule.setContent {
+            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                SearchRoute(onBack = {}, onOpenDay = {}, viewModel = viewModel)
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        listOf("riv", "er", " dent", "ist").forEach { rule.onNodeWithTag("searchField").performTextInput(it) }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("searchField").assertTextEquals("river dentist")
     }
 
     @Test

@@ -82,7 +82,9 @@ fun SearchRoute(
     viewModel: SearchViewModel = viewModel(factory = rememberSearchViewModelFactory()),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    SearchContent(state, { viewModel.setQuery(it) }, onOpenDay, onBack, modifier)
+    // The field shows the view model's own state, which has what was typed the moment it was typed; the flow's
+    // copy of the query comes back later and is only for the results.
+    SearchContent(state.copy(query = viewModel.query), { viewModel.setQuery(it) }, onOpenDay, onBack, modifier)
 }
 
 @Composable
