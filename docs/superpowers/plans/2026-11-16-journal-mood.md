@@ -802,6 +802,94 @@ git commit -m "feat: app shortcut, quick-settings tile and onboarding"
 
 ---
 
+### Task 13a: Reminder notification actions
+
+Added 2026-11-28 at the user's request. Builds on the reminder (Task 10), the lock (Task 11) and the deep links (Task 13).
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/reminder/{ReminderActions,QuickReplyReceiver}.kt`
+- Create: `app/src/main/java/com/dayline/app/ui/quickmood/{QuickMoodActivity,QuickMoodSheet}.kt`
+- Modify: `reminder/ReminderReceiver.kt` (add the actions), `AndroidManifest.xml` (receiver, activity)
+- Test: `app/src/test/java/com/dayline/app/reminder/QuickReplyReceiverTest.kt`, `app/src/androidTest/java/com/dayline/app/ui/quickmood/QuickMoodSheetTest.kt`
+
+**Interfaces:**
+- Consumes: `JournalRepository.addEntry` and `addCheckin`, an injected `Clock`, `SettingsStore`.
+- Produces: `ReminderActions.build(context): List<NotificationCompat.Action>`; `QuickMoodActivity`, reused by Task 13b's widgets.
+
+- [ ] **Step 1: Write the failing tests**
+
+- **Inline reply ("Write"):**
+  - The reminder notification has a "Write" action with a `RemoteInput`. A reply saves one entry for today, using the clock's date and time from one reading, with no check-in.
+  - Afterwards the notification updates to "Saved" and is then dismissed.
+  - A blank or whitespace-only reply saves nothing and leaves the notification as it was.
+  - Two replies to the same notification save two entries. The receiver never saves the same reply twice.
+  - The reply text never appears in the notification, and nor does any entry text.
+- **Mood ("How are you feeling?"):**
+  - A second action opens `QuickMoodActivity`. It is a small dialog-styled sheet with the five faces and nothing from the journal.
+  - Tapping a face adds a check-in for now, like Home's now prompt. It never sets the day mood. The sheet closes with "Checked in 🙂 at 20:00".
+  - Back or a tap outside closes it without writing.
+- **Lock:**
+  - Neither action opens the app or passes through the app lock. Both only write and show no data.
+  - On API 31+ both actions use `setAuthenticationRequired(true)`, so the phone must be unlocked to use them from the lock screen.
+  - Tapping the notification body still opens the editor through the lock gate (Task 10).
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement.** The reply runs in a `BroadcastReceiver` with `goAsync()`, so the write finishes before the receiver returns. The mood action's `PendingIntent` is immutable. The reply's must be mutable for `RemoteInput`, with an explicit component. All strings go in `strings.xml`. Screenshots: the notification expanded with both actions, the inline reply field, and the mood sheet in light and dark.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit** `feat: write and mood actions on the reminder`
+
+---
+
+### Task 13b: Home screen widgets
+
+Added 2026-11-28 at the user's request. Five widgets, built with Jetpack Glance (`androidx.glance:glance-appwidget`, `glance-material3`; tests with `glance-appwidget-testing`).
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/widget/{WriteWidget,MoodWidget,WeekWidget,TodayWidget,MoodWriteWidget,WidgetData,WidgetUpdater,WidgetTheme}.kt`, one `GlanceAppWidgetReceiver` per widget
+- Create: `app/src/main/res/xml/widget_*.xml` (provider info: sizes, resize modes, previews)
+- Modify: `AndroidManifest.xml`, `gradle/libs.versions.toml`, `app/build.gradle.kts`, `data/JournalRepository.kt` (call `WidgetUpdater` after writes)
+- Test: `app/src/test/java/com/dayline/app/widget/*Test.kt`
+
+**Interfaces:**
+- Consumes: `JournalRepository`, `DayOverviewBuilder` (Task 3), `DeepLinks` (Task 13), `QuickMoodActivity` (Task 13a), `SettingsStore` (`lockEnabled`), the Task 9a mood colours.
+- Produces: `WidgetData.load(today): WidgetSnapshot` (pure mapping, unit-tested), and `WidgetUpdater.refreshAll()`, called after every repository write, at midnight, and when the lock setting changes.
+
+- [ ] **Step 1: Write the failing tests**
+
+- **Write (1x1):** a pen button that opens the editor for today through the lock gate, using the same `DeepLinks.newEntryIntent` as the shortcut.
+- **Mood check-in (4x1):** today's effective mood plus five faces. A face adds a check-in for now, with no app launch and no lock, as in Task 13a. The widget then shows the new mood.
+- **Week strip (4x1):** the last seven days ending today, with the mood emoji and entry pips, like Home's strip and with the neutral pip colour. Tapping a day opens that Day screen through the lock gate.
+- **Today's entries (4x2, resizable):** today's timeline with times and first lines, plus check-in faces. Tapping an entry opens it in the editor, and tapping the header opens Home, both through the lock gate. With no entries it shows a calm empty state with a Write button.
+- **Mood + write (1x2: one cell wide, two tall):** the top cell shows today's mood face and opens `QuickMoodActivity`. The bottom cell is a pen that opens the editor for today.
+- **App lock on:** every widget hides all journal and mood data: no mood, no pips and no text. Only the actions stay. Today's entries shows "Open Dayline to see today", and its tap goes through the lock gate.
+- **Freshness:** writing an entry or check-in in the app, the notification or a widget refreshes every widget. "Today" rolls over at midnight.
+- **Look:** Material 3 colours via Glance, dynamic on API 31+, light and dark. Corners follow the system widget radius. Every widget has a preview in the picker, and every tappable element has a content description.
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement.** The widgets read the database directly through the repository (no network, no extra storage), and Glance state holds no journal data. Screenshots: each widget on the home screen in light and dark, and with the lock on.
+
+- [ ] **Step 4: Run tests to verify they pass**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit** `feat: home screen widgets`
+
+---
+
 ### Task 14: Writeaday converter (separate plan)
 
 A standalone desktop command-line tool that reads a Writeaday `.realm` backup and writes a Dayline JSON backup (Task 12's format, `version = 1`). The user then imports that file in the app, and the import merges. The tool has its own Gradle build and is **not** included in the app's `settings.gradle.kts`. That keeps the app on the latest Kotlin.
