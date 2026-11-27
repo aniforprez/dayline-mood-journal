@@ -4,7 +4,7 @@
 
 **Goal:** build an Android journal + mood tracker that replaces Writeaday, local-first and free.
 
-**Architecture:** native Kotlin + Jetpack Compose, Room for storage, a repository over DAOs, one ViewModel per screen, and a single-activity nav host. The app has no Realm dependency. Writeaday data comes in through a separate desktop converter (`tools/writeaday-converter/`, Task 14) that turns a `.realm` file into a Dayline JSON backup, which the app then merges in.
+**Architecture:** native Kotlin + Jetpack Compose, Room for storage, a repository over DAOs, one ViewModel per screen, and a single-activity nav host. The app has no Realm dependency. Writeaday data comes in through a separate desktop converter (`tools/writeaday-converter/`, Task 16) that turns a `.realm` file into a Dayline JSON backup, which the app then merges in.
 
 **Tech stack:** Kotlin, Jetpack Compose (BOM), Navigation Compose, Room + KSP, Material 3, ViewModel + Coroutines/Flow, Jetpack DataStore (Preferences), androidx.biometric, AlarmManager (platform), kotlinx.serialization (JSON backup), ktlint + detekt + Android lint. Tests: JUnit, Robolectric, kotlinx-coroutines-test, Turbine, Compose UI test. Converter only (separate build): Realm Kotlin (Infomaniak fork) on the JVM.
 
@@ -14,7 +14,7 @@
 
 - Package: `com.dayline.app`; app name **Dayline**.
 - minSdk 26, compileSdk/targetSdk 37 (Android 17, stable since June 2026; above Play's current API 36 floor), JDK 17.
-- Kotlin: latest stable (2.4.21 as of 2026-11), with the matching KSP, Compose compiler plugin, and the latest stable AGP that supports API 37. Keep Kotlin, AGP, and targetSdk current: when a new stable lands, bump in its own `chore:` commit with the full check passing. Nothing in the app may hold Kotlin back; anything that needs an older Kotlin lives outside the app build (see Task 14).
+- Kotlin: latest stable (2.4.21 as of 2026-11), with the matching KSP, Compose compiler plugin, and the latest stable AGP that supports API 37. Keep Kotlin, AGP, and targetSdk current: when a new stable lands, bump in its own `chore:` commit with the full check passing. Nothing in the app may hold Kotlin back; anything that needs an older Kotlin lives outside the app build (see Task 16).
 - No custom server, no app account, no ads, no subscription, no network calls from the app.
 - Entry text is plain; no title, no rich text.
 - Mood levels are `1..5`, rendered as 😞 😕 😐 🙂 🤩.
@@ -22,7 +22,7 @@
 - Every task runs the full check before committing: `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest`.
 - Execution: subagent-driven, linear. One branch per task off `main`, a fresh subagent implements, a fresh reviewer approves, then merge. No worktrees.
 - Settings have one owner: `SettingsStore` (DataStore). Nothing else persists settings.
-- Data leaves the device only through the user's JSON export, Android's opt-in cloud backup (off by default; blocked until Task 15), or Android's phone-to-phone transfer (Android 12+).
+- Data leaves the device only through the user's JSON export, Android's opt-in cloud backup (off by default; blocked until Task 17), or Android's phone-to-phone transfer (Android 12+).
 
 ## Spec Deviations
 
@@ -58,10 +58,10 @@ These are the conditions the spec implies but no single screen's happy path exer
 - **Day boundary:** an entry written at 23:59 and one at 00:01 land on the correct `LocalDate`; a check-in's `date` matches its `time`; Home's "today" rolls over at midnight while the app is open. *(Tasks 2, 5)*
 - **Auto day mood:** with no `day_moods` row, the effective mood is the latest check-in of the day; with a row, the explicit value wins; clearing (deleting the row) returns to auto. *(Task 3)*
 - **One-to-one link:** linking a check-in to an entry that already has a different check-in removes the previous link (never two check-ins on one entry, never two entries on one check-in); deleting an entry unlinks its check-in. Enforced by a unique index, not only by repository code. *(Task 2)*
-- **Import with odd data:** a backup or `.realm` row with a null/missing field or an unknown level imports without crashing and is skipped or defaulted, with the count shown to the user. *(Task 12 for JSON, Task 14 for `.realm` in the converter)*
+- **Import with odd data:** a backup or `.realm` row with a null/missing field or an unknown level imports without crashing and is skipped or defaulted, with the count shown to the user. *(Task 12 for JSON, Task 16 for `.realm` in the converter)*
 - **Merge import:** importing into a non-empty database keeps everything already there. Duplicates are skipped and counted. Importing the same file twice adds nothing. *(Task 12)*
 - **Lock:** enabling the lock never triggers the credential prompt on the settings screen, on a plain navigation, or on return from the app's own file pickers. It appears at cold start, and on return from the background once the "Re-lock after" period has passed. The lock cannot be enabled when the device has no screen lock. *(Task 11)*
-- **Shortcut through the lock:** the app shortcut and the quick-settings tile pass through the lock gate (when enabled) and then open the editor for today; the lock never swallows the deep link. *(Task 13)*
+- **Shortcut through the lock:** the app shortcut and the quick-settings tile pass through the lock gate (when enabled) and then open the editor for today; the lock never swallows the deep link. *(Task 15)*
 - **Export round-trip:** export → import on a clean database reproduces every entry, check-in, day mood, and link. *(Task 12)*
 - **Reminder:** the reminder is re-armed after a device reboot and does not fire more than once per day. *(Task 10)*
 
@@ -260,7 +260,7 @@ data class AppSettings(
     val relockAfter: RelockAfter = RelockAfter.FIVE_MINUTES,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val colorTheme: ColorTheme = ColorTheme.WALLPAPER,
-    val cloudBackupEnabled: Boolean = false,  // no effect until Task 15
+    val cloudBackupEnabled: Boolean = false,  // no effect until Task 17
     val onboardingDone: Boolean = false,
 )
 
@@ -285,7 +285,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement theme and settings store**
 
-`DaylineTheme(themeMode, colorTheme)` uses Material You dynamic color for `WALLPAPER` on API 31+ and the Dayline schemes otherwise. Both Dayline schemes are complete (backgrounds and surfaces too), as a stand-in until a proper palette is designed. Adding a theme means one new `ColorTheme` entry plus its light and dark schemes. `NavGraph` wires the four tabs plus the day/editor/search/lock/import/export routes. `SettingsStore` is injected via a simple `ServiceLocator` (`DaylineApp`). `backup_rules.xml` (API ≤30) and `data_extraction_rules.xml` (API 31+) exclude everything from cloud backup. Phone-to-phone transfer includes the Room database and DataStore files on Android 12+, and stays blocked on older versions. Task 15 adds opt-in cloud backup.
+`DaylineTheme(themeMode, colorTheme)` uses Material You dynamic color for `WALLPAPER` on API 31+ and the Dayline schemes otherwise. Both Dayline schemes are complete (backgrounds and surfaces too), as a stand-in until a proper palette is designed. Adding a theme means one new `ColorTheme` entry plus its light and dark schemes. `NavGraph` wires the four tabs plus the day/editor/search/lock/import/export routes. `SettingsStore` is injected via a simple `ServiceLocator` (`DaylineApp`). `backup_rules.xml` (API ≤30) and `data_extraction_rules.xml` (API 31+) exclude everything from cloud backup. Phone-to-phone transfer includes the Room database and DataStore files on Android 12+, and stays blocked on older versions. Task 17 adds opt-in cloud backup.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -629,7 +629,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement settings and reminder**
 
-Settings rows: daily reminder time (time picker), app lock, "Re-lock after" (a single-choice dialog, shown only while the lock is on), theme mode, color theme (the selector lists the `ColorTheme` entries), import, export, version, donate. The import row explains that Writeaday data is converted first with the desktop converter (Task 14), with a link to its instructions. Reminder via AlarmManager `setExactAndAllowWhileIdle`, one alarm at a time, re-armed by `ReminderReceiver` after each fire; `ReminderBootReceiver` (`BOOT_COMPLETED`) re-arms after reboot. A reminder app qualifies for `USE_EXACT_ALARM` on API 33+; on API 31–32 declare `SCHEDULE_EXACT_ALARM` and check `canScheduleExactAlarms()`, falling back to `setAndAllowWhileIdle` when it is denied. Notification permission requested on API 33+ when the user turns the reminder on. Tapping the notification opens the editor for today (through the lock gate). No WorkManager.
+Settings rows: daily reminder time (time picker), app lock, "Re-lock after" (a single-choice dialog, shown only while the lock is on), theme mode, color theme (the selector lists the `ColorTheme` entries), import, export, version, donate. The import row explains that Writeaday data is converted first with the desktop converter (Task 16), with a link to its instructions. Reminder via AlarmManager `setExactAndAllowWhileIdle`, one alarm at a time, re-armed by `ReminderReceiver` after each fire; `ReminderBootReceiver` (`BOOT_COMPLETED`) re-arms after reboot. A reminder app qualifies for `USE_EXACT_ALARM` on API 33+; on API 31–32 declare `SCHEDULE_EXACT_ALARM` and check `canScheduleExactAlarms()`, falling back to `setAndAllowWhileIdle` when it is denied. Notification permission requested on API 33+ when the user turns the reminder on. Tapping the notification opens the editor for today (through the lock gate). No WorkManager.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
@@ -715,7 +715,7 @@ data class ImportResult(
     val skipped: Int,                                         // invalid rows
 )
 ```
-- Serialization: kotlinx.serialization, with `ignoreUnknownKeys = true`. Dates and times are ISO-8601 strings. `version = 1`. This format is the contract with the Writeaday converter (Task 14). A sample file lives at `app/src/test/resources/backup-v1-sample.json` and is the shared fixture.
+- Serialization: kotlinx.serialization, with `ignoreUnknownKeys = true`. Dates and times are ISO-8601 strings. `version = 1`. This format is the contract with the Writeaday converter (Task 16). A sample file lives at `app/src/test/resources/backup-v1-sample.json` and is the shared fixture.
 - Import semantics are a merge. It never deletes or overwrites existing data. It all runs in one `inTransaction` block, so a failure writes nothing.
   - **Entries:** a duplicate is an existing entry with the same `date`, `time` and exact `text`. Duplicates are skipped, but their file ID is mapped to the existing entry's ID. Every other entry is inserted with a new ID.
   - **Check-ins:** a duplicate is an existing check-in with the same `date`, `time` and `level`. Duplicates are skipped and mapped, the same as entries. Every other check-in is inserted with a new ID.
@@ -758,53 +758,9 @@ git commit -m "feat: JSON export and import with round-trip"
 
 ---
 
-### Task 13: Shortcut, tile and onboarding
+### Task 13: Reminder notification actions
 
-**Files:**
-- Create: `app/src/main/java/com/dayline/app/shortcut/{DaylineShortcuts,DaylineTileService,DeepLinks}.kt`
-- Create: `app/src/main/res/xml/shortcuts.xml`
-- Create: `app/src/main/java/com/dayline/app/ui/onboarding/{OnboardingScreen,OnboardingViewModel}.kt`
-- Modify: `app/src/main/AndroidManifest.xml` (shortcuts meta-data, deep-link intent filter, `TileService` with `BIND_QUICK_SETTINGS_TILE`)
-- Modify: `MainActivity.kt` (route deep links through the lock gate)
-- Test: `app/src/test/java/com/dayline/app/ui/onboarding/OnboardingViewModelTest.kt`, `app/src/test/java/com/dayline/app/shortcut/DeepLinksTest.kt`
-- Test: `app/src/androidTest/java/com/dayline/app/shortcut/NewEntryDeepLinkTest.kt`
-
-**Interfaces:**
-- Consumes: `Routes`, `JsonImporter`, `SettingsStore`, `AppLockManager`.
-- Produces: a static app shortcut "New entry" and a `DaylineTileService`, both firing the same `DeepLinks.newEntryIntent(context)`; `DeepLinks.parse(intent): Route?`; `OnboardingViewModel` with `shouldImport(): Boolean`, `finish()` (calls `SettingsStore.setOnboardingDone()`).
-
-- [ ] **Step 1: Write the failing tests**
-
-- `shouldImport` is true on first run (no data, onboarding not done) and false after `finish()`.
-- `DeepLinks.parse(newEntryIntent)` → `EDITOR` for today.
-- Instrumented: with the lock enabled, launching the new-entry intent shows the lock gate; after unlock the editor is open for today. With the lock off, it opens the editor directly. A deep link on first run skips onboarding and opens the editor.
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `./gradlew testDebugUnitTest`
-Expected: FAIL.
-
-- [ ] **Step 3: Implement shortcut, tile and onboarding**
-
-App shortcut ("New entry") and a quick-settings tile that deep-link to `EDITOR` for today. The tile launches with `startActivityAndCollapse(PendingIntent)` on API 34+ and `startActivityAndCollapse(Intent)` below. `MainActivity` handles the intent in both `onCreate` and `onNewIntent`. When locked, `MainActivity` holds the link and opens it after unlock (Task 11). First-run onboarding offers "Import a backup" or "Start fresh"; otherwise the app opens on Home. "Import a backup" opens the Task 12 JSON import. A line under it explains that Writeaday users run the desktop converter first (Task 14) and links to its instructions.
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
-Expected: PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add -A
-git commit -m "feat: app shortcut, quick-settings tile and onboarding"
-```
-
----
-
-### Task 13a: Reminder notification actions
-
-Added 2026-11-28 at the user's request. Builds on the reminder (Task 10), the lock (Task 11) and the deep links (Task 13).
+Added 2026-11-28 at the user's request. Builds on the reminder (Task 10) and the lock (Task 11). Comes before the shortcut task so the app is usable day to day sooner.
 
 **Files:**
 - Create: `app/src/main/java/com/dayline/app/reminder/{ReminderActions,QuickReplyReceiver}.kt`
@@ -814,7 +770,7 @@ Added 2026-11-28 at the user's request. Builds on the reminder (Task 10), the lo
 
 **Interfaces:**
 - Consumes: `JournalRepository.addEntry` and `addCheckin`, an injected `Clock`, `SettingsStore`.
-- Produces: `ReminderActions.build(context): List<NotificationCompat.Action>`; `QuickMoodActivity`, reused by Task 13b's widgets.
+- Produces: `ReminderActions.build(context): List<NotificationCompat.Action>`; `QuickMoodActivity`, reused by Task 14's widgets.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -849,24 +805,26 @@ Expected: PASS.
 
 ---
 
-### Task 13b: Home screen widgets
+### Task 14: Home screen widgets
 
 Added 2026-11-28 at the user's request. Five widgets, built with Jetpack Glance (`androidx.glance:glance-appwidget`, `glance-material3`; tests with `glance-appwidget-testing`).
 
 **Files:**
 - Create: `app/src/main/java/com/dayline/app/widget/{WriteWidget,MoodWidget,WeekWidget,TodayWidget,MoodWriteWidget,WidgetData,WidgetUpdater,WidgetTheme}.kt`, one `GlanceAppWidgetReceiver` per widget
 - Create: `app/src/main/res/xml/widget_*.xml` (provider info: sizes, resize modes, previews)
-- Modify: `AndroidManifest.xml`, `gradle/libs.versions.toml`, `app/build.gradle.kts`, `data/JournalRepository.kt` (call `WidgetUpdater` after writes)
-- Test: `app/src/test/java/com/dayline/app/widget/*Test.kt`
+- Create: `app/src/main/java/com/dayline/app/shortcut/DeepLinks.kt` (Task 15's shortcut and tile reuse it)
+- Modify: `MainActivity.kt` (handle deep links in `onCreate` and `onNewIntent`, through the lock gate), `AndroidManifest.xml` (deep-link intent filter, receivers), `gradle/libs.versions.toml`, `app/build.gradle.kts`, `data/JournalRepository.kt` (call `WidgetUpdater` after writes)
+- Test: `app/src/test/java/com/dayline/app/widget/*Test.kt`, `app/src/test/java/com/dayline/app/shortcut/DeepLinksTest.kt`
 
 **Interfaces:**
-- Consumes: `JournalRepository`, `DayOverviewBuilder` (Task 3), `DeepLinks` (Task 13), `QuickMoodActivity` (Task 13a), `SettingsStore` (`lockEnabled`), the Task 9a mood colours.
-- Produces: `WidgetData.load(today): WidgetSnapshot` (pure mapping, unit-tested), and `WidgetUpdater.refreshAll()`, called after every repository write, at midnight, and when the lock setting changes.
+- Consumes: `JournalRepository`, `DayOverviewBuilder` (Task 3), `QuickMoodActivity` (Task 13), `SettingsStore` (`lockEnabled`), the Task 9a mood colours.
+- Produces: `DeepLinks.newEntryIntent(context)`, `dayIntent(context, date)`, `entryIntent(context, id)`, `homeIntent(context)` and `DeepLinks.parse(intent): Route?`; `WidgetData.load(today): WidgetSnapshot` (pure mapping, unit-tested), and `WidgetUpdater.refreshAll()`, called after every repository write, at midnight, and when the lock setting changes.
 
 - [ ] **Step 1: Write the failing tests**
 
-- **Write (1x1):** a pen button that opens the editor for today through the lock gate, using the same `DeepLinks.newEntryIntent` as the shortcut.
-- **Mood check-in (4x1):** today's effective mood plus five faces. A face adds a check-in for now, with no app launch and no lock, as in Task 13a. The widget then shows the new mood.
+- **Deep links:** `DeepLinks.parse` maps each intent to its route (editor for today, a Day, an entry, Home) and returns null for anything else. `MainActivity` handles them in `onCreate` and `onNewIntent`. While locked it holds the link and opens it after unlock (Task 11). Instrumented: with the lock on, a widget tap shows the gate and then the right screen.
+- **Write (1x1):** a pen button that opens the editor for today through the lock gate, via `DeepLinks.newEntryIntent`.
+- **Mood check-in (4x1):** today's effective mood plus five faces. A face adds a check-in for now, with no app launch and no lock, as in Task 13. The widget then shows the new mood.
 - **Week strip (4x1):** the last seven days ending today, with the mood emoji and entry pips, like Home's strip and with the neutral pip colour. Tapping a day opens that Day screen through the lock gate.
 - **Today's entries (4x2, resizable):** today's timeline with times and first lines, plus check-in faces. Tapping an entry opens it in the editor, and tapping the header opens Home, both through the lock gate. With no entries it shows a calm empty state with a Write button.
 - **Mood + write (1x2: one cell wide, two tall):** the top cell shows today's mood face and opens `QuickMoodActivity`. The bottom cell is a pen that opens the editor for today.
@@ -890,7 +848,50 @@ Expected: PASS.
 
 ---
 
-### Task 14: Writeaday converter (separate plan)
+### Task 15: Shortcut, tile and onboarding
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/shortcut/{DaylineShortcuts,DaylineTileService}.kt`
+- Create: `app/src/main/res/xml/shortcuts.xml`
+- Create: `app/src/main/java/com/dayline/app/ui/onboarding/{OnboardingScreen,OnboardingViewModel}.kt`
+- Modify: `app/src/main/AndroidManifest.xml` (shortcuts meta-data, deep-link intent filter, `TileService` with `BIND_QUICK_SETTINGS_TILE`)
+- Test: `app/src/test/java/com/dayline/app/ui/onboarding/OnboardingViewModelTest.kt`, `app/src/test/java/com/dayline/app/shortcut/DeepLinksTest.kt`
+- Test: `app/src/androidTest/java/com/dayline/app/shortcut/NewEntryDeepLinkTest.kt`
+
+**Interfaces:**
+- Consumes: `Routes`, `JsonImporter`, `SettingsStore`, `AppLockManager`, `DeepLinks` and its lock-gated routing in `MainActivity` (Task 14).
+- Produces: a static app shortcut "New entry" and a `DaylineTileService`, both firing the same `DeepLinks.newEntryIntent(context)`; `OnboardingViewModel` with `shouldImport(): Boolean`, `finish()` (calls `SettingsStore.setOnboardingDone()`).
+
+- [ ] **Step 1: Write the failing tests**
+
+- `shouldImport` is true on first run (no data, onboarding not done) and false after `finish()`.
+- `DeepLinks.parse(newEntryIntent)` → `EDITOR` for today.
+- Instrumented: with the lock enabled, launching the new-entry intent shows the lock gate; after unlock the editor is open for today. With the lock off, it opens the editor directly. A deep link on first run skips onboarding and opens the editor.
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `./gradlew testDebugUnitTest`
+Expected: FAIL.
+
+- [ ] **Step 3: Implement shortcut, tile and onboarding**
+
+App shortcut ("New entry") and a quick-settings tile that deep-link to `EDITOR` for today. The tile launches with `startActivityAndCollapse(PendingIntent)` on API 34+ and `startActivityAndCollapse(Intent)` below. Both use Task 14's deep-link routing in `MainActivity`, which holds the link while locked and opens it after unlock. First-run onboarding offers "Import a backup" or "Start fresh"; otherwise the app opens on Home. "Import a backup" opens the Task 12 JSON import. A line under it explains that Writeaday users run the desktop converter first (Task 16) and links to its instructions.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `./gradlew testDebugUnitTest connectedDebugAndroidTest`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat: app shortcut, quick-settings tile and onboarding"
+```
+
+---
+
+### Task 16: Writeaday converter (separate plan)
 
 A standalone desktop command-line tool that reads a Writeaday `.realm` backup and writes a Dayline JSON backup (Task 12's format, `version = 1`). The user then imports that file in the app, and the import merges. The tool has its own Gradle build and is **not** included in the app's `settings.gradle.kts`. That keeps the app on the latest Kotlin.
 
@@ -912,7 +913,7 @@ A standalone desktop command-line tool that reads a Writeaday `.realm` backup an
 
 **Format contract:** the converter keeps its own copy of the backup data classes. They are deliberately not shared, since the two builds use different Kotlin versions. `ContractTest` writes a backup from a fixture and checks it against `app/src/test/resources/backup-v1-sample.json`: the same keys, the same types, and `version = 1`. When the app's format changes, bump `version` and update both sides.
 
-**Note:** this is a separate second plan. It needs the user's actual `.realm` file to pin the schema, and it must not hold up the core app. The app's import path (Task 12) and the onboarding and Settings entry points (Tasks 10, 13) already exist.
+**Note:** this is a separate second plan. It needs the user's actual `.realm` file to pin the schema, and it must not hold up the core app. The app's import path (Task 12) and the onboarding and Settings entry points (Tasks 10, 15) already exist.
 
 **Risk:** MongoDB has deprecated the Realm SDKs, so the fork may stop moving too. That only matters for this tool, which can stay frozen on whatever version opens the file. Writeaday's file may also use a newer file format or be encrypted.
 
@@ -925,7 +926,7 @@ A standalone desktop command-line tool that reads a Writeaday `.realm` backup an
 
 ---
 
-### Task 15: Opt-in Android cloud backup (run after Task 12)
+### Task 17: Opt-in Android cloud backup (run after Task 12)
 
 **Goal:** a "Back up to Google account" setting, off by default, using Android's own Auto Backup. Needs its own detailed plan and on-device testing.
 
@@ -940,7 +941,7 @@ A standalone desktop command-line tool that reads a Writeaday `.realm` backup an
 
 ## Before the first Play Store release
 
-"Dayline" and `com.dayline.app` are working names. These steps are blocking: the application ID is permanent once the app is published. Needs the user's decision; not part of the Task 1–13 run.
+"Dayline" and `com.dayline.app` are working names. These steps are blocking: the application ID is permanent once the app is published. Needs the user's decision; not part of the Task 1–15 run.
 
 - [ ] Choose the final app name and application ID with the user. Check that the name is free on Play and the ID is not already taken.
 - [ ] Rename in its own branch: `applicationId`, `namespace` and the Kotlin package, `app_name`, code names (`DaylineTheme`, `DaylineApp`, `DaylineTileService`, `DaylineShortcuts`), the export file name, the converter's package and README, and `AGENTS.md`.
@@ -960,10 +961,10 @@ A standalone desktop command-line tool that reads a Writeaday `.realm` backup an
   - Day boundary: Task 2 (23:59/00:01), Task 5 (midnight rollover).
   - Auto day mood: Task 3.
   - One-to-one link: Task 2 (re-link, delete unlinks), Task 6 (`attachCheckin`).
-  - Import with odd data: Task 12 (JSON), Task 14 (`.realm` in the converter, deferred with that plan).
+  - Import with odd data: Task 12 (JSON), Task 16 (`.realm` in the converter, deferred with that plan).
   - Merge import: Task 12 (merge, idempotent re-import, conflicts keep existing data).
   - Lock: Task 11 (no prompt on settings, navigation, or picker return; every `RelockAfter` value; no credential).
-  - Shortcut through the lock: Task 13 (instrumented deep-link test).
+  - Shortcut through the lock: Task 15 (instrumented deep-link test).
   - Export round-trip: Task 12.
   - Reminder: Task 10 (boot re-arm, once per day).
 - **Spec deviations:** listed in their own section, so the spec can be brought in line.

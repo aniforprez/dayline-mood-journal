@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android 12+. Journal data never goes to cloud backup (Task 15 adds an opt-in).
+  Android 12+. Journal data never goes to cloud backup (Task 17 adds an opt-in).
   Device-to-device transfer carries only the Room database and the DataStore directory.
 -->
 <data-extraction-rules>

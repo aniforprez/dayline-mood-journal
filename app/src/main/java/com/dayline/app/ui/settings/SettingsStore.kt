@@ -25,7 +25,7 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val colorTheme: ColorTheme = ColorTheme.WALLPAPER,
     val timelineOrder: TimelineOrder = TimelineOrder.OLDEST_FIRST,
-    val cloudBackupEnabled: Boolean = false, // no effect until Task 15
+    val cloudBackupEnabled: Boolean = false, // no effect until Task 17
     val onboardingDone: Boolean = false,
 )
 
