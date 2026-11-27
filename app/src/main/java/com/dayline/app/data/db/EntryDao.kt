@@ -4,7 +4,9 @@ import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Update
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.time.LocalTime
@@ -26,9 +28,12 @@ interface EntryDao {
     @Query("SELECT * FROM entries ORDER BY date DESC, time DESC, id DESC")
     fun all(): Flow<List<EntryEntity>>
 
-    // LIKE is case-insensitive for ASCII only. The caller escapes %, _ and \ in the pattern.
-    @Query("SELECT * FROM entries WHERE text LIKE :pattern ESCAPE '\\' ORDER BY date DESC, time DESC, id DESC")
-    fun search(pattern: String): Flow<List<EntryEntity>>
+    /**
+     * Runs a query built by `JournalRepository.search` (a variable number of LIKE clauses, all values bound as
+     * arguments); it re-runs when entries or check-ins change.
+     */
+    @RawQuery(observedEntities = [EntryEntity::class, MoodCheckinEntity::class])
+    fun search(query: SupportSQLiteQuery): Flow<List<SearchResult>>
 
     @Query("SELECT * FROM entries WHERE date BETWEEN :start AND :end ORDER BY date ASC, time ASC, id ASC")
     fun between(

@@ -2,9 +2,9 @@ package com.dayline.app
 
 import android.app.Application
 import android.content.Context
-import androidx.room.Room
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.data.db.appDatabaseBuilder
 import com.dayline.app.ui.editor.DraftStore
 import com.dayline.app.ui.settings.SettingsStore
 import com.dayline.app.ui.settings.createSettingsDataStore
@@ -33,7 +33,7 @@ class ServiceLocator(
      * include that directory). No destructive migration fallback: a missing migration must fail loudly.
      */
     val database: AppDatabase by lazy {
-        Room.databaseBuilder(appContext, AppDatabase::class.java, "dayline.db").build()
+        appDatabaseBuilder(appContext, "dayline.db").build()
     }
 
     val repository: JournalRepository by lazy { JournalRepository(database) }

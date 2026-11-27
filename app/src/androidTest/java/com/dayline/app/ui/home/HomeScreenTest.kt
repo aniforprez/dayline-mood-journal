@@ -101,25 +101,36 @@ class HomeScreenTest {
         actions: TimelineActions = TimelineActions(),
         onUndoDelete: (DeletedItem) -> Unit = {},
         onDismissDelete: (DeletedItem) -> Unit = {},
+        onSearch: () -> Unit = {},
         modifier: Modifier = Modifier,
     ) {
         liveState = state
         rule.setContent {
             DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
                 HomeContent(
-                    liveState,
-                    confirmations,
-                    pending,
-                    onDayClick,
-                    onCheckIn,
-                    onUndo,
-                    actions,
-                    onUndoDelete,
-                    onDismissDelete,
-                    modifier,
+                    state = liveState,
+                    confirmations = confirmations,
+                    pendingDeletions = pending,
+                    onDayClick = onDayClick,
+                    onCheckIn = onCheckIn,
+                    onUndo = onUndo,
+                    actions = actions,
+                    onUndoDelete = onUndoDelete,
+                    onDismissDelete = onDismissDelete,
+                    onSearch = onSearch,
+                    modifier = modifier,
                 )
             }
         }
+    }
+
+    @Test
+    fun theSearchButtonIsInTheHeaderAndOpensSearch() {
+        var searches = 0
+        show(onSearch = { searches++ })
+        rule.onNodeWithContentDescription("Search").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithContentDescription("Search").performClick()
+        assertEquals(1, searches)
     }
 
     /** What the view model holds: read by the screen, changed by Undo and by a snackbar timing out. */
@@ -218,6 +229,7 @@ class HomeScreenTest {
                         {},
                         {},
                         TimelineActions(),
+                        {},
                         {},
                         {},
                         Modifier.size(360.dp, 640.dp),
@@ -445,6 +457,7 @@ class HomeScreenTest {
                         actions = TimelineActions(),
                         onUndoDelete = {},
                         onDismissDelete = {},
+                        onSearch = {},
                         modifier = Modifier.size(320.dp, 480.dp),
                     )
                 }

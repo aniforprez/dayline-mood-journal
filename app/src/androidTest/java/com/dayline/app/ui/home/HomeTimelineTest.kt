@@ -106,6 +106,7 @@ class HomeTimelineTest {
             actions = TimelineActions(onOpenEntry = { onOpenEntry(it) }),
             onUndoDelete = {},
             onDismissDelete = {},
+            onSearch = {},
             modifier = modifier,
         )
     }

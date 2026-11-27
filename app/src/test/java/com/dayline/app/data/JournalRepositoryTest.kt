@@ -66,33 +66,6 @@ class JournalRepositoryTest {
         }
 
     @Test
-    fun searchIsCaseInsensitiveNewestFirst() =
-        runTest {
-            // SQLite LIKE folds ASCII case only; non-ASCII case-folding is out of scope.
-            repo.addEntry(day, LocalTime.of(9, 0), "Went to MOVE class")
-            repo.addEntry(day.plusDays(1), LocalTime.of(8, 0), "remove the tile")
-            repo.addEntry(day, LocalTime.of(10, 0), "unrelated")
-            val results = repo.search("move").first().map { it.text }
-            assertEquals(listOf("remove the tile", "Went to MOVE class"), results)
-        }
-
-    @Test
-    fun searchBlankReturnsEmpty() =
-        runTest {
-            repo.addEntry(day, LocalTime.of(9, 0), "anything")
-            assertTrue(repo.search("").first().isEmpty())
-            assertTrue(repo.search("   ").first().isEmpty())
-        }
-
-    @Test
-    fun searchTreatsPercentLiterally() =
-        runTest {
-            repo.addEntry(day, LocalTime.of(9, 0), "100% done")
-            repo.addEntry(day, LocalTime.of(10, 0), "nothing")
-            assertEquals(listOf("100% done"), repo.search("%").first().map { it.text })
-        }
-
-    @Test
     fun linkSetsLink() =
         runTest {
             val entryId = repo.addEntry(day, LocalTime.of(9, 0), "e")

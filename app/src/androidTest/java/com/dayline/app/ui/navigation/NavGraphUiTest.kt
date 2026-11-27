@@ -41,10 +41,18 @@ class NavGraphUiTest {
                 NavGraph(
                     navController = navController,
                     clock = clock,
-                    home = { onOpenDay, onOpenEntry ->
+                    home = { onOpenDay, onOpenEntry, onOpenSearch ->
                         Column {
                             Button(onClick = { onOpenDay(otherDay) }) { Text("open day") }
                             Button(onClick = { onOpenEntry(42) }) { Text("open entry") }
+                            Button(onClick = onOpenSearch) { Text("open search") }
+                        }
+                    },
+                    search = { onBack, onOpenDay ->
+                        Column {
+                            Text("search screen")
+                            Button(onClick = { onOpenDay(otherDay) }) { Text("found day") }
+                            Button(onClick = onBack) { Text("search up") }
                         }
                     },
                     calendar = { onOpenDay, onOpenEntry, onNewEntry, onSelectedChange ->
@@ -203,6 +211,29 @@ class NavGraphUiTest {
         rule.waitForIdle()
         assertEquals(Routes.EDITOR_ENTRY_PATTERN, route())
         rule.onNodeWithText("close").performClick()
+        rule.waitForIdle()
+        assertEquals(Routes.HOME, route())
+    }
+
+    @Test
+    fun searchOpensFromHomeWithoutABottomBar() {
+        rule.onNodeWithText("open search").performClick()
+        assertEquals(Routes.SEARCH, route())
+        rule.onNodeWithText("search screen").assertIsDisplayed()
+        rule.onNodeWithContentDescription("New entry").assertDoesNotExist()
+        rule.onNodeWithText("Calendar").assertDoesNotExist()
+    }
+
+    @Test
+    fun aSearchResultOpensItsDayAndBackReturnsToSearch() {
+        rule.onNodeWithText("open search").performClick()
+        rule.onNodeWithText("found day").performClick()
+        assertEquals(Routes.DAY_PATTERN, route())
+        assertEquals(otherDay.toString(), dateArgument())
+        rule.onNodeWithText("up").performClick()
+        rule.waitForIdle()
+        assertEquals(Routes.SEARCH, route())
+        rule.onNodeWithText("search up").performClick()
         rule.waitForIdle()
         assertEquals(Routes.HOME, route())
     }

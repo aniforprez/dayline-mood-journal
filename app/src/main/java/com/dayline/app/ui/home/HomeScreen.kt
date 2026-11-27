@@ -5,12 +5,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -65,6 +71,10 @@ import java.time.format.FormatStyle
 
 private val ScreenPadding = 16.dp
 
+/** The search button is the minimum touch target; the end padding keeps its icon on the screen's 16dp margin. */
+private val SearchButtonSize = 48.dp
+private val SearchButtonEndPadding = 4.dp
+
 /** Space between the week strip and the timeline. */
 private val FeedGap = 8.dp
 
@@ -79,6 +89,7 @@ private const val HEADER_KEY = "header"
 fun HomeRoute(
     onOpenDay: (LocalDate) -> Unit,
     onOpenEntry: (Long) -> Unit,
+    onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = viewModel(factory = rememberHomeViewModelFactory()),
 ) {
@@ -100,6 +111,7 @@ fun HomeRoute(
         actions = actions,
         onUndoDelete = { viewModel.undoDelete(it) },
         onDismissDelete = { viewModel.dismissDelete(it) },
+        onSearch = onOpenSearch,
         modifier = modifier,
     )
 }
@@ -133,6 +145,7 @@ fun HomeContent(
     actions: TimelineActions,
     onUndoDelete: (DeletedItem) -> Unit,
     onDismissDelete: (DeletedItem) -> Unit,
+    onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -147,7 +160,7 @@ fun HomeContent(
         var headerHeight by remember { mutableIntStateOf(0) }
         val pinHeader = headerHeight <= with(LocalDensity.current) { (maxHeight * FIXED_HEADER_MAX_SHARE).roundToPx() }
         val header: @Composable () -> Unit = {
-            HomeHeader(state, onDayClick, Modifier.onSizeChanged { headerHeight = it.height })
+            HomeHeader(state, onDayClick, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
         }
         Column(Modifier.fillMaxSize()) {
             if (pinHeader) header()
@@ -220,11 +233,17 @@ private fun EmptyHome(
 private fun HomeHeader(
     state: HomeUi,
     onDayClick: (LocalDate) -> Unit,
+    onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // The strip uses the full screen width; the heading pads itself.
     Column(modifier.padding(top = ScreenPadding, bottom = FeedGap)) {
-        Header(state.todayDate, Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = 20.dp))
+        Row(Modifier.padding(start = ScreenPadding, end = SearchButtonEndPadding, bottom = 20.dp)) {
+            Header(state.todayDate, Modifier.weight(1f))
+            IconButton(onClick = onSearch, Modifier.size(SearchButtonSize)) {
+                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.home_search))
+            }
+        }
         WeekStrip(state.week, onDayClick)
     }
 }

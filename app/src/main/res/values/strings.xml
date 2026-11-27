@@ -25,6 +25,16 @@
   <string name="home_empty_title">Nothing yet today</string>
   <string name="home_empty_hint">Tap a face above to check in, or tap + to write your first entry.</string>
 
+  <string name="home_search">Search</string>
+
+  <string name="search_field_label">Search entries</string>
+  <string name="search_clear">Clear</string>
+  <string name="search_hint_title">Search your entries</string>
+  <string name="search_hint_body">Every word must appear. Use quotes for an exact phrase.</string>
+  <string name="search_no_results_title">No entries found</string>
+  <string name="search_no_results_body">Try a shorter or different word.</string>
+  <string name="search_result_when">%1$s · %2$s</string>
+
   <string name="strip_day_description">%1$s, %2$s, %3$s</string>
   <string name="strip_today_prefix">Today, %1$s</string>
   <string name="strip_mood">%1$s mood</string>

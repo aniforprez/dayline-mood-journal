@@ -48,6 +48,7 @@ import com.dayline.app.ui.day.parseDateArgument
 import com.dayline.app.ui.editor.EditorRoute
 import com.dayline.app.ui.home.HomeRoute
 import com.dayline.app.ui.mood.MoodRoute
+import com.dayline.app.ui.search.SearchRoute
 import java.time.Clock
 import java.time.LocalDate
 
@@ -85,8 +86,15 @@ fun NavGraph(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     clock: Clock = DeviceClock,
-    home: @Composable (onOpenDay: (LocalDate) -> Unit, onOpenEntry: (Long) -> Unit) -> Unit = { openDay, openEntry ->
-        HomeRoute(onOpenDay = openDay, onOpenEntry = openEntry)
+    home: @Composable (
+        onOpenDay: (LocalDate) -> Unit,
+        onOpenEntry: (Long) -> Unit,
+        onOpenSearch: () -> Unit,
+    ) -> Unit = { openDay, openEntry, openSearch ->
+        HomeRoute(onOpenDay = openDay, onOpenEntry = openEntry, onOpenSearch = openSearch)
+    },
+    search: @Composable (onBack: () -> Unit, onOpenDay: (LocalDate) -> Unit) -> Unit = { onBack, openDay ->
+        SearchRoute(onBack, openDay)
     },
     calendar: @Composable (
         onOpenDay: (LocalDate) -> Unit,
@@ -156,6 +164,7 @@ fun NavGraph(
                     home(
                         { open(entry, Routes.day(it)) },
                         { open(entry, Routes.editorEntry(it)) },
+                        { open(entry, Routes.SEARCH) },
                     )
                 }
                 composable(Routes.CALENDAR) { entry ->
@@ -186,8 +195,8 @@ fun NavGraph(
                     val id = entry.arguments?.getLong(Routes.ARG_ENTRY_ID) ?: 0L
                     editor(id, LocalDate.now(clock)) { close(entry) }
                 }
+                composable(Routes.SEARCH) { entry -> search({ close(entry) }, { open(entry, Routes.day(it)) }) }
                 // Placeholders; later tasks replace these.
-                composable(Routes.SEARCH) { EmptyScreen() }
                 composable(Routes.LOCK) { EmptyScreen() }
                 composable(Routes.IMPORT) { EmptyScreen() }
                 composable(Routes.EXPORT) { EmptyScreen() }

@@ -1,12 +1,16 @@
 package com.dayline.app.data
 
+import android.database.sqlite.SQLiteException
 import androidx.room.withTransaction
+import androidx.sqlite.db.SimpleSQLiteQuery
 import com.dayline.app.DeviceClock
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.data.db.DayMoodEntity
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
+import com.dayline.app.data.db.SearchResult
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import java.time.Clock
 import java.time.Instant
@@ -33,12 +37,27 @@ class JournalRepository(
 
     fun allEntries(): Flow<List<EntryEntity>> = entries.all()
 
-    /** Substring match on entry text, newest first. A blank query matches nothing. */
-    fun search(q: String): Flow<List<EntryEntity>> {
-        if (q.isBlank()) return flowOf(emptyList())
-        val escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        return entries.search("%$escaped%")
+    /**
+     * Entries containing every part of [q] (see [SearchText.parseQuery]: words, and "quoted phrases") anywhere,
+     * in any order, ignoring case and accents, newest first, each with the level of its check-in. A query with
+     * no parts matches nothing. User text only ever goes into bound arguments, never into the SQL.
+     */
+    fun search(q: String): Flow<List<SearchResult>> {
+        val parts = SearchText.parseQuery(q)
+        if (parts.isEmpty()) return flowOf(emptyList())
+        val where = parts.joinToString(" AND ") { "searchText LIKE ? ESCAPE '\\'" }
+        val sql =
+            "SELECT entries.*, (SELECT level FROM mood_checkins WHERE entryId = entries.id) AS level " +
+                "FROM entries WHERE $where ORDER BY date DESC, time DESC, id DESC"
+        val args = parts.map { "%" + it.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" }
+        return entries
+            .search(SimpleSQLiteQuery(sql, args.toTypedArray()))
+            // Whatever the query, searching never crashes the app: an SQLite error is "no results".
+            .catch { error -> if (error is SQLiteException) emit(emptyList()) else throw error }
     }
+
+    /** The only place `searchText` is set: every write of an entry goes through here. */
+    private fun EntryEntity.indexed(): EntryEntity = copy(searchText = SearchText.normalize(text))
 
     suspend fun addEntry(
         date: LocalDate,
@@ -49,7 +68,7 @@ class JournalRepository(
         db.withTransaction {
             val now = Instant.now()
             val entry = EntryEntity(date = date, time = time, text = text, createdAt = now, updatedAt = now)
-            val id = entries.insert(entry)
+            val id = entries.insert(entry.indexed())
             if (checkinId != null) linkInTransaction(id, checkinId)
             id
         }
@@ -74,7 +93,7 @@ class JournalRepository(
         existing: EntryEntity,
         updated: EntryEntity,
     ) {
-        entries.update(updated)
+        entries.update(updated.indexed())
         if (existing.date != updated.date) {
             checkins.forEntry(existing.id)?.let { moveCheckin(it, updated.date) }
         }
@@ -108,7 +127,7 @@ class JournalRepository(
             val now = Instant.now()
             if (entryId == null) {
                 val entry = EntryEntity(date = date, time = time, text = text, createdAt = now, updatedAt = now)
-                val id = entries.insert(entry)
+                val id = entries.insert(entry.indexed())
                 applyChoice(id, date, time, checkin)
                 id
             } else {
@@ -161,7 +180,7 @@ class JournalRepository(
     suspend fun restoreEntry(deleted: DeletedEntry) =
         db.withTransaction {
             if (entries.get(deleted.entry.id) != null) return@withTransaction
-            entries.insert(deleted.entry)
+            entries.insert(deleted.entry.indexed())
             val checkin = deleted.checkinId?.let { checkins.get(it) }
             if (checkin != null && checkin.entryId == null) checkins.setEntry(checkin.id, deleted.entry.id)
         }
