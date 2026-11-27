@@ -86,6 +86,18 @@ private fun WeekDayRow(
             DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(day.date)
         }
     val openLabel = stringResource(R.string.calendar_open_day)
+    val nothing = stringResource(R.string.calendar_week_nothing)
+    // The whole row is one stop: the date, then what was written (each entry's time and first line) or that
+    // nothing was; a day to come has nothing to say.
+    val spoken =
+        when {
+            isFuture -> full
+            day.entries.isEmpty() -> "$full, $nothing"
+            else -> {
+                val written = day.entries.map { "${timeFormat.format(it.time)} ${it.firstLine}" }
+                (listOf(full) + written).joinToString(", ")
+            }
+        }
     Row(
         Modifier
             .fillMaxWidth()
@@ -93,7 +105,7 @@ private fun WeekDayRow(
             .testTag("weekDay_${day.date}")
             .clickable(enabled = !isFuture, onClickLabel = openLabel, role = Role.Button) { onOpenDay(day.date) }
             .padding(horizontal = Spacing.Md, vertical = Spacing.Sm)
-            .semantics(mergeDescendants = true) { contentDescription = full },
+            .semantics(mergeDescendants = true) { contentDescription = spoken },
         horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
     ) {
         Column(Modifier.width(DayColumnWidth).clearAndSetSemantics {}) {

@@ -150,6 +150,7 @@ fun CalendarContent(
                 PeriodHeader(
                     title = stringResource(R.string.nav_calendar),
                     period = state.period,
+                    today = state.today,
                     canGoNext = state.canGoNext,
                     onGranularity = actions.onGranularity,
                     onPrevious = actions.onPrevious,

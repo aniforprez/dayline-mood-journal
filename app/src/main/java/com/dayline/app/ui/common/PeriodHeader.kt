@@ -49,6 +49,7 @@ import java.util.Locale
 fun PeriodHeader(
     title: String,
     period: Period,
+    today: LocalDate,
     canGoNext: Boolean,
     onGranularity: (Granularity) -> Unit,
     onPrevious: () -> Unit,
@@ -56,7 +57,7 @@ fun PeriodHeader(
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    val label = remember(period, locale) { periodLabel(period, locale) }
+    val label = remember(period, locale, today.year) { periodLabel(period, locale, today) }
     Column(
         modifier.fillMaxWidth().padding(horizontal = Spacing.Md),
         verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
@@ -125,16 +126,19 @@ private fun GranularitySwitch(
 private const val MAX_SWITCH_FONT_SCALE = 1.3f
 
 /**
- * The label of [period] in the user's language and order: "Nov 22 – 28", "November 2026", "2026". Dates are read as
- * UTC dates so the zone never moves a day.
+ * The label of [period] in the user's language and order: "Nov 22 – 28", "November 2026", "2026". A week that is
+ * not within [today]'s year carries its year(s) ("Nov 24 – 30, 2025"), or the label would be ambiguous once you
+ * page back a year. Dates are read as UTC dates so the zone never moves a day.
  */
 internal fun periodLabel(
     period: Period,
     locale: Locale,
+    today: LocalDate,
 ): String =
     when (period.granularity) {
         Granularity.WEEK -> {
-            val format = DateIntervalFormat.getInstance("MMMd", locale)
+            val thisYear = period.start.year == today.year && period.end.year == today.year
+            val format = DateIntervalFormat.getInstance(if (thisYear) "MMMd" else "yMMMd", locale)
             format.timeZone = TimeZone.GMT_ZONE
             format.format(DateInterval(period.start.utcMillis(), period.end.utcMillis()))
         }

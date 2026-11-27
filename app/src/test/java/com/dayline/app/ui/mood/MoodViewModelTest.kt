@@ -179,7 +179,7 @@ class MoodViewModelTest {
         }
 
     @Test
-    fun theYearColoursEveryDayWithAMoodAndLooksUpTheWholeYearInOneRange() =
+    fun theYearHoldsTheLevelOfEveryDayWithAMoodAndNothingFromOtherYears() =
         runBlocking {
             repo.setDayMood(LocalDate.of(2026, 1, 1), 5)
             repo.addCheckin(LocalDate.of(2026, 6, 15), LocalTime.of(9, 0), 2)

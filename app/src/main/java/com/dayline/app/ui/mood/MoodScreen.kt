@@ -118,6 +118,7 @@ fun MoodContent(
             PeriodHeader(
                 title = stringResource(R.string.nav_mood),
                 period = state.period,
+                today = state.today,
                 canGoNext = state.canGoNext,
                 onGranularity = actions.onGranularity,
                 onPrevious = actions.onPrevious,
@@ -165,7 +166,7 @@ private fun Trend(
     val description =
         stringResource(
             R.string.mood_trend_description,
-            remember(state.period, locale) { periodLabel(state.period, locale) },
+            remember(state.period, locale) { periodLabel(state.period, locale, state.today) },
             pluralStringResource(R.plurals.mood_trend_days, recorded, recorded),
         )
     val labels = remember(body, locale) { trendLabels(body.dates, state.period.granularity, locale) }

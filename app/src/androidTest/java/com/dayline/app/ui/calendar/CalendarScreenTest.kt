@@ -505,6 +505,34 @@ class CalendarScreenTest {
         rule.onAllNodesWithText("Nothing written").assertCountEquals(7)
     }
 
+    private fun spoken(date: LocalDate) =
+        rule
+            .onNodeWithTag("weekDay_$date")
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.ContentDescription]
+            .joinToString()
+
+    @Test
+    fun aWeekDayRowIsReadAsItsDateTheTimesAndFirstLinesOfItsEntries() {
+        state = weekUi()
+        show()
+        val description = spoken(today)
+        listOf("November 23, 2026", "9:05", "Coffee and a quiet start.", "1:00", "Lunch with the team.").forEach {
+            assertTrue("$it in: $description", description.contains(it))
+        }
+    }
+
+    @Test
+    fun anEmptyPastWeekDayIsReadAsItsDateAndNothingWritten() {
+        val week = weekUi()
+        val earlier = Periods.containing(today.minusDays(7), Granularity.WEEK, DayOfWeek.MONDAY)
+        val days = (0..6).map { WeekDay(earlier.start.plusDays(it.toLong()), emptyList()) }
+        state = week.copy(period = earlier, body = (week.body as CalendarBody.Week).copy(days = days))
+        show()
+        val description = spoken(earlier.start)
+        assertTrue(description, description.contains("Nothing written") && description.contains("November"))
+    }
+
     @Test
     fun tappingADayInTheWeekOpensItAndFutureDaysAreDisabled() {
         state = weekUi()

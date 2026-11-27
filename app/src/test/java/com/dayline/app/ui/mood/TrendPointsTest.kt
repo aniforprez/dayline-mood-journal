@@ -55,6 +55,15 @@ class TrendPointsTest {
     }
 
     @Test
+    fun aLabelIsCenteredUnderItsDayButNeverHangsPastThePlot() {
+        // Plot 100 wide with 4 of dot radius around it: the canvas spans -4..104.
+        assertEquals(40f, trendLabelX(centerX = 50f, labelWidth = 20f, plotWidth = 100f, radius = 4f), 0.001f)
+        // The first and the last label are pulled in to the canvas edges.
+        assertEquals(-4f, trendLabelX(centerX = 0f, labelWidth = 20f, plotWidth = 100f, radius = 4f), 0.001f)
+        assertEquals(84f, trendLabelX(centerX = 100f, labelWidth = 20f, plotWidth = 100f, radius = 4f), 0.001f)
+    }
+
+    @Test
     fun noMoodAtAllHasNoPoints() {
         assertTrue(trendPoints(List(30) { null }, width = 30f, height = 40f).isEmpty())
     }

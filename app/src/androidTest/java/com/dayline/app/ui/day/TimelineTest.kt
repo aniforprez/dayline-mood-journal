@@ -306,6 +306,27 @@ class TimelineTest {
     }
 
     @Test
+    fun theEntryDotIsWiderAndAnotherColourThanTheLineItSitsOn() {
+        show(listOf(entry(1, "Slept well.", 8), entry(2, "Lunch.", 12)))
+        val density = rule.density.density
+        val first = rule.onAllNodesWithTag("timelineEntry")[0].getUnclippedBoundsInRoot()
+        // Just below the first card, between two nodes: only the line is here. Count its width in pixels.
+        val y = ((first.bottom.value + 2f) * density).toInt()
+        val image = rule.onNodeWithTag("timeline").captureToImage().toPixelMap()
+        val linePixels = (0 until (22 * density).toInt()).count { x -> close(image[x, y], lineColor) }
+        val lineWidth = linePixels / density
+        val dot = rule.onAllNodesWithTag("timelineNode", useUnmergedTree = true)[0].getUnclippedBoundsInRoot()
+        assertTrue("dot ${dot.width.value}dp is wider than the line ${lineWidth}dp", dot.width.value > lineWidth + 4f)
+        assertTrue("the line is drawn at all: $lineWidth", lineWidth >= 1f)
+        assertTrue("dot vs line contrast ${contrast(neutralDot, lineColor)}", contrast(neutralDot, lineColor) >= 1.5f)
+    }
+
+    private fun close(
+        a: Color,
+        b: Color,
+    ) = abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue) < 0.06f
+
+    @Test
     fun theLineAndNodesAreClearlyVisibleInEveryThemeInLightAndDark() {
         class Colors(
             val name: String,
@@ -341,6 +362,11 @@ class TimelineTest {
         seen.forEach {
             assertTrue("line ${it.name}", contrast(it.line, it.background) >= 3f)
             assertTrue("node ${it.name}", contrast(it.node, it.background) >= 3f)
+            // The neutral dot stays distinct from the line it sits on, in the Dayline scheme (the wallpaper scheme
+            // is the device's own: 1.49 on the test emulator, reported, not asserted).
+            if (it.name.startsWith(ColorTheme.DAYLINE.toString())) {
+                assertTrue("dot vs line ${it.name}: ${contrast(it.node, it.line)}", contrast(it.node, it.line) >= 1.5f)
+            }
             assertTrue("border ${it.name}", contrast(it.border, it.background) >= 1.3f)
         }
     }

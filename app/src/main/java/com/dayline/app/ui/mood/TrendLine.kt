@@ -15,10 +15,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.dayline.app.ui.theme.moodPalette
 import kotlin.math.roundToInt
@@ -103,6 +105,9 @@ fun TrendLine(
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val labelStyle = MaterialTheme.typography.labelSmall
     val measurer = rememberTextMeasurer()
+    // The labels only say where to look and sit in a band of a fixed height, so they stop growing with the font.
+    val density = LocalDensity.current
+    val labelDensity = Density(density.density, density.fontScale.coerceAtMost(1f))
     val currentOnTap by rememberUpdatedState(onPointTap)
     Canvas(
         modifier
@@ -145,8 +150,8 @@ fun TrendLine(
             }
             labels.forEachIndexed { index, text ->
                 if (text == null) return@forEachIndexed
-                val layout = measurer.measure(text, labelStyle, softWrap = false, maxLines = 1)
-                val x = trendX(index, labels.size, width) - layout.size.width / 2f
+                val layout = measurer.measure(text, labelStyle, softWrap = false, maxLines = 1, density = labelDensity)
+                val x = trendLabelX(trendX(index, labels.size, width), layout.size.width.toFloat(), width, radius)
                 drawText(layout, labelColor, Offset(x, height + 2 * radius + LabelGap.toPx()))
             }
         }
@@ -159,6 +164,17 @@ internal fun trendIndexAt(
     count: Int,
     width: Float,
 ): Int = if (count > 1 && width > 0f) (x / width * (count - 1)).roundToInt().coerceIn(0, count - 1) else 0
+
+/**
+ * Where a label [labelWidth] wide starts when it is centered on [centerX] in a plot [plotWidth] wide, drawn around
+ * its dots of [radius]: kept inside the canvas, so the first and the last label never hang past the plot.
+ */
+internal fun trendLabelX(
+    centerX: Float,
+    labelWidth: Float,
+    plotWidth: Float,
+    radius: Float,
+): Float = (centerX - labelWidth / 2f).coerceIn(-radius, (plotWidth + radius - labelWidth).coerceAtLeast(-radius))
 
 private val LabelHeight = 20.dp
 private val LabelGap = 2.dp
