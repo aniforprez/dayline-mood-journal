@@ -504,6 +504,101 @@ git commit -m "feat: search across entries"
 
 ---
 
+### Task 9a: Style pass
+
+Added 2026-11-27 from the user's review of `.superpowers/mockups/style-pass.html` and `style-directions.html`. Directions A, B and C are all approved, combined. Fonts are deferred (possibly a later setting).
+
+**Files:** `ui/theme/` (spacing and type tokens, mood colours), `ui/day/Timeline.kt`, `ui/home/{HomeScreen,NowPrompt,WeekStrip}.kt`, `ui/day/DayScreen.kt`, `ui/search/SearchScreen.kt`, `ui/navigation/NotchedBottomBar.kt`, plus their tests.
+
+- [ ] **Step 1: Write the failing tests**
+
+- **Tokens:**
+  - Spacing comes only from the 4, 8, 16, 24 and 32 dp steps.
+  - Type: tab title 28, screen title 22, entry text 16 on a 24 line, section label 14 medium, time 13 medium and muted.
+  - Five mood colours, each with a strong and a soft variant, defined in light and dark. Text and faces on the soft variants meet contrast (extend the existing contrast test).
+- **Date-led headers (B):**
+  - Today: a big day number with the weekday and month beside it. Search sits on the right of that header row.
+  - Day: a slim back bar above the same date header.
+  - Both still fit at 320 dp and font scale 2. The header scrolls with the list there, as it does now.
+- **Mood colours (A):**
+  - Check-in nodes are soft discs with the face inside.
+  - An entry's dot takes its linked mood's strong colour; no mood keeps `primary`.
+  - Today's cell in the week strip and Day's mood row are tinted with the day mood.
+  - The now prompt's faces sit on soft discs.
+  - Calendar shows no mood (see Task 9b).
+- **Entry cards (C):**
+  - Entries sit in borderless tinted blocks with 16 dp corners on the timeline. With a linked mood, the block takes that mood's soft tint; otherwise a neutral tint.
+  - Check-ins stay small rows.
+  - The time sits 4 dp above the text.
+- **Now prompt:** its border box is exactly as wide as the entry cards (same start and end edges). Test this with bounds.
+- **Day:**
+  - The mood card and the separate "Add check-in" button become one mood row with "Change" and "Check in" chips.
+  - The counts line moves into the mood row's caption.
+- **Search:**
+  - The field is a filled pill, 4 dp after the 48 dp back target.
+  - Results are grouped under a day heading, in the timeline style.
+  - Matched words are highlighted, using the same normalization as the query: highlight the original text's ranges, mapped from `searchText` matches.
+- **Bottom bar:** keep the current notched shape and icons. If any label would not fit on one line in its slot at the current width and font scale, only the selected tab shows its label. TalkBack always reads every tab's name. Test at 320 dp and font scale 2, and at 411 dp and font scale 1.
+
+- [ ] **Step 2: Implement.** Light and dark screenshots of Today, Day, Search and the bar go on a local page next to the mockups.
+
+- [ ] **Step 3: Commit** `feat: style pass with mood colours, date headers and entry cards`
+
+---
+
+### Task 9b: Mood and Calendar redesign
+
+Added 2026-11-27 from `.superpowers/mockups/mood-redesign.html` and `calendar-redesign.html`, built in Task 9a's style. This replaces Task 8's month grid on Mood.
+
+- [ ] **Step 1: Write the failing tests**
+
+- **Both screens:**
+  - Shared tab header: a 28 title, then a Week / Month / Year switch, then the period label with ‹ › on the right.
+  - Paging never goes into the future, and quick taps step from the requested period.
+  - Weeks start on the locale's first day of the week.
+- **Year layout:** two weeks per row (14 squares with a gap between the weeks), with a month name on rows where a month starts. All squares fit at 320 dp. Tapping a square opens that day.
+- **Mood:**
+  - The month calendar grid is removed.
+  - Days recorded ("N of M") and the current run of days in a row.
+  - Mood mix: days per day-mood level, as counts, never averages.
+  - Week and Month: a trend line that breaks at days with no mood, coloured with the Task 9a mood colours.
+  - Year: year in pixels, coloured by day mood.
+  - Tapping a point opens that day.
+  - Fix the flaky `MoodScreenTest.theDetailShowsTheDaysMoodHowItWasSetAndItsCheckins`, or delete it if its screen goes away.
+- **Calendar (the journal view, no mood emoji or colours):**
+  - Days written ("N of M") and the entry count.
+  - Week: a list of the seven days with their entries' times and first lines.
+  - Month: the current grid with entry pips only, and the selected day's timeline below it.
+  - Year: squares shaded by the number of entries (0, 1, 2, 3+).
+  - Open: whether the Calendar timeline still shows check-ins. The user decides from the implementation screenshots, so build it showing them and keep it one switch to change.
+- The single range query per period, `BUTTON_PROTRUSION`, 320 dp at font scale 2, and landscape.
+
+- [ ] **Step 2: Implement.** Screenshots go on local pages.
+
+- [ ] **Step 3: Commit** `feat: mood and calendar periods with year view`
+
+---
+
+### Task 9c: Motion
+
+Added 2026-11-27.
+
+- [ ] **Step 1: Write the failing tests**
+
+- **Mood flies to the timeline:** tapping a face in Home's now prompt animates that face from the prompt into the new check-in's node on the timeline. Use the face's bounds to the node's bounds in an overlay.
+- **Entry text morphs into the timeline:** saving an entry in the editor plays a shared-element transition. The editor's text field morphs into that entry's card on the screen you return to (Home, Day or Calendar). Use Compose `SharedTransitionLayout` with Navigation Compose. If the entry isn't on the screen you return to, use the normal transition.
+- **Both:**
+  - Respect the system "remove animations" setting (animator duration scale 0): no motion, same end state.
+  - Nothing blocks input or delays the data write. The write happens first and the animation only decorates it.
+  - Short durations (about 300–450 ms) with standard easing.
+- **Tests:** the end state is identical with animations off (`mainClock.autoAdvance`), the flown face lands on the new node, and the morph runs only when the entry is present.
+
+- [ ] **Step 2: Implement.** Record a short screen capture of each motion for the user (adb `screenrecord`, kept locally).
+
+- [ ] **Step 3: Commit** `feat: mood check-in and entry save transitions`
+
+---
+
 ### Task 10: Settings, theme and reminder
 
 **Files:**
