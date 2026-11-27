@@ -571,6 +571,7 @@ Added 2026-11-27 from `.superpowers/mockups/mood-redesign.html` and `calendar-re
   - Month: the current grid with entry pips only, and the selected day's timeline below it.
   - Year: squares shaded by the number of entries (0, 1, 2, 3+).
   - Open: whether the Calendar timeline still shows check-ins. The user decides from the implementation screenshots, so build it showing them and keep it one switch to change.
+- **Timeline pips (added 2026-11-28, replaces Task 9a's dot rule):** an entry's dot on the shared timeline (Home, Day and Calendar) is always one neutral colour, `onSurfaceVariant`, in light and dark. It no longer takes its linked mood's strong colour or `primary`. The dot stays distinct from the line (`outline`). Entry cards keep their mood tint, and check-in discs keep their soft colours.
 - The single range query per period, `BUTTON_PROTRUSION`, 320 dp at font scale 2, and landscape.
 
 - [ ] **Step 2: Implement.** Screenshots go on local pages.
