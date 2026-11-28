@@ -6,10 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dayline.app.data.CheckinChoice
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.MoodCheckinEntity
@@ -17,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -38,6 +36,16 @@ data class CheckinOption(
     val linkedElsewhere: Boolean,
 )
 
+/**
+ * The entry a save wrote: its [id] and the [date] it was saved on (which may differ from the date it opened on).
+ * [created] is true for a new entry, whose card may not be on the screen below yet.
+ */
+data class SavedEntry(
+    val id: Long,
+    val date: LocalDate,
+    val created: Boolean = false,
+)
+
 data class EditorUi(
     val status: EditorStatus,
     val isNew: Boolean,
@@ -53,6 +61,8 @@ data class EditorUi(
     /** The chosen date and time is later than now; saving was refused and nothing was written. */
     val saveInFuture: Boolean = false,
     val saved: Boolean = false,
+    /** What was written, once [saved]; the screen it returns to uses it to show that entry. */
+    val savedEntry: SavedEntry? = null,
 ) {
     val canSave: Boolean get() = status == EditorStatus.READY && hasChanges && !saving && !saved && text.isNotBlank()
 }
@@ -98,7 +108,7 @@ class EditorViewModel(
         baseline = Baseline(ui.date, ui.time, "", CheckinChoice.None)
         dateFlow = MutableStateFlow(ui.date)
         savedState.setSavedStateProvider(KEY_PROVIDER) {
-            if (!closed && savedState.get<Boolean>(KEY_HAS_DRAFT) == true) drafts.write(draftId, ui.text)
+            saveDraft()
             Bundle()
         }
         if (entryId == null) {
@@ -286,9 +296,18 @@ class EditorViewModel(
         val (snapshot, at) = beginSave() ?: return Job().also { it.complete() }
         return viewModelScope.launch {
             try {
-                repository.saveEntry(entryId, at.toLocalDate(), at.toLocalTime(), snapshot.text, snapshot.choice)
+                val date = at.toLocalDate()
+                val id = repository.saveEntry(entryId, date, at.toLocalTime(), snapshot.text, snapshot.choice)
                 close()
-                synchronized(lock) { ui = ui.copy(saving = false, saved = true, hasChanges = false) }
+                synchronized(lock) {
+                    ui =
+                        ui.copy(
+                            saving = false,
+                            saved = true,
+                            hasChanges = false,
+                            savedEntry = SavedEntry(id, date, created = entryId == null),
+                        )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -328,8 +347,30 @@ class EditorViewModel(
             saveAt?.let { snapshot to it }
         }
 
+    /**
+     * Writes the text of an unsaved draft to the draft store (it can be far larger than the saved-state limit); the
+     * rest of the draft is in the saved-state handle already. Called whenever the state is saved.
+     */
+    fun saveDraft() {
+        if (!closed && savedState.get<Boolean>(KEY_HAS_DRAFT) == true) drafts.write(draftId, ui.text)
+    }
+
     /** Drops the unsaved draft; the screen then leaves. */
     fun discard() = close()
+
+    /** True once [release] has run: its coroutines (the load, the options collector) are cancelled. */
+    @Volatile
+    var released = false
+        private set
+
+    /**
+     * Ends this view model's work when its drawer session is over (the owner here is not a store that clears it):
+     * cancels what it launched, so no database collector outlives the session.
+     */
+    fun release() {
+        released = true
+        viewModelScope.cancel()
+    }
 
     private fun close() {
         closed = true
@@ -348,15 +389,5 @@ class EditorViewModel(
         private const val CHOICE_ATTACH = "attach"
         private const val CHOICE_NEW = "new"
         private const val DRAFT_MAX_AGE_MILLIS = 7L * 24 * 60 * 60 * 1000
-
-        fun factory(
-            repository: JournalRepository,
-            clock: Clock,
-            drafts: DraftStore,
-            entryId: Long?,
-            date: LocalDate,
-        ) = viewModelFactory {
-            initializer { EditorViewModel(repository, clock, createSavedStateHandle(), drafts, entryId, date) }
-        }
     }
 }

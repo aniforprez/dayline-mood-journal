@@ -1,5 +1,6 @@
 package com.dayline.app.ui.day
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -24,6 +25,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -33,8 +35,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -54,7 +59,12 @@ import androidx.compose.ui.unit.dp
 import com.dayline.app.R
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
+import com.dayline.app.ui.common.Motion
+import com.dayline.app.ui.common.entryCard
+import com.dayline.app.ui.common.entryMorph
+import com.dayline.app.ui.home.LocalFaceFlights
 import com.dayline.app.ui.home.TimeOfDayFormatter
+import com.dayline.app.ui.home.nodeHiddenForFlight
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.settings.TimelineOrder
 import com.dayline.app.ui.theme.DaylineType
@@ -211,6 +221,13 @@ private fun CheckinRow(
     val time = timeFormat.format(item.time)
     val description = stringResource(R.string.timeline_checkin_description, moodName, time)
     val deleteLabel = stringResource(R.string.timeline_delete)
+    val flights = LocalFaceFlights.current
+    // A node new to the screen may claim a waiting face before anything else, so it is hidden from its first frame.
+    if (flights != null) remember(flights, item.id) { flights.nodeComposed(item.id, item.level) }
+    // The node stays invisible while a face flies to it, then shows. It reports where it is, for the flight.
+    val flying = flights?.isFlying(item.id) == true
+    val reportsBounds = flights != null && (flying || flights.watching)
+    if (flights != null) DisposableEffect(flights, item.id) { onDispose { flights.nodeGone(item.id) } }
     Box(modifier.testTag("timelineCheckin").timelineLine(position, timelineLineColor) { nodeCenterY }) {
         Row(
             modifier =
@@ -240,8 +257,15 @@ private fun CheckinRow(
                     Modifier
                         .testTag("timelineNode")
                         .size(TimelineNodeSlot)
+                        .then(
+                            if (reportsBounds) {
+                                Modifier.onGloballyPositioned { flights.nodePositioned(item.id, it.boundsInRoot()) }
+                            } else {
+                                Modifier
+                            },
+                        ).alpha(if (flying) 0f else 1f)
                         .nodeBackdrop(disc ?: MaterialTheme.colorScheme.background)
-                        .clearAndSetSemantics {},
+                        .clearAndSetSemantics { nodeHiddenForFlight = flying },
                     contentAlignment = Alignment.Center,
                 ) {
                     // A fixed line height as well as a fixed size, so a large font setting cannot push the face
@@ -293,12 +317,19 @@ private fun EntryRow(
     val palette = moodPalette()
     val moodColor = mood?.let { palette.of(it.level) }
     val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val cardColor = moodColor?.soft ?: MaterialTheme.colorScheme.surfaceContainer
+    // A late-arriving mood tints the card gradually, so it never flashes while the editor morphs into it.
+    val cardColor by animateColorAsState(
+        moodColor?.soft ?: MaterialTheme.colorScheme.surfaceContainer,
+        Motion.spec(Motion.MORPH_MILLIS),
+        label = "cardColor",
+    )
     Box(modifier.testTag("timelineEntry").timelineLine(position, timelineLineColor) { nodeCenterY }) {
         Column(
             Modifier
                 .padding(start = TimelineGutter, bottom = Spacing.Sm)
                 .fillMaxWidth()
+                .entryCard(item.entry.id)
+                .entryMorph(item.entry.id, RoundedCornerShape(CardCorner))
                 .testTag("entryCard")
                 .clip(RoundedCornerShape(CardCorner))
                 .background(cardColor)

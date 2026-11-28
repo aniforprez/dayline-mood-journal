@@ -595,6 +595,16 @@ Added 2026-11-27. The entry drawer was added on 2026-11-28 at the user's request
   - `EditorViewModel` is unchanged. Only the container changes.
 - **Mood flies to the timeline:** tapping a face in Home's now prompt animates that face from the prompt into the new check-in's node on the timeline. Use the face's bounds to the node's bounds in an overlay.
 - **Entry text morphs into the timeline:** saving from the drawer plays a shared-element transition (`sharedBounds` keyed by entry id). The drawer's text container morphs into that entry's card on the screen underneath (Home, Day or Calendar). If the entry isn't on that screen, the drawer just slides away.
+- **Device feedback (2026-11-28, from the user's phone):**
+  - **Drawer motion:** the drawer slides up from the bottom to open, and slides down out of the screen to close. It never fades, though the scrim behind it may.
+  - **Mood flight:** check-ins must visibly fly into the timeline. Timeline items animate in, out and into place: a new row grows in and the rows below and the prompt slide, instead of jumping.
+  - **Entry morph:** saved entry text must visibly travel into its card. Save hides the keyboard first, then the text container animates its bounds, corners and colour to the card's position while the drawer slides down.
+  - **Delete confirmation:** pressing and holding an entry or a check-in asks for confirmation in a dialog (Delete / Cancel) instead of showing a dropdown menu.
+  - **Delete transition:** a deleted item animates out (it fades and collapses while the rows below slide up), and Undo animates it back in.
+  - **Page transitions:** they're fast slides, never slow fades.
+    - Switching tabs slides by the tabs' order in the bar: picking a tab to the right of the current one slides the new page in from the right, and picking one to the left slides it in from the left.
+    - Day and Search slide in from the right, and slide back out to the right on Back.
+  - **Verification:** every motion is checked on a device or emulator from screen-recording frames, not only by tests.
 - **Both:**
   - Respect the system "remove animations" setting (animator duration scale 0): no motion, same end state.
   - Nothing blocks input or delays the data write. The write happens first and the animation only decorates it.

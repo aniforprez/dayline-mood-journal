@@ -15,7 +15,7 @@ class NavGraphTest {
 
     @Test
     fun bottomBarHiddenOnEveryOtherRoute() {
-        listOf(Routes.DAY, Routes.EDITOR, Routes.SEARCH, Routes.LOCK, Routes.IMPORT, Routes.EXPORT, Routes.ONBOARDING)
+        listOf(Routes.DAY, Routes.SEARCH, Routes.LOCK, Routes.IMPORT, Routes.EXPORT, Routes.ONBOARDING)
             .forEach { assertFalse(it, showsBottomBar(it)) }
     }
 
@@ -26,26 +26,15 @@ class NavGraphTest {
     }
 
     @Test
-    fun dateRoutesCarryTheIsoDate() {
+    fun theDayRouteCarriesTheIsoDate() {
         val date = java.time.LocalDate.of(2026, 11, 20)
         assertEquals("day/2026-11-20", Routes.day(date))
-        assertEquals("editor/2026-11-20", Routes.editor(date))
         assertEquals("day/{date}", Routes.DAY_PATTERN)
-        assertEquals("editor/{date}", Routes.EDITOR_PATTERN)
-    }
-
-    @Test
-    fun theEntryEditorRouteCarriesTheEntryIdAndHidesTheBottomBar() {
-        assertEquals("editor/entry/42", Routes.editorEntry(42))
-        assertEquals("editor/entry/{entryId}", Routes.EDITOR_ENTRY_PATTERN)
-        assertFalse(showsBottomBar(Routes.EDITOR_ENTRY_PATTERN))
-        assertFalse(showsBottomBar(Routes.DAY_PATTERN))
-        assertFalse(showsBottomBar(Routes.EDITOR_PATTERN))
     }
 
     @Test
     fun parameterisedRoutesOfOtherDestinationsStayHidden() {
+        assertFalse(showsBottomBar(Routes.DAY_PATTERN))
         assertFalse(showsBottomBar("${Routes.DAY}/{date}"))
-        assertFalse(showsBottomBar("${Routes.EDITOR}?entryId={id}"))
     }
 }

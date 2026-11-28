@@ -1,0 +1,270 @@
+package com.dayline.app.ui.navigation
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
+import com.dayline.app.data.db.EntryEntity
+import com.dayline.app.ui.common.LocalAnimationsEnabled
+import com.dayline.app.ui.common.Motion
+import com.dayline.app.ui.day.DayItem
+import com.dayline.app.ui.day.TimelineActions
+import com.dayline.app.ui.day.timelineItems
+import com.dayline.app.ui.editor.EditorTarget
+import com.dayline.app.ui.editor.SavedEntry
+import com.dayline.app.ui.home.rememberTimeFormatter
+import com.dayline.app.ui.settings.ColorTheme
+import com.dayline.app.ui.settings.ThemeMode
+import com.dayline.app.ui.theme.DaylineTheme
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+
+/**
+ * The save morph with the real timeline cards on the screen under the drawer: it runs only for a card that is
+ * composed and visible (or arrives within the wait, for a new entry), and otherwise the drawer just slides away.
+ */
+class EntryMorphNavTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val today = LocalDate.of(2026, 11, 23)
+    private val otherDay = LocalDate.of(2026, 11, 20)
+    private lateinit var navController: NavHostController
+    private val morphs = mutableListOf<Long>()
+    private var homeItems by mutableStateOf<List<DayItem>>(emptyList())
+    private var dayItems by mutableStateOf<List<DayItem>>(emptyList())
+    private var calendarItems by mutableStateOf<List<DayItem>>(emptyList())
+    private var calendarShown by mutableStateOf(false)
+    private var saveAs = SavedEntry(42, today)
+
+    private fun card(
+        id: Long,
+        date: LocalDate,
+    ): DayItem =
+        DayItem.EntryItem(
+            EntryEntity(id, date, LocalTime.of(8, 0).plusMinutes(id), "Entry number $id", Instant.EPOCH, Instant.EPOCH),
+            null,
+        )
+
+    private fun start(animations: Boolean = true) {
+        val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
+        rule.setContent {
+            navController = rememberNavController()
+            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                CompositionLocalProvider(LocalAnimationsEnabled provides { animations }) {
+                    NavGraph(
+                        navController = navController,
+                        clock = clock,
+                        onEntryMorph = { morphs += it },
+                        home = { _, onOpenEntry, _ ->
+                            Column {
+                                Button(onClick = { onOpenEntry(42) }) { Text("open entry") }
+                                Button(onClick = { onOpenEntry(NEW_ID) }) { Text("open other entry") }
+                                Cards(homeItems, "homeCards")
+                            }
+                        },
+                        calendar = { onOpenDay, onOpenEntry, _, onSelectedChange ->
+                            Column {
+                                Button(
+                                    onClick = {
+                                        calendarShown = true
+                                        onSelectedChange(otherDay)
+                                    },
+                                ) { Text("select day") }
+                                Button(onClick = { onOpenEntry(7) }) { Text("calendar open entry") }
+                                Button(onClick = { onOpenDay(otherDay) }) { Text("calendar open day") }
+                                Cards(if (calendarShown) calendarItems else emptyList(), "calendarCards")
+                            }
+                        },
+                        day = { date, _, onOpenEntry, _ ->
+                            Column {
+                                Text("day $date")
+                                Button(onClick = { onOpenEntry(42) }) { Text("open entry on day") }
+                                Cards(dayItems, "dayCards")
+                            }
+                        },
+                        editor = { session ->
+                            val scope = rememberCoroutineScope()
+                            LaunchedEffect(session.closeRequests) {
+                                session.closeRequests.collect { session.onClose() }
+                            }
+                            Column {
+                                Text(if (session.target is EditorTarget.New) "editor new" else "editor entry")
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            session.onSaved(saveAs)
+                                            session.onClose()
+                                        }
+                                    },
+                                ) { Text("save entry") }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    @Suppress("UnstableCollections") // A test list of a few cards.
+    @Composable
+    private fun Cards(
+        items: List<DayItem>,
+        tag: String,
+    ) {
+        val timeFormat = rememberTimeFormatter()
+        LazyColumn(Modifier.height(CARDS_HEIGHT).testTag(tag)) {
+            timelineItems(items, timeFormat, TimelineActions(), moodColors = false)
+        }
+    }
+
+    private fun save(entry: SavedEntry) {
+        saveAs = entry
+        rule.onNodeWithText("save entry").performClick()
+    }
+
+    private fun assertDrawerClosed() {
+        rule.waitForIdle()
+        rule.onNodeWithText("save entry").assertDoesNotExist()
+    }
+
+    @Test
+    fun aVisibleCardOnHomeMorphsWhenItsEntryIsSaved() {
+        homeItems = listOf(card(42, today))
+        start()
+        rule.onNodeWithText("open entry").performClick()
+        save(SavedEntry(42, today))
+        assertDrawerClosed()
+        assertEquals(listOf(42L), morphs)
+    }
+
+    @Test
+    fun aCardScrolledOutOfTheListIsNotThereToMorphSoTheDrawerSlides() {
+        homeItems = (1L..FILLER_ENTRIES).map { card(it + FILLER_BASE, today) } + card(42, today)
+        start()
+        rule.onNodeWithText("open entry").performClick()
+        save(SavedEntry(42, today))
+        assertDrawerClosed()
+        assertEquals(emptyList<Long>(), morphs)
+    }
+
+    @Test
+    fun aNewEntrysCardThatArrivesWithinTheWaitMorphs() {
+        start()
+        rule.onNodeWithContentDescription("New entry").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        save(SavedEntry(NEW_ID, today, created = true))
+        rule.mainClock.advanceTimeBy(CARD_ARRIVES_AFTER_MILLIS)
+        rule.runOnUiThread { homeItems = listOf(card(NEW_ID, today)) }
+        rule.mainClock.advanceTimeBy(Motion.CARD_WAIT_MILLIS)
+        rule.mainClock.autoAdvance = true
+        assertDrawerClosed()
+        assertEquals(listOf(NEW_ID), morphs)
+    }
+
+    @Test
+    fun aNewEntrysCardThatNeverArrivesGivesUpAfterTheWaitAndTheDrawerSlides() {
+        start()
+        rule.onNodeWithContentDescription("New entry").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        save(SavedEntry(NEW_ID, today, created = true))
+        rule.mainClock.advanceTimeBy(Motion.CARD_WAIT_MILLIS * 2)
+        rule.mainClock.autoAdvance = true
+        assertDrawerClosed()
+        assertEquals(emptyList<Long>(), morphs)
+    }
+
+    @Test
+    fun anEntryOnAnotherDayIsNotWaitedForAndNeverMorphsOnHome() {
+        homeItems = listOf(card(42, today))
+        start()
+        rule.onNodeWithText("open entry").performClick()
+        save(SavedEntry(42, otherDay))
+        assertDrawerClosed()
+        assertEquals(emptyList<Long>(), morphs)
+    }
+
+    @Test
+    fun onADayOnlyThatDaysVisibleCardMorphs() {
+        dayItems = listOf(card(42, otherDay))
+        start()
+        navigateToDay()
+        rule.onNodeWithText("open entry on day").performClick()
+        save(SavedEntry(99, otherDay))
+        assertDrawerClosed()
+        assertEquals(emptyList<Long>(), morphs)
+        rule.onNodeWithText("open entry on day").performClick()
+        save(SavedEntry(42, otherDay))
+        assertDrawerClosed()
+        assertEquals(listOf(42L), morphs)
+    }
+
+    @Test
+    fun onTheCalendarTheSelectedDaysVisibleCardMorphsAndAnUnselectedOneDoesNot() {
+        calendarItems = listOf(card(7, otherDay))
+        start()
+        rule.onNodeWithText("Calendar").performClick()
+        rule.onNodeWithText("calendar open entry").performClick()
+        save(SavedEntry(7, otherDay))
+        assertDrawerClosed()
+        // No day selected on the Calendar: its list shows nothing, so nothing morphs.
+        assertEquals(emptyList<Long>(), morphs)
+        rule.onNodeWithText("select day").performClick()
+        rule.onNodeWithText("calendar open entry").performClick()
+        save(SavedEntry(7, otherDay))
+        assertDrawerClosed()
+        assertEquals(listOf(7L), morphs)
+    }
+
+    @Test
+    fun withAnimationsOffNothingMorphsAndTheEndStateIsTheSame() {
+        homeItems = listOf(card(42, today))
+        start(animations = false)
+        rule.onNodeWithText("open entry").performClick()
+        save(SavedEntry(42, today))
+        assertDrawerClosed()
+        assertEquals(emptyList<Long>(), morphs)
+        assertEquals(Routes.HOME, rule.runOnIdle { navController.currentBackStackEntry?.destination?.route })
+        rule.onNodeWithText("Entry number 42").assertExists()
+    }
+
+    private fun navigateToDay() {
+        rule.runOnUiThread { navController.navigate(Routes.day(otherDay)) }
+        rule.waitForIdle()
+    }
+
+    private companion object {
+        val CARDS_HEIGHT = 300.dp
+        const val NEW_ID = 77L
+        const val FILLER_ENTRIES = 40L
+        const val FILLER_BASE = 100L
+        const val CARD_ARRIVES_AFTER_MILLIS = 100L
+    }
+}

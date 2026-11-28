@@ -41,6 +41,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
@@ -279,6 +280,33 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun checkInInsertsFirstThenSignalsTheWriteThenReadsTheDayMood() =
+        runBlocking {
+            val statements = CopyOnWriteArrayList<String>()
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val spyDb =
+                Room
+                    .inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+                    .allowMainThreadQueries()
+                    .setQueryCallback({ sql, _ -> statements += sql }, Runnable::run)
+                    .build()
+            try {
+                val vm = HomeViewModel(JournalRepository(spyDb), clock())
+                statements.clear()
+
+                vm.checkIn(5) { statements += SIGNAL }.join()
+
+                val insert = statements.indexOfFirst { it.startsWith("INSERT", ignoreCase = true) }
+                val signal = statements.indexOf(SIGNAL)
+                val moodRead = statements.indexOfFirst { it.contains("day_moods", ignoreCase = true) }
+                assertTrue("statements: $statements", insert in 0 until signal)
+                assertTrue("statements: $statements", signal < moodRead)
+            } finally {
+                spyDb.close()
+            }
+        }
+
+    @Test
     fun checkInKeepsDateAndTimeFromTheSameInstantJustBeforeMidnight() =
         runBlocking {
             val clock = clock()
@@ -362,4 +390,8 @@ class HomeViewModelTest {
 
             assertEquals(listOf(3), repo.checkinsFor(monday).first().map { it.level })
         }
+
+    private companion object {
+        const val SIGNAL = "SIGNAL"
+    }
 }

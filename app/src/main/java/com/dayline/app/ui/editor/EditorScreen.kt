@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,26 +41,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
 import com.dayline.app.data.CheckinChoice
 import com.dayline.app.services
 import com.dayline.app.ui.common.DatePickerDialog
 import com.dayline.app.ui.common.TimePickerDialog
+import com.dayline.app.ui.common.entryMorph
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
 import com.dayline.app.ui.mood.MoodLevels
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -70,6 +78,9 @@ import java.time.format.FormatStyle
 private val MinTouchTarget = 48.dp
 private val ScreenPadding = 16.dp
 
+/** The corner of an entry's card, which the text container is clipped to while it morphs into it. */
+private val MorphCorner = 16.dp
+
 /** What the editor can do. */
 class EditorActions(
     val onTextChange: (String) -> Unit = {},
@@ -78,64 +89,93 @@ class EditorActions(
     val onChoiceChange: (CheckinChoice) -> Unit = {},
     val onSave: () -> Unit = {},
     val onDiscard: () -> Unit = {},
-    /** Leaves the editor, to the previous screen. */
+    /** Called when a save is done and written, just before [onClose]; it may suspend, and [onClose] waits for it. */
+    val onSaved: suspend (SavedEntry) -> Unit = {},
+    /** Leaves the editor, to the screen it was opened over. */
     val onClose: () -> Unit = {},
 )
 
-/** New entry on [date] when [entryId] is null, otherwise the editor for that entry. */
+/**
+ * The editor of [session]: a new entry on a date, or the existing entry, in a drawer. Its view model is the
+ * session's own, from [sessions] (kept across rotation, released when the session ends), so a new entry never
+ * meets the state of one that was saved before.
+ */
 @Composable
 fun EditorRoute(
-    entryId: Long?,
-    date: LocalDate,
-    onClose: () -> Unit,
+    session: EditorSession,
     modifier: Modifier = Modifier,
-    viewModel: EditorViewModel = viewModel(factory = rememberEditorViewModelFactory(entryId, date)),
+    sessions: EditorSessions = viewModel(),
+    viewModel: EditorViewModel = rememberSessionViewModel(session, sessions),
 ) {
-    val actions =
-        remember(viewModel, onClose) {
-            EditorActions(
-                onTextChange = viewModel::onTextChange,
-                onDateChange = viewModel::onDateChange,
-                onTimeChange = viewModel::onTimeChange,
-                onChoiceChange = viewModel::onChoiceChange,
-                onSave = { viewModel.save() },
-                onDiscard = viewModel::discard,
-                onClose = onClose,
-            )
-        }
-    EditorContent(viewModel.ui, actions, LocalContext.current.services.clock, modifier)
+    val actions = remember(viewModel, session) { editorActions(viewModel, session) }
+    EditorContent(
+        ui = viewModel.ui,
+        actions = actions,
+        clock = LocalContext.current.services.clock,
+        modifier = modifier,
+        closeRequests = session.closeRequests,
+        chrome = session.chrome,
+    )
 }
 
+/** What the editor of [session] can do, wired to its [viewModel]. */
+fun editorActions(
+    viewModel: EditorViewModel,
+    session: EditorSession,
+) = EditorActions(
+    onTextChange = viewModel::onTextChange,
+    onDateChange = viewModel::onDateChange,
+    onTimeChange = viewModel::onTimeChange,
+    onChoiceChange = viewModel::onChoiceChange,
+    onSave = { viewModel.save() },
+    onDiscard = viewModel::discard,
+    onSaved = session.onSaved,
+    onClose = session.onClose,
+)
+
 @Composable
-private fun rememberEditorViewModelFactory(
-    entryId: Long?,
-    date: LocalDate,
-): ViewModelProvider.Factory {
+private fun rememberSessionViewModel(
+    session: EditorSession,
+    sessions: EditorSessions,
+): EditorViewModel {
     val services = LocalContext.current.services
-    return remember(services, entryId, date) {
-        EditorViewModel.factory(services.repository, services.clock, services.draftStore, entryId, date)
+    return remember(session.id, sessions) {
+        val entryId = (session.target as? EditorTarget.Entry)?.id
+        val date = (session.target as? EditorTarget.New)?.date ?: LocalDate.now(services.clock)
+        sessions.obtain(session.id) { handle ->
+            EditorViewModel(services.repository, services.clock, handle, services.draftStore, entryId, date)
+        }
     }
 }
 
 /**
- * Stateless editor. Back, the up button and the system back gesture all ask before dropping unsaved changes.
- * The text area scrolls and Save stays pinned above the keyboard. While a save is running, leaving waits for it
- * (the screen closes by itself when it is done) and nothing is asked. The pickers read [clock] when they open
- * and when they check a choice, never an earlier reading.
+ * Stateless editor. Back, the up button, the system back gesture and every other close request ([closeRequests]:
+ * the drawer's scrim and a drag down) all ask before dropping unsaved changes. The text area scrolls and Save stays
+ * pinned above the keyboard. While a save is running, leaving waits for it (the editor closes by itself when it is
+ * done) and nothing is asked. The pickers read [clock] when they open and when they check a choice, never an
+ * earlier reading. In a drawer ([chrome]) the content is as tall as it needs to be, until the drawer is expanded.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@Suppress("CyclomaticComplexMethod") // One screen's close rules (save, back, requests, saving); see the KDoc.
 @Composable
 fun EditorContent(
     ui: EditorUi,
     actions: EditorActions,
     clock: Clock,
     modifier: Modifier = Modifier,
+    closeRequests: Flow<Unit> = emptyFlow(),
+    chrome: DrawerChrome? = null,
 ) {
     var askDiscard by rememberSaveable { mutableStateOf(false) }
     val unsaved = ui.hasChanges && !ui.saved && !ui.saving
     val currentOnClose by rememberUpdatedState(actions.onClose)
-    // Save returns to the previous screen.
-    LaunchedEffect(ui.saved) { if (ui.saved) currentOnClose() }
+    val currentOnSaved by rememberUpdatedState(actions.onSaved)
+    // Save returns to the screen below, after telling it which entry was written.
+    LaunchedEffect(ui.saved) {
+        if (ui.saved) {
+            ui.savedEntry?.let { currentOnSaved(it) }
+            currentOnClose()
+        }
+    }
     val leave = {
         when {
             ui.saving -> Unit
@@ -143,15 +183,22 @@ fun EditorContent(
             else -> actions.onClose()
         }
     }
+    val currentLeave by rememberUpdatedState(leave)
+    LaunchedEffect(closeRequests) { closeRequests.collect { currentLeave() } }
     // While saving, back is swallowed: the screen closes by itself when the save is done.
     BackHandler(enabled = unsaved || ui.saving, onBack = leave)
 
-    Column(modifier.fillMaxSize().imePadding()) {
-        EditorTopBar(ui.isNew, onBack = leave)
+    val fillHeight = chrome?.expanded ?: true
+    Column(modifier.then(if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())) {
+        Column(chrome?.dragModifier ?: Modifier) {
+            if (chrome != null) DragHandle(chrome)
+            EditorTopBar(ui.isNew, onBack = leave)
+        }
+        val body = Modifier.weight(1f, fill = fillHeight)
         when (ui.status) {
-            EditorStatus.LOADING -> Box(Modifier.weight(1f))
-            EditorStatus.NOT_FOUND -> NotFound(actions.onClose, Modifier.weight(1f))
-            EditorStatus.READY -> Form(ui, actions, clock, Modifier.weight(1f))
+            EditorStatus.LOADING -> Box(body)
+            EditorStatus.NOT_FOUND -> NotFound(actions.onClose, body)
+            EditorStatus.READY -> Form(ui, actions, clock, fillHeight, chrome, body)
         }
     }
     if (askDiscard && !ui.saving) {
@@ -183,6 +230,8 @@ private fun EditorTopBar(
             }
         },
         windowInsets = WindowInsets(0),
+        // The drawer's own surface shows through, so the header is not a lighter band.
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
     )
 }
 
@@ -232,23 +281,53 @@ private fun Form(
     ui: EditorUi,
     actions: EditorActions,
     clock: Clock,
+    fillHeight: Boolean,
+    chrome: DrawerChrome?,
     modifier: Modifier = Modifier,
 ) {
     val timeFormat = rememberTimeFormatter()
+    // The cursor starts at the end of the text (an entry being edited), and the user's own edits keep it.
+    var field by remember { mutableStateOf(TextFieldValue(ui.text, TextRange(ui.text.length))) }
+    if (field.text != ui.text) field = TextFieldValue(ui.text, TextRange(ui.text.length))
+    // In a drawer, focus goes to the text field once the drawer has settled, once per opening: a rotation does not
+    // take it back from where the user moved it.
+    val focusRequester = remember { FocusRequester() }
+    var focusAsked by rememberSaveable { mutableStateOf(false) }
+    val settled = chrome?.settled == true
+    LaunchedEffect(settled) {
+        if (settled && !focusAsked) {
+            focusAsked = true
+            focusRequester.requestFocus()
+        }
+    }
     Column(modifier.fillMaxWidth()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding),
+            Modifier
+                .weight(1f, fill = fillHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             DateTimeRow(ui, actions, clock, timeFormat)
             MoodSection(ui, actions.onChoiceChange, timeFormat)
-            OutlinedTextField(
-                value = ui.text,
-                onValueChange = actions.onTextChange,
-                label = { Text(stringResource(R.string.editor_text_label)) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp).testTag("entryText"),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
+            // The text container: once saved, it morphs into the entry's card on the screen below.
+            Box(Modifier.fillMaxWidth().entryMorph(ui.savedEntry?.id, RoundedCornerShape(MorphCorner))) {
+                OutlinedTextField(
+                    value = field,
+                    onValueChange = {
+                        field = it
+                        actions.onTextChange(it.text)
+                    },
+                    label = { Text(stringResource(R.string.editor_text_label)) },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 200.dp)
+                            .focusRequester(focusRequester)
+                            .testTag("entryText"),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+            }
             if (ui.saveFailed) {
                 Text(
                     text = stringResource(R.string.editor_save_error),

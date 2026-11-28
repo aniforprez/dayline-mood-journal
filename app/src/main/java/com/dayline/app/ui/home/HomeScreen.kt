@@ -93,6 +93,7 @@ fun HomeRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pendingDeletions by viewModel.pendingDeletions.collectAsStateWithLifecycle()
+    val flights = LocalFaceFlights.current
     // The system time zone may have changed while the app was in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshToday() }
     val actions =
@@ -104,7 +105,8 @@ fun HomeRoute(
         confirmations = viewModel.confirmations,
         pendingDeletions = pendingDeletions,
         onDayClick = onOpenDay,
-        onCheckIn = { viewModel.checkIn(it) },
+        // The face flies as soon as the check-in is written, before anything else is read.
+        onCheckIn = { level -> viewModel.checkIn(level) { id -> flights?.checkInAdded(id, level) } },
         onUndo = { viewModel.undoCheckIn(it) },
         actions = actions,
         onUndoDelete = { viewModel.undoDelete(it) },

@@ -16,8 +16,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -119,16 +126,25 @@ private fun MoodButton(
     modifier: Modifier = Modifier,
 ) {
     val description = stringResource(R.string.home_check_in_as, stringResource(mood.nameRes))
+    val flights = LocalFaceFlights.current
+    var disc by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Box(
         modifier =
             modifier
                 .heightIn(min = MinTouchTarget)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = description },
+                .clickable(role = Role.Button) {
+                    // The flight starts from where this face is, once the check-in is written.
+                    disc?.takeIf { it.isAttached }?.let { flights?.faceTapped(mood.level, it.boundsInRoot()) }
+                    onClick()
+                }.semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(FaceDiscSize).background(moodPalette().of(mood.level).soft, CircleShape),
+            Modifier
+                .size(FaceDiscSize)
+                .testTag("nowFace${mood.level}")
+                .onGloballyPositioned { disc = it }
+                .background(moodPalette().of(mood.level).soft, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(

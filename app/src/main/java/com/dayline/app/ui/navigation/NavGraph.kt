@@ -1,5 +1,6 @@
 package com.dayline.app.ui.navigation
 
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,7 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -43,9 +48,15 @@ import androidx.navigation.navArgument
 import com.dayline.app.DeviceClock
 import com.dayline.app.R
 import com.dayline.app.ui.calendar.CalendarRoute
+import com.dayline.app.ui.common.LocalAnimatedVisibilityScope
+import com.dayline.app.ui.common.LocalEntryMorph
 import com.dayline.app.ui.day.DayRoute
 import com.dayline.app.ui.day.parseDateArgument
 import com.dayline.app.ui.editor.EditorRoute
+import com.dayline.app.ui.editor.EditorSession
+import com.dayline.app.ui.editor.EditorTarget
+import com.dayline.app.ui.editor.rememberEditorDrawerState
+import com.dayline.app.ui.home.FaceFlightHost
 import com.dayline.app.ui.home.HomeRoute
 import com.dayline.app.ui.mood.MoodRoute
 import com.dayline.app.ui.search.SearchRoute
@@ -74,18 +85,25 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
 /**
  * The app's navigation. [home], [day] and [editor] are the content of those destinations; they are parameters
  * so tests can run the shell without the database. [clock] decides which date the + button opens the editor
- * for, and which dates the Day and editor routes accept (never a future one).
+ * for, and which dates the Day route accepts (never a future one).
  *
- * The `editor` slot is called from two destinations (a new entry and an existing one). Each call is inside its
- * own destination and back stack entry, which keeps its own ViewModel and saved state, so no state is ever
- * moved from one call site to the other; the lint warning is about exactly that.
+ * The editor is not a destination: it is a drawer over whichever screen opened it (the + button, an entry's tap),
+ * held by one [EditorDrawerState][com.dayline.app.ui.editor.EditorDrawerState] saved with the screen and hosted by
+ * [EditorDrawerHost], which also does the save morph ([onEntryMorph] is told which entry morphs, for tests). The
+ * drawer opens for [initialEditor] when the app is started by a link to the editor, over Home. The [editor] slot is
+ * the drawer's content and answers the session's close requests.
  */
-@Suppress("ContentSlotReused") // Two destinations call the editor slot; each keeps its own state, see above.
+@Suppress(
+    "CyclomaticComplexMethod", // The graph's wiring: one branch per slot default and per destination.
+    "ContentSlotReused", // The editor slot is called once, in the drawer; the lint sees it next to other slots.
+)
 @Composable
 fun NavGraph(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     clock: Clock = DeviceClock,
+    initialEditor: EditorTarget? = null,
+    onEntryMorph: (entryId: Long) -> Unit = {},
     home: @Composable (
         onOpenDay: (LocalDate) -> Unit,
         onOpenEntry: (Long) -> Unit,
@@ -113,9 +131,7 @@ fun NavGraph(
     ) -> Unit = { date, onBack, onOpenEntry, onNewEntry ->
         DayRoute(date, onBack, onOpenEntry, onNewEntry)
     },
-    editor: @Composable (entryId: Long?, date: LocalDate, onClose: () -> Unit) -> Unit = { entryId, date, onClose ->
-        EditorRoute(entryId, date, onClose)
-    },
+    editor: @Composable (session: EditorSession) -> Unit = { EditorRoute(it) },
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -123,6 +139,7 @@ fun NavGraph(
 
     // The day selected on the Calendar tab, which the + button opens the editor for while that tab is shown.
     var calendarSelected by remember { mutableStateOf<LocalDate?>(null) }
+    val drawer = rememberEditorDrawerState(initialEditor)
 
     // A screen acts only while its own back stack entry is RESUMED. A second tap during the transition, or a
     // close that follows a save, then finds its entry already leaving and does nothing, instead of popping or
@@ -138,109 +155,148 @@ fun NavGraph(
         if (from.isResumed()) navController.popBackStack()
     }
 
-    Box(modifier) {
-        Scaffold(
-            bottomBar = {
-                if (showBar) {
-                    NotchedBottomBar(
-                        labels = topLevelDestinations.map { stringResource(it.labelRes) },
-                        startTabs = { showAllLabels ->
-                            topLevelDestinations.take(2).forEach {
-                                Tab(it, currentDestination, navController, showAllLabels)
-                            }
-                        },
-                        endTabs = { showAllLabels ->
-                            topLevelDestinations.drop(2).forEach {
-                                Tab(it, currentDestination, navController, showAllLabels)
-                            }
-                        },
-                    )
-                }
-            },
-        ) { innerPadding ->
-            val layoutDirection = LocalLayoutDirection.current
-            // On a tab the content draws under the bar, so the notch around the + button shows it and not the
-            // plain page: the host takes everything but the bottom padding, which each tab screen gets through
-            // LocalBottomBarPadding and adds to its own bottom content padding. Elsewhere the content stops above
-            // the bar (or there is none), as before.
-            val hostPadding = hostPadding(showBar, innerPadding, layoutDirection)
-            val barPadding = if (showBar) innerPadding.calculateBottomPadding() else 0.dp
-            CompositionLocalProvider(LocalBottomBarPadding provides barPadding) {
-                NavHost(
-                    navController = navController,
-                    startDestination = Routes.HOME,
-                    // consumeWindowInsets: the padding above already covers the system bars, so the Day and editor
-                    // screens (which handle the keyboard with imePadding) must not add it a second time.
-                    modifier = Modifier.padding(hostPadding).consumeWindowInsets(innerPadding),
-                ) {
-                    composable(Routes.HOME) { entry ->
-                        home(
-                            { open(entry, Routes.day(it)) },
-                            { open(entry, Routes.editorEntry(it)) },
-                            { open(entry, Routes.SEARCH) },
+    // The editor opens once however often it is asked: a second tap on the way in must not start a second session.
+    fun openEntry(
+        from: NavBackStackEntry,
+        id: Long,
+    ) {
+        if (from.isResumed() && drawer.open == null) drawer.openEntry(id)
+    }
+
+    fun openNew(
+        from: NavBackStackEntry,
+        date: LocalDate,
+    ) {
+        if (from.isResumed() && drawer.open == null) drawer.openNew(date)
+    }
+
+    FaceFlightHost(modifier) {
+        EditorDrawerHost(
+            drawer = drawer,
+            navController = navController,
+            clock = clock,
+            calendarSelected = { calendarSelected },
+            onEntryMorph = onEntryMorph,
+            editor = editor,
+        ) {
+            val morph = LocalEntryMorph.current
+            Scaffold(
+                bottomBar = {
+                    if (showBar) {
+                        NotchedBottomBar(
+                            labels = topLevelDestinations.map { stringResource(it.labelRes) },
+                            startTabs = { showAllLabels ->
+                                topLevelDestinations.take(2).forEach {
+                                    Tab(it, currentDestination, navController, showAllLabels)
+                                }
+                            },
+                            endTabs = { showAllLabels ->
+                                topLevelDestinations.drop(2).forEach {
+                                    Tab(it, currentDestination, navController, showAllLabels)
+                                }
+                            },
                         )
-                    }
-                    composable(Routes.CALENDAR) { entry ->
-                        calendar(
-                            { open(entry, Routes.day(it)) },
-                            { open(entry, Routes.editorEntry(it)) },
-                            { open(entry, Routes.editor(it)) },
-                            { calendarSelected = it },
-                        )
-                    }
-                    composable(Routes.MOOD) { entry -> mood { open(entry, Routes.day(it)) } }
-                    composable(Routes.SETTINGS) { EmptyScreen() }
-                    composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
-                        // A malformed or future date falls back to today instead of crashing.
-                        val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
-                        day(
-                            date,
-                            { close(entry) },
-                            { open(entry, Routes.editorEntry(it)) },
-                            { open(entry, Routes.editor(it)) },
-                        )
-                    }
-                    composable(Routes.EDITOR_PATTERN, arguments = dateArguments) { entry ->
-                        val date = parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
-                        editor(null, date) { close(entry) }
-                    }
-                    composable(Routes.EDITOR_ENTRY_PATTERN, arguments = entryArguments) { entry ->
-                        val id = entry.arguments?.getLong(Routes.ARG_ENTRY_ID) ?: 0L
-                        editor(id, LocalDate.now(clock)) { close(entry) }
-                    }
-                    composable(Routes.SEARCH) { entry -> search({ close(entry) }, { open(entry, Routes.day(it)) }) }
-                    // Placeholders; later tasks replace these.
-                    composable(Routes.LOCK) { EmptyScreen() }
-                    composable(Routes.IMPORT) { EmptyScreen() }
-                    composable(Routes.EXPORT) { EmptyScreen() }
-                    composable(Routes.ONBOARDING) { EmptyScreen() }
-                }
-            }
-        }
-        if (showBar) {
-            // Drawn over the whole screen, not inside the bar, so the part of the button above the bar stays tappable.
-            NewEntryButton(
-                onClick = {
-                    navController.currentBackStackEntry?.let {
-                        val date =
-                            if (it.destination.route == Routes.CALENDAR) calendarSelected else null
-                        open(it, Routes.editor(date ?: LocalDate.now(clock)))
                     }
                 },
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-                        .padding(bottom = BottomBarMetrics.BUTTON_BOTTOM_OFFSET),
-            )
+            ) { innerPadding ->
+                val layoutDirection = LocalLayoutDirection.current
+                // On a tab the content draws under the bar, so the notch around the + button shows it and not the
+                // plain page: the host takes everything but the bottom padding, which each tab screen gets through
+                // LocalBottomBarPadding and adds to its own bottom content padding. Elsewhere the content stops
+                // above the bar (or there is none), as before.
+                val hostPadding = hostPadding(showBar, innerPadding, layoutDirection)
+                val barPadding = if (showBar) innerPadding.calculateBottomPadding() else 0.dp
+                val barPaddingPx = with(LocalDensity.current) { barPadding.toPx() }
+                CompositionLocalProvider(LocalBottomBarPadding provides barPadding) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = Routes.HOME,
+                        // consumeWindowInsets: the padding above already covers the system bars, so the Day screen
+                        // (which handles the keyboard with imePadding) must not add it again.
+                        modifier =
+                            Modifier
+                                .padding(hostPadding)
+                                .consumeWindowInsets(innerPadding)
+                                // What can be seen of a screen: not what the bar covers. A card must be in here to
+                                // morph.
+                                .onGloballyPositioned {
+                                    val b = it.boundsInRoot()
+                                    morph?.visibleArea = Rect(b.left, b.top, b.right, b.bottom - barPaddingPx)
+                                },
+                    ) {
+                        composable(Routes.HOME) { entry ->
+                            WithVisibilityScope(this) {
+                                home(
+                                    { open(entry, Routes.day(it)) },
+                                    { openEntry(entry, it) },
+                                    { open(entry, Routes.SEARCH) },
+                                )
+                            }
+                        }
+                        composable(Routes.CALENDAR) { entry ->
+                            WithVisibilityScope(this) {
+                                calendar(
+                                    { open(entry, Routes.day(it)) },
+                                    { openEntry(entry, it) },
+                                    { openNew(entry, it) },
+                                    { calendarSelected = it },
+                                )
+                            }
+                        }
+                        composable(Routes.MOOD) { entry -> mood { open(entry, Routes.day(it)) } }
+                        composable(Routes.SETTINGS) { EmptyScreen() }
+                        composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
+                            // A malformed or future date falls back to today instead of crashing.
+                            val date =
+                                parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
+                            WithVisibilityScope(this) {
+                                day(date, { close(entry) }, { openEntry(entry, it) }, { openNew(entry, it) })
+                            }
+                        }
+                        composable(Routes.SEARCH) { entry ->
+                            search({ close(entry) }, { open(entry, Routes.day(it)) })
+                        }
+                        // Placeholders; later tasks replace these.
+                        composable(Routes.LOCK) { EmptyScreen() }
+                        composable(Routes.IMPORT) { EmptyScreen() }
+                        composable(Routes.EXPORT) { EmptyScreen() }
+                        composable(Routes.ONBOARDING) { EmptyScreen() }
+                    }
+                }
+            }
+            if (showBar) {
+                // Drawn over the whole screen, not inside the bar, so the part of the button above the bar stays
+                // tappable.
+                NewEntryButton(
+                    onClick = {
+                        navController.currentBackStackEntry?.let {
+                            val date = if (it.destination.route == Routes.CALENDAR) calendarSelected else null
+                            openNew(it, date ?: LocalDate.now(clock))
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                            .padding(bottom = BottomBarMetrics.BUTTON_BOTTOM_OFFSET),
+                )
+            }
         }
     }
+}
+
+/** Provides the destination's own visibility scope, which the entry cards share bounds through. */
+@Composable
+private fun WithVisibilityScope(
+    scope: AnimatedContentScope,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalAnimatedVisibilityScope provides scope, content = content)
 }
 
 private fun NavBackStackEntry.isResumed(): Boolean = lifecycle.currentState == Lifecycle.State.RESUMED
 
 private val dateArguments = listOf(navArgument(Routes.ARG_DATE) { type = NavType.StringType })
-private val entryArguments = listOf(navArgument(Routes.ARG_ENTRY_ID) { type = NavType.LongType })
 
 @Composable
 private fun RowScope.Tab(

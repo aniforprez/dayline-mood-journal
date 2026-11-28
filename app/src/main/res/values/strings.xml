@@ -134,6 +134,10 @@
   <string name="editor_discard_message">Your unsaved changes will be lost.</string>
   <string name="editor_discard_confirm">Discard</string>
   <string name="editor_keep_editing">Keep editing</string>
+  <string name="editor_drawer_title">Entry editor</string>
+  <string name="editor_drawer_close">Close editor</string>
+  <string name="editor_drawer_expand">Expand editor</string>
+  <string name="editor_drawer_collapse">Collapse editor</string>
   <string name="picker_ok">OK</string>
   <string name="picker_future_time">Choose a time that is not in the future.</string>
 </resources>

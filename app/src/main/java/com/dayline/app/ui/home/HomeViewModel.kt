@@ -104,12 +104,20 @@ class HomeViewModel(
         refresh.update { it + 1 }
     }
 
-    /** Adds a check-in for now. Date and time come from a single clock reading. */
-    fun checkIn(level: Int): Job =
+    /**
+     * Adds a check-in for now. Date and time come from a single clock reading. The write comes first; [onWritten]
+     * gets the new check-in's id at once after it (the face's flight starts from there), and only then is the day
+     * mood read for the confirmation.
+     */
+    fun checkIn(
+        level: Int,
+        onWritten: (checkinId: Long) -> Unit = {},
+    ): Job =
         viewModelScope.launch {
             val now = LocalDateTime.now(clock)
             val time = now.toLocalTime()
             val id = repository.addCheckin(now.toLocalDate(), time, level)
+            onWritten(id)
             val explicit = repository.dayMood(now.toLocalDate()).first()?.level
             confirmationChannel.send(CheckInConfirmation(id, level, time, explicit))
         }

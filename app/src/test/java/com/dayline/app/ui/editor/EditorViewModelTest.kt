@@ -186,6 +186,30 @@ class EditorViewModelTest {
         }
 
     @Test
+    fun savingReportsTheSavedEntrysIdAndDateOnlyOnceTheRowIsWritten() =
+        runBlocking {
+            val vm = vm(date = past)
+            ready(vm)
+            assertNull(vm.ui.savedEntry)
+            vm.onTextChange("hello")
+            vm.save().join()
+            val entry = repo.entriesFor(past).first().single()
+            assertEquals(SavedEntry(entry.id, past, created = true), vm.ui.savedEntry)
+        }
+
+    @Test
+    fun savingAnExistingEntryReportsItsOwnIdAndTheNewDate() =
+        runBlocking {
+            val id = repo.saveEntry(null, past, nine, "old", CheckinChoice.None)
+            val vm = vm(entryId = id)
+            ready(vm)
+            vm.onDateChange(today)
+            vm.onTextChange("new")
+            vm.save().join()
+            assertEquals(SavedEntry(id, today), vm.ui.savedEntry)
+        }
+
+    @Test
     fun savingWithANewCheckinAddsItAtTheEntrysTime() =
         runBlocking {
             val vm = vm()
