@@ -597,6 +597,7 @@ Added 2026-11-27. The entry drawer was added on 2026-11-28 at the user's request
 - **Entry text morphs into the timeline:** saving from the drawer plays a shared-element transition (`sharedBounds` keyed by entry id). The drawer's text container morphs into that entry's card on the screen underneath (Home, Day or Calendar). If the entry isn't on that screen, the drawer just slides away.
 - **Device feedback (2026-11-28, from the user's phone):**
   - **Drawer motion:** the drawer slides up from the bottom to open, and slides down out of the screen to close. It never fades, though the scrim behind it may.
+  - **Drawer component:** the drawer is Material 3's `ModalBottomSheet`, with its own drag handle, heights, scrim, Back and keyboard handling, replacing the custom in-layout drawer. Unsaved text vetoes hiding (`confirmValueChange`) and asks first. The save flight is drawn in a layer above the sheet's window.
   - **Mood flight:** check-ins must visibly fly into the timeline. Timeline items animate in, out and into place: a new row grows in and the rows below and the prompt slide, instead of jumping.
   - **Entry morph:** saved entry text must visibly travel into its card. Save hides the keyboard first, then the text container animates its bounds, corners and colour to the card's position while the drawer slides down.
   - **Delete confirmation:** pressing and holding an entry or a check-in asks for confirmation in a dialog (Delete / Cancel) instead of showing a dropdown menu.
