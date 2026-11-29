@@ -13,17 +13,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +62,6 @@ import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.common.entryCard
-import com.dayline.app.ui.common.entryMorph
 import com.dayline.app.ui.home.LocalFaceFlights
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.nodeHiddenForFlight
@@ -139,6 +139,7 @@ private val CheckinNeutralFaceSize = 18.dp
 private val FaceLineHeight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 private const val ENTRY_PREVIEW_LINES = 8
 private const val NOW_KEY = "now"
+private const val DELETE_BODY_LINES = 3
 
 /**
  * The timeline of a day, as rows of a lazy list. A line in the left gutter joins the nodes (a check-in's face on
@@ -164,12 +165,16 @@ fun LazyListScope.timelineItems(
     val firstIndex = if (now != null && nowFirst) 1 else 0
 
     fun positionOf(index: Int) = TimelinePosition(hasAbove = index > 0, hasBelow = index < count - 1)
-    if (now != null && nowFirst) item(key = NOW_KEY, contentType = NOW_KEY) { now(positionOf(0), modifier) }
+    if (now != null && nowFirst) {
+        item(key = NOW_KEY, contentType = NOW_KEY) { now(positionOf(0), modifier.itemMotion(this)) }
+    }
     itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, item -> item::class }) { index, item ->
         val position = positionOf(firstIndex + index)
+        // A new row grows in, a removed one fades out, and the rows around them slide to their new places.
+        val rowModifier = modifier.itemMotion(this)
         when (item) {
             is DayItem.MoodCheckinItem ->
-                CheckinRow(item, timeFormat, position, moodColors, { actions.onDelete(item) }, modifier)
+                CheckinRow(item, timeFormat, position, moodColors, { actions.onDelete(item) }, rowModifier)
             is DayItem.EntryItem ->
                 EntryRow(
                     item = item,
@@ -178,28 +183,47 @@ fun LazyListScope.timelineItems(
                     moodColors = moodColors,
                     onOpen = { actions.onOpenEntry(item.entry.id) },
                     onDelete = { actions.onDelete(item) },
-                    modifier = modifier,
+                    modifier = rowModifier,
                 )
         }
     }
-    if (now != null && !nowFirst) item(key = NOW_KEY, contentType = NOW_KEY) { now(positionOf(count - 1), modifier) }
+    if (now != null && !nowFirst) {
+        item(key = NOW_KEY, contentType = NOW_KEY) { now(positionOf(count - 1), modifier.itemMotion(this)) }
+    }
 }
 
-@Composable
-private fun DeleteMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.timeline_delete)) },
-            onClick = {
-                onDismiss()
-                onDelete()
-            },
+/** The motion of a timeline row in its lazy list: fade in, slide to its place, fade out. */
+private fun Modifier.itemMotion(scope: LazyItemScope): Modifier =
+    with(scope) {
+        animateItem(
+            fadeInSpec = Motion.spec(Motion.ITEM_MILLIS),
+            placementSpec = Motion.spec(Motion.ITEM_MILLIS),
+            fadeOutSpec = Motion.spec(Motion.ITEM_MILLIS),
         )
     }
+
+/** The question asked before a long-press deletes: [title], then [body] (what would go), Delete or Cancel. */
+@Composable
+private fun DeleteConfirmDialog(
+    title: String,
+    body: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(body, maxLines = DELETE_BODY_LINES, overflow = TextOverflow.Ellipsis) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onConfirm()
+                },
+            ) { Text(stringResource(R.string.timeline_delete)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** A check-in: its face on a soft disc of its mood's colour is the node, then "time · mood name". */
@@ -212,7 +236,7 @@ private fun CheckinRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    var confirmOpen by remember { mutableStateOf(false) }
     var nodeCenterY by remember { mutableFloatStateOf(0f) }
     val mood = MoodLevels.of(item.level)
     val palette = moodPalette()
@@ -235,17 +259,18 @@ private fun CheckinRow(
                     .fillMaxWidth()
                     .heightIn(min = RowMinHeight)
                     .onSizeChanged { nodeCenterY = it.height / 2f }
-                    .pointerInput(Unit) { detectTapGestures(onLongPress = { menuOpen = true }) }
+                    .pointerInput(Unit) { detectTapGestures(onLongPress = { confirmOpen = true }) }
                     .semantics(mergeDescendants = true) {
                         contentDescription = description
                         onLongClick(deleteLabel) {
-                            menuOpen = true
+                            confirmOpen = true
                             true
                         }
+                        // The same question as a long press: nothing is deleted without it.
                         customActions =
                             listOf(
                                 CustomAccessibilityAction(deleteLabel) {
-                                    onDelete()
+                                    confirmOpen = true
                                     true
                                 },
                             )
@@ -288,7 +313,14 @@ private fun CheckinRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DeleteMenu(menuOpen, { menuOpen = false }, onDelete)
+        if (confirmOpen) {
+            DeleteConfirmDialog(
+                title = stringResource(R.string.timeline_delete_checkin_title),
+                body = stringResource(R.string.timeline_delete_checkin_body, mood?.emoji.orEmpty(), moodName, time),
+                onConfirm = onDelete,
+                onDismiss = { confirmOpen = false },
+            )
+        }
     }
 }
 
@@ -307,7 +339,7 @@ private fun EntryRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    var confirmOpen by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val cardPadding = with(density) { Spacing.Sm.toPx() }
     // Until the time line is measured, the middle of one at the normal font size.
@@ -328,21 +360,21 @@ private fun EntryRow(
             Modifier
                 .padding(start = TimelineGutter, bottom = Spacing.Sm)
                 .fillMaxWidth()
-                .entryCard(item.entry.id)
-                .entryMorph(item.entry.id, RoundedCornerShape(CardCorner))
+                .entryCard(item.entry.id, cardColor)
                 .testTag("entryCard")
                 .clip(RoundedCornerShape(CardCorner))
                 .background(cardColor)
                 .combinedClickable(
                     onClickLabel = stringResource(R.string.timeline_open_entry),
                     onLongClickLabel = deleteLabel,
-                    onLongClick = { menuOpen = true },
+                    onLongClick = { confirmOpen = true },
                     onClick = onOpen,
                 ).semantics {
+                    // The same question as a long press: nothing is deleted without it.
                     customActions =
                         listOf(
                             CustomAccessibilityAction(deleteLabel) {
-                                onDelete()
+                                confirmOpen = true
                                 true
                             },
                         )
@@ -389,7 +421,23 @@ private fun EntryRow(
                 .size(EntryDotSize)
                 .background(dotColor, CircleShape),
         )
-        DeleteMenu(menuOpen, { menuOpen = false }, onDelete)
+        if (confirmOpen) {
+            DeleteConfirmDialog(
+                title = stringResource(R.string.timeline_delete_entry_title),
+                body =
+                    stringResource(
+                        R.string.timeline_delete_entry_body,
+                        timeFormat.format(item.entry.time),
+                        item.entry.text
+                            .lineSequence()
+                            .firstOrNull { it.isNotBlank() }
+                            .orEmpty()
+                            .trim(),
+                    ),
+                onConfirm = onDelete,
+                onDismiss = { confirmOpen = false },
+            )
+        }
     }
 }
 

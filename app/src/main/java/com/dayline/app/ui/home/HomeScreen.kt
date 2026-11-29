@@ -24,6 +24,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -162,13 +164,26 @@ fun HomeContent(
         val header: @Composable () -> Unit = {
             HomeHeader(state, onDayClick, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
         }
+        // The first row of a day: the list opens with no rows (so it looks like the empty home, minus its message)
+        // and the row is added a frame later, so it grows in and the prompt slides instead of jumping.
+        var afterEmpty by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
             if (pinHeader) header()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     !state.loaded -> Unit
-                    state.todayItems.isEmpty() -> EmptyHome(pinHeader, header, onCheckIn)
-                    else -> TimelineList(state, listState, pinHeader, header, timeFormat, actions, onCheckIn)
+                    state.todayItems.isEmpty() -> {
+                        SideEffect { afterEmpty = true }
+                        EmptyHome(pinHeader, header, onCheckIn)
+                    }
+                    else -> {
+                        LaunchedEffect(Unit) {
+                            withFrameNanos { }
+                            afterEmpty = false
+                        }
+                        val shown = if (afterEmpty) state.copy(todayItems = emptyList()) else state
+                        TimelineList(shown, listState, pinHeader, header, timeFormat, actions, onCheckIn)
+                    }
                 }
             }
             // In the flow, below the list, so the list gets shorter and the now node never sits under it.
@@ -276,7 +291,14 @@ private fun ScrollToNowNode(
         if (orderChanged || isNew) {
             // Header first, then the items, then the now node (last when oldest first).
             val nowIndex = if (state.order == TimelineOrder.OLDEST_FIRST) keys.size + 1 else 0
-            listState.scrollToItem(nowIndex)
+            // A new item that leaves the whole now node in view needs no scroll; scrolling anyway would cut short
+            // the slide of the rows into their new places. The check waits for the frame that lays the new item out.
+            if (!orderChanged) withFrameNanos { }
+            val layout = listState.layoutInfo
+            val now = layout.visibleItemsInfo.firstOrNull { it.index == nowIndex }
+            val nowInView =
+                now != null && now.offset + now.size <= layout.viewportEndOffset - layout.afterContentPadding
+            if (orderChanged || !nowInView) listState.scrollToItem(nowIndex)
         }
     }
 }
@@ -301,7 +323,9 @@ internal fun KeepAtEnd(
                 // Before the first layout the state says "no size, nothing to scroll": that is not a real end.
                 if (viewportHeight == 0 || listState.layoutInfo.totalItemsCount == 0) return@collect
                 if (height >= 0 && viewportHeight != height && wasAtEnd) {
-                    listState.scrollToItem(listState.layoutInfo.totalItemsCount - 1)
+                    // Only when the end would otherwise be cut off: scrolling a list that still fits would cut
+                    // short the rows sliding into place beside the snackbar that shortened it.
+                    if (listState.canScrollForward) listState.scrollToItem(listState.layoutInfo.totalItemsCount - 1)
                 } else {
                     wasAtEnd = atEnd
                 }

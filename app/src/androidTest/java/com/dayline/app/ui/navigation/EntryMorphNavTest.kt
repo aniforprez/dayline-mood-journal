@@ -9,14 +9,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -24,10 +29,12 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.ui.common.LocalAnimationsEnabled
+import com.dayline.app.ui.common.LocalEntryMorph
 import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.TimelineActions
 import com.dayline.app.ui.day.timelineItems
+import com.dayline.app.ui.editor.EditorSession
 import com.dayline.app.ui.editor.EditorTarget
 import com.dayline.app.ui.editor.SavedEntry
 import com.dayline.app.ui.home.rememberTimeFormatter
@@ -36,6 +43,7 @@ import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Clock
@@ -108,26 +116,37 @@ class EntryMorphNavTest {
                                 Cards(dayItems, "dayCards")
                             }
                         },
-                        editor = { session ->
-                            val scope = rememberCoroutineScope()
-                            LaunchedEffect(session.closeRequests) {
-                                session.closeRequests.collect { session.onClose() }
-                            }
-                            Column {
-                                Text(if (session.target is EditorTarget.New) "editor new" else "editor entry")
-                                Button(
-                                    onClick = {
-                                        scope.launch {
-                                            session.onSaved(saveAs)
-                                            session.onClose()
-                                        }
-                                    },
-                                ) { Text("save entry") }
-                            }
-                        },
+                        editor = { session -> FakeEditor(session) },
                     )
                 }
             }
+        }
+    }
+
+    /** An editor that reports what the real one reports about its text container, and saves on a button. */
+    @Composable
+    private fun FakeEditor(session: EditorSession) {
+        val scope = rememberCoroutineScope()
+        val morph = LocalEntryMorph.current
+        SideEffect {
+            morph?.sourceBounds = Rect(SOURCE_LEFT, SOURCE_TOP, SOURCE_RIGHT, SOURCE_BOTTOM)
+            morph?.sourceText = "Entry text"
+            morph?.sourceTime = "8:00 AM"
+            morph?.sourceColor = Color.White
+        }
+        LaunchedEffect(session.closeRequests) {
+            session.closeRequests.collect { session.onClose() }
+        }
+        Column {
+            Text(if (session.target is EditorTarget.New) "editor new" else "editor entry")
+            Button(
+                onClick = {
+                    scope.launch {
+                        session.onSaved(saveAs)
+                        session.onClose()
+                    }
+                },
+            ) { Text("save entry") }
         }
     }
 
@@ -161,6 +180,37 @@ class EntryMorphNavTest {
         save(SavedEntry(42, today))
         assertDrawerClosed()
         assertEquals(listOf(42L), morphs)
+    }
+
+    @Test
+    fun theFlownCardStartsAtTheTextContainerAndLandsOnTheRealCardWithinOnePixel() {
+        homeItems = listOf(card(42, today))
+        start()
+        rule.onNodeWithText("open entry").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        saveAs = SavedEntry(42, today)
+        rule.onNodeWithText("save entry").performClick()
+
+        stepUntil { rule.onAllNodesWithTag("morphCard").fetchSemanticsNodes().isNotEmpty() }
+        val first = bounds("morphCard")
+        assertEquals(SOURCE_LEFT, first.left, START_TOLERANCE_PX)
+        assertEquals(SOURCE_TOP, first.top, START_TOLERANCE_PX)
+
+        var last = first
+        var frames = 0
+        while (rule.onAllNodesWithTag("morphCard").fetchSemanticsNodes().isNotEmpty()) {
+            last = bounds("morphCard")
+            rule.mainClock.advanceTimeByFrame()
+            check(frames++ < MAX_FRAMES) { "the flight never ended" }
+        }
+        val card = bounds("entryCard")
+        assertEquals(card.left, last.left, 1f)
+        assertEquals(card.top, last.top, 1f)
+        assertEquals(card.width, last.width, 1f)
+        assertEquals(card.height, last.height, 1f)
+        // 300 to 450 ms, at 16 ms a frame.
+        assertTrue("the flight took $frames frames", frames * FRAME_MILLIS in FLIGHT_MIN..FLIGHT_MAX)
     }
 
     @Test
@@ -255,6 +305,17 @@ class EntryMorphNavTest {
         rule.onNodeWithText("Entry number 42").assertExists()
     }
 
+    private fun stepUntil(done: () -> Boolean) {
+        var frames = 0
+        while (!done()) {
+            check(frames++ < MAX_FRAMES) { "gave up waiting" }
+            rule.mainClock.advanceTimeByFrame()
+            Thread.sleep(REAL_PAUSE_MILLIS)
+        }
+    }
+
+    private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
     private fun navigateToDay() {
         rule.runOnUiThread { navController.navigate(Routes.day(otherDay)) }
         rule.waitForIdle()
@@ -266,5 +327,15 @@ class EntryMorphNavTest {
         const val FILLER_ENTRIES = 40L
         const val FILLER_BASE = 100L
         const val CARD_ARRIVES_AFTER_MILLIS = 100L
+        const val SOURCE_LEFT = 40f
+        const val SOURCE_TOP = 900f
+        const val SOURCE_RIGHT = 1040f
+        const val SOURCE_BOTTOM = 1400f
+        const val START_TOLERANCE_PX = 8f
+        const val MAX_FRAMES = 600
+        const val REAL_PAUSE_MILLIS = 5L
+        const val FRAME_MILLIS = 16L
+        const val FLIGHT_MIN = 300L
+        const val FLIGHT_MAX = 450L + 3 * FRAME_MILLIS
     }
 }

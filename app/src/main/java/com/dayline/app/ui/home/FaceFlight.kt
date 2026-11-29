@@ -201,7 +201,7 @@ private fun FlyingFace(
         flights.landed(flight)
     }
     val to = flights.nodeBounds(flight.id)?.also { lastTo = it } ?: lastTo ?: return
-    val rect = lerpRect(flight.from, to, progress.value)
+    val rect = flightRect(flight.from, to, progress.value)
     val mood = MoodLevels.of(flight.level)
     val density = LocalDensity.current
     Box(
@@ -220,13 +220,22 @@ private fun FlyingFace(
     }
 }
 
-private fun lerpRect(
+/** The face keeps its size over this first share of the flight and shrinks to the node's only near the end. */
+private const val KEEPS_SIZE_SHARE = 0.6f
+
+/**
+ * The face between [from] and [to] at [fraction]: its centre moves all the way, its size stays that of [from] until
+ * [KEEPS_SIZE_SHARE] of the flight is over and then shrinks to that of [to], so the flight reads at full size.
+ */
+private fun flightRect(
     from: Rect,
     to: Rect,
     fraction: Float,
-) = Rect(
-    lerp(from.left, to.left, fraction),
-    lerp(from.top, to.top, fraction),
-    lerp(from.right, to.right, fraction),
-    lerp(from.bottom, to.bottom, fraction),
-)
+): Rect {
+    val shrink = ((fraction - KEEPS_SIZE_SHARE) / (1f - KEEPS_SIZE_SHARE)).coerceIn(0f, 1f)
+    val width = lerp(from.width, to.width, shrink)
+    val height = lerp(from.height, to.height, shrink)
+    val centerX = lerp(from.center.x, to.center.x, fraction)
+    val centerY = lerp(from.center.y, to.center.y, fraction)
+    return Rect(centerX - width / 2f, centerY - height / 2f, centerX + width / 2f, centerY + height / 2f)
+}

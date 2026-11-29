@@ -1,326 +1,225 @@
 package com.dayline.app.ui.editor
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import com.dayline.app.R
-import com.dayline.app.ui.common.LocalAnimatedVisibilityScope
 import com.dayline.app.ui.common.Motion
-import com.dayline.app.ui.theme.Spacing
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-private val SheetCorner = 28.dp
-private val SheetTopGap = 24.dp
-private val DragThreshold = 80.dp
-private val HandleWidth = 32.dp
-private val HandleHeight = 4.dp
-private const val SCRIM_ALPHA = 0.32f
-private const val HANDLE_ALPHA = 0.4f
-
-/** What the drawer adds around the editor: whether it is at full height, and the drag area on its header. */
+/** What the sheet adds around the editor. */
 class DrawerChrome(
-    val expanded: Boolean,
-    /** True once the drawer has finished opening (and is not on its way out). */
+    /** True once the sheet has finished opening to full height (and is not on its way anywhere else). */
     val settled: Boolean,
-    val dragModifier: Modifier,
-    val onToggleExpanded: () -> Unit,
+    /** Whether the editor has taken the focus for this opening already (kept across a rotation). */
+    val focusAsked: Boolean,
+    val onFocusAsked: () -> Unit,
 )
 
 /**
- * One opening of the editor in the drawer. [closeRequests] carries every way of asking to close (back, the scrim,
- * a drag down); the editor answers each like its own back button: close, or ask first when there is unsaved text.
- * [onSaved] is told which entry a save wrote, before [onClose] closes the drawer.
- * (The drawer's parameter of the same job is `onFinishSave`.)
+ * One opening of the editor in the sheet. [closeRequests] carries every way of asking to close (back, the scrim, a
+ * drag down); the editor answers each like its own back button: close, or ask first when there is unsaved text.
+ * [onSaved] is told which entry a save wrote, before [onClose] hides the sheet.
  */
+@Suppress("LongParameterList") // One opening's facts and callbacks, handed to the editor as one thing.
 class EditorSession(
     val id: Long,
     val target: EditorTarget,
     val closeRequests: Flow<Unit>,
     val chrome: DrawerChrome,
     val onSaved: suspend (SavedEntry) -> Unit,
+    /** Called when the user starts a save, before anything is written. */
+    val onSaving: () -> Unit,
     val onClose: () -> Unit,
 )
 
-private class LastOpen {
-    var value: OpenEditor? = null
-}
-
 /**
- * The editor as a drawer over whatever screen opened it: a scrim and a panel drawn in the layout itself (not a
- * dialog window), so a shared element can cross between the panel and the screen under it. It opens to fit its
- * content, above the keyboard, and can be dragged up to full height. Dragging down, tapping the scrim and Back
- * ask [content] to close (see [EditorSession.closeRequests]). While it is open, whoever composes this hides the
- * screen under it from accessibility.
+ * The editor in Material 3's [ModalBottomSheet]: its scrim, slide, handle, drag and Back, as designed. It opens to
+ * half height and goes to full height once it has settled (the keyboard comes with it). The sheet never hides by
+ * itself: every way of hiding it (a drag down, the scrim, Back) is vetoed and asked of [content] instead (see
+ * [EditorSession.closeRequests]), which closes at once or asks about unsaved text first. [onSaveStart] and
+ * [onFinishSave] bracket a save; [onSessionEnd] says that an opening is over.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorDrawer(
     state: EditorDrawerState,
     modifier: Modifier = Modifier,
     onFinishSave: suspend (SavedEntry) -> Unit = {},
+    onSaveStart: () -> Unit = {},
     onSessionEnd: (session: Long) -> Unit = {},
     content: @Composable (EditorSession) -> Unit,
 ) {
-    val open = state.open
+    val open = state.open ?: return
     val currentOnSessionEnd by rememberUpdatedState(onSessionEnd)
-    // The panel stays composed while it slides away, so it shows what it showed.
-    val last = remember { LastOpen() }
-    if (open != null) last.value = open
-    val shown = open ?: last.value
-    // Per opening, and buffered: a request made before the editor starts collecting is not lost, and one that was
-    // never taken does not leak into the next opening.
-    val requests = remember(shown?.session) { Channel<Unit>(Channel.CONFLATED) }
-    val closeRequests = remember(requests) { requests.receiveAsFlow() }
-    val requestClose = remember<() -> Unit>(requests) { { requests.trySend(Unit) } }
-    val visible = open != null
-    val close = remember(state) { { state.close() } }
-    // The text field leaves with the drawer; the keyboard must not stay over the screen below.
-    val focus = LocalFocusManager.current
-    LaunchedEffect(visible) { if (!visible) focus.clearFocus() }
-    // While the drawer is open Back closes it (asking first if there is unsaved text). The screens under it get a
-    // switched-off navigation event dispatcher meanwhile (see NavGraph), so Back never pops them.
-    BackHandler(enabled = visible) { requestClose() }
-
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(Motion.spec(Motion.DRAWER_MILLIS)),
-            exit = fadeOut(Motion.spec(Motion.DRAWER_MILLIS)),
-        ) {
-            // A tap that arrives while the drawer is still opening (a double tap on the entry that opened it) is
-            // swallowed, not taken for a tap outside. While it leaves, the scrim lets taps through to the screen.
-            val interactive = transition.targetState == EnterExitState.Visible
-            val settled = transition.currentState == EnterExitState.Visible
-            Scrim(interactive) { if (settled) requestClose() }
+    // Per opening: nothing remembered by one (a discard question, a scroll, a veto) reaches the next.
+    key(open.session) {
+        // Gone from the composition once the sheet has left: the session has ended, unless this is only a recreation
+        // of the screen with the sheet still open.
+        DisposableEffect(open.session) {
+            onDispose { if (state.open?.session != open.session) currentOnSessionEnd(open.session) }
         }
-        AnimatedVisibility(
-            visible = visible,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(Motion.spec(Motion.DRAWER_MILLIS)) { it },
-            exit = slideOutVertically(Motion.spec(Motion.DRAWER_MILLIS)) { it },
-        ) {
-            if (shown != null) {
-                CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                    // Gone from the composition once the exit is over: the session has ended, unless this is only a
-                    // recreation of the screen with the drawer still open.
-                    DisposableEffect(shown.session) {
-                        onDispose { if (state.open?.session != shown.session) currentOnSessionEnd(shown.session) }
-                    }
-                    val settled =
-                        transition.currentState == EnterExitState.Visible &&
-                            transition.targetState == EnterExitState.Visible
-                    Sheet(
-                        shown = shown,
-                        maxHeight = maxHeight - topInset - SheetTopGap,
-                        requests = closeRequests,
-                        requestClose = requestClose,
-                        settled = settled,
-                        onFinishSave = onFinishSave,
-                        onClose = close,
-                        content = content,
-                    )
-                }
-            }
-        }
+        Sheet(open, state, onFinishSave, onSaveStart, modifier, content)
     }
 }
 
-/** The dim layer. Only while [interactive] does it take taps (and offer "close" to a screen reader). */
-@Composable
-private fun Scrim(
-    interactive: Boolean,
-    onTap: () -> Unit,
-) {
-    val label = stringResource(R.string.editor_drawer_close)
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .testTag("drawerScrim")
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA))
-            .then(
-                if (interactive) {
-                    Modifier
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            onClickLabel = label,
-                            role = Role.Button,
-                            onClick = onTap,
-                        ).semantics { contentDescription = label }
-                } else {
-                    Modifier
-                },
-            ),
-    )
-}
-
-@Suppress("LongParameterList") // One panel's wiring; each argument is used once.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Sheet(
-    shown: OpenEditor,
-    maxHeight: Dp,
-    requests: Flow<Unit>,
-    requestClose: () -> Unit,
-    settled: Boolean,
+    open: OpenEditor,
+    state: EditorDrawerState,
     onFinishSave: suspend (SavedEntry) -> Unit,
-    onClose: () -> Unit,
+    onSaveStart: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable (EditorSession) -> Unit,
 ) {
     val paneTitleText = stringResource(R.string.editor_drawer_title)
-    // Per opening: a new one starts collapsed, a rotation keeps the height.
-    var expanded by rememberSaveable(shown.session) { mutableStateOf(false) }
-    var pulled by remember { mutableFloatStateOf(0f) }
-    var total by remember { mutableFloatStateOf(0f) }
-    val threshold = with(LocalDensity.current) { DragThreshold.toPx() }
-    val dragState =
-        rememberDraggableState { delta ->
-            total += delta
-            pulled = (pulled + delta).coerceAtLeast(0f)
-        }
-    val dragModifier =
-        Modifier.testTag("drawerHeader").draggable(
-            state = dragState,
-            orientation = Orientation.Vertical,
-            onDragStopped = {
-                val moved = total
-                total = 0f
-                when {
-                    moved < -threshold && !expanded -> expanded = true
-                    moved > threshold && expanded -> expanded = false
-                    // Dragging down from the collapsed height asks to close; the editor may ask first, in
-                    // which case the panel comes back.
-                    moved > threshold -> requestClose()
-                }
-                animate(pulled, 0f, animationSpec = Motion.spec(Motion.DRAWER_MILLIS)) { value, _ -> pulled = value }
-            },
+    val scope = rememberCoroutineScope()
+    // Buffered, so a request made before the editor starts collecting is not lost.
+    val requests = remember { Channel<Unit>(Channel.CONFLATED) }
+    val closeRequests = remember(requests) { requests.receiveAsFlow() }
+    var allowHide by remember { mutableStateOf(false) }
+    val currentAllowHide by rememberUpdatedState { allowHide }
+    val sheetState =
+        rememberModalBottomSheetState(
+            skipPartiallyExpanded = false,
+            confirmValueChange =
+                remember(requests) {
+                    { target ->
+                        // Only a close the editor has agreed to may hide the sheet; any other try (a drag down, the
+                        // scrim, Back, the accessibility action) asks the editor instead.
+                        (target != SheetValue.Hidden || currentAllowHide()).also { if (!it) requests.trySend(Unit) }
+                    }
+                },
         )
+    // The keyboard goes first, and the sheet leaves once it is gone: it then slides out whole, with no keyboard
+    // going away under it (a leftover strip, a jump).
+    // The sheet is a window of its own: its focus, keyboard and insets are read inside it (see KeyboardGate).
+    val gate = remember { KeyboardGate() }
+    val close =
+        remember<() -> Unit>(state, sheetState, gate) {
+            {
+                allowHide = true
+                scope.launch {
+                    gate.dismiss()
+                    sheetState.hide()
+                    state.close()
+                }
+            }
+        }
+    val finishSave: suspend (SavedEntry) -> Unit =
+        remember(onFinishSave, gate) {
+            { entry ->
+                gate.dismiss()
+                onFinishSave(entry)
+            }
+        }
+    // Half height first (the sheet's own opening); then full height, once per opening, where the editor can take
+    // the keyboard.
+    var openedFull by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(sheetState.currentValue) {
+        if (!openedFull && sheetState.currentValue == SheetValue.PartiallyExpanded) {
+            openedFull = true
+            sheetState.expand()
+        }
+    }
+    val settled = sheetState.currentValue == SheetValue.Expanded && sheetState.targetValue == SheetValue.Expanded
     val session =
         EditorSession(
-            id = shown.session,
-            target = shown.target,
-            closeRequests = requests,
-            chrome = DrawerChrome(expanded, settled, dragModifier) { expanded = !expanded },
-            onSaved = onFinishSave,
-            onClose = onClose,
+            id = open.session,
+            target = open.target,
+            closeRequests = closeRequests,
+            chrome = DrawerChrome(settled, state.focusAsked, state::markFocusAsked),
+            onSaved = finishSave,
+            onSaving = onSaveStart,
+            onClose = close,
         )
-    Surface(
-        modifier =
+    ModalBottomSheet(
+        onDismissRequest = { state.close() },
+        modifier = modifier,
+        sheetState = sheetState,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
+        // Above the keyboard and the system bars, with the sheet itself running to the screen's edge.
+        Box(
             Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(0, pulled.roundToInt()) }
-                .animateContentSize(Motion.spec(Motion.MORPH_MILLIS))
-                .heightIn(max = maxHeight)
-                .then(if (expanded) Modifier.fillMaxHeight() else Modifier)
                 .testTag("drawerSheet")
+                .fillMaxHeight()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                    ),
+                )
                 // A pane of its own for a screen reader: announced when it appears, and read as one group.
                 .semantics {
                     paneTitle = paneTitleText
                     isTraversalGroup = true
                 },
-        shape = RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = Spacing.Xs,
-    ) {
-        // Above the keyboard and the system bars, with the panel itself running to the screen's edge.
-        Box(
-            Modifier.windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-            ),
         ) {
-            // Keyed by the opening: nothing remembered by one (a discard question, a scroll) reaches the next.
-            key(shown.session) { content(session) }
+            ProvideKeyboardDismissal(gate)
+            content(session)
         }
     }
 }
 
-/** The grabber on the panel's header; a screen reader gets the same expand and collapse as an action. */
+/** How the sheet gets the keyboard out of the way; set from inside the sheet's window, used by whoever closes it. */
+private class KeyboardGate {
+    var dismiss: suspend () -> Unit = {}
+}
+
+/**
+ * Teaches [gate] to clear focus and hide the keyboard, and to wait until the keyboard has gone, as seen from inside
+ * the sheet's window (the one the text field and the keyboard belong to).
+ */
 @Composable
-internal fun DragHandle(chrome: DrawerChrome) {
-    val label =
-        stringResource(if (chrome.expanded) R.string.editor_drawer_collapse else R.string.editor_drawer_expand)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = Spacing.Sm, bottom = Spacing.Xs)
-            .semantics {
-                customActions =
-                    listOf(
-                        CustomAccessibilityAction(label) {
-                            chrome.onToggleExpanded()
-                            true
-                        },
-                    )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .size(HandleWidth, HandleHeight)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = HANDLE_ALPHA), CircleShape),
-        )
+private fun ProvideKeyboardDismissal(gate: KeyboardGate) {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    SideEffect {
+        gate.dismiss = {
+            focus.clearFocus()
+            keyboard?.hide()
+            withTimeoutOrNull(Motion.KEYBOARD_WAIT_MILLIS) { snapshotFlow { ime.getBottom(density) }.first { it == 0 } }
+        }
     }
 }

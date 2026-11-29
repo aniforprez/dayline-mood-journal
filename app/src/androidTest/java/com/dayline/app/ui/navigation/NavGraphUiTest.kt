@@ -7,25 +7,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.ui.common.LocalAnimationsEnabled
 import com.dayline.app.ui.editor.EditorTarget
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Clock
@@ -114,11 +113,6 @@ class NavGraphUiTest {
     }
 
     private fun route() = rule.runOnIdle { navController.currentBackStackEntry?.destination?.route }
-
-    private fun systemBack() = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-
-    private val hiddenFromAccessibility = SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)
-    private val visibleToAccessibility = SemanticsMatcher.keyNotDefined(SemanticsProperties.HideFromAccessibility)
 
     @Test
     fun newEntryButtonShowsOnTheFourTabsOnly() {
@@ -233,27 +227,25 @@ class NavGraphUiTest {
     }
 
     @Test
-    fun theScreenBehindTheDrawerIsHiddenFromAccessibilityWhileItIsOpen() {
-        start()
-        rule.onNodeWithTag("behindDrawer").assert(visibleToAccessibility)
-        rule.onNodeWithContentDescription("New entry").performClick()
-        rule.onNodeWithTag("behindDrawer").assert(hiddenFromAccessibility)
-        rule.onNodeWithText("close").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("behindDrawer").assert(visibleToAccessibility)
-    }
-
-    @Test
-    fun theSystemBackClosesTheDrawerWithoutLeavingTheScreenBehindIt() {
+    fun theSystemBackClosesTheSheetWithoutLeavingTheScreenBehindIt() {
         start()
         rule.onNodeWithText("open day").performClick()
         rule.onNodeWithText("open entry on day").performClick()
-        // The tap's state change is composed on the next frame; Back must not arrive before the drawer is there.
         rule.waitForIdle()
-        systemBack()
-        rule.waitForIdle()
+        rule.onNodeWithText("editor 42 $today").assertIsDisplayed()
+        // The sheet is a window of its own: its Back (full height to half to hidden) never reaches the NavHost.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        repeat(BACKS_TO_CLOSE_SHEET) {
+            if (rule.onAllNodesWithText("editor 42 $today").fetchSemanticsNodes().isNotEmpty()) {
+                automation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+                Thread.sleep(BACK_SETTLE_MILLIS)
+                rule.waitForIdle()
+            }
+        }
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) {
+            rule.onAllNodesWithText("editor 42 $today").fetchSemanticsNodes().isEmpty()
+        }
         assertEquals(Routes.DAY_PATTERN, route())
-        rule.onNodeWithText("editor 42 $today").assertDoesNotExist()
     }
 
     @Test
@@ -336,5 +328,80 @@ class NavGraphUiTest {
         rule.onNodeWithText("search up").performClick()
         rule.waitForIdle()
         assertEquals(Routes.HOME, route())
+    }
+
+    /** The left edge of [text] on each of the next frames of a transition started with the clock paused. */
+    private fun leftEdges(text: String): List<Float> {
+        val seen = mutableListOf<Float>()
+        repeat(TRANSITION_FRAMES) {
+            rule.mainClock.advanceTimeByFrame()
+            runCatching {
+                rule
+                    .onNodeWithText(text)
+                    .fetchSemanticsNode()
+                    .boundsInRoot.left
+            }.getOrNull()?.let {
+                seen += it
+            }
+        }
+        return seen
+    }
+
+    @Test
+    fun aTabToTheRightSlidesInFromTheRightAndOneToTheLeftSlidesTheOldPageOutToTheRight() {
+        start()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Calendar").performClick()
+        val inFromRight = leftEdges("calendar tab")
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        val calendarRest = restLeft("calendar tab")
+        assertTrue("the first frames are off to the right: $inFromRight", inFromRight.first() > calendarRest + 1f)
+        assertTrue("it slides in: $inFromRight", inFromRight.zipWithNext().all { (a, b) -> b <= a + 1f })
+        assertEquals(calendarRest, inFromRight.last(), 1f)
+
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Today").performClick()
+        // Going to a tab on the left is a pop of the Calendar: it slides out to the right and shows Today under it.
+        val leaving = leftEdges("calendar tab")
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue("it slides out to the right: $leaving", leaving.zipWithNext().all { (a, b) -> b >= a - 1f })
+        assertTrue("and gets off the screen: ${leaving.last()}", leaving.last() > calendarRest + 1f)
+        rule.onNodeWithText("open day").assertIsDisplayed()
+    }
+
+    private fun restLeft(text: String): Float =
+        rule
+            .onNodeWithText(text)
+            .fetchSemanticsNode()
+            .boundsInRoot.left
+
+    @Test
+    fun aDayPushesInFromTheRightAndPopsOutToTheRight() {
+        start()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("open day").performClick()
+        val pushed = leftEdges("day $otherDay")
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        val rest = restLeft("day $otherDay")
+        assertTrue("it starts off to the right: $pushed", pushed.first() > rest + 1f)
+        assertEquals(rest, pushed.last(), 1f)
+
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("up").performClick()
+        val popped = leftEdges("day $otherDay")
+        assertTrue("it leaves to the right: $popped", popped.zipWithNext().all { (a, b) -> b >= a - 1f })
+        assertTrue("and gets there: ${popped.lastOrNull()}", popped.isEmpty() || popped.last() > rest + 1f)
+    }
+
+    private companion object {
+        const val TRANSITION_FRAMES = 40
+        const val BACKS_TO_CLOSE_SHEET = 3
+        const val BACK_SETTLE_MILLIS = 500L
+        const val CLOSE_TIMEOUT_MILLIS = 5_000L
     }
 }

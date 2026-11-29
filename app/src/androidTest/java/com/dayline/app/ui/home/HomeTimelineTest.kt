@@ -381,9 +381,9 @@ class HomeTimelineTest {
         assertEquals("the tap checked in", 13, state.todayItems.size)
         rule.onNodeWithTag("nowNode").assertIsDisplayed()
         rule.onAllNodesWithTag("timelineCheckin").assertCountEquals(1)
-        // The new check-in sits above the now node, which is back at the end of the list.
-        val faceBack = rule.onNodeWithContentDescription("Check in: Good").getUnclippedBoundsInRoot().top
-        assertEquals(faceAtEnd.value, faceBack.value, 1f)
+        // The new check-in sits above the now node; the list does not jump back (the prompt slides down by the
+        // new row's height, and only scrolls if that would take it out of view).
+        rule.onNodeWithContentDescription("Check in: Good").assertIsDisplayed()
     }
 
     @Test

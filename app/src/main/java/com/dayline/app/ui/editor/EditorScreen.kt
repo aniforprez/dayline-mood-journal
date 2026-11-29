@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,6 +32,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -60,8 +61,9 @@ import com.dayline.app.R
 import com.dayline.app.data.CheckinChoice
 import com.dayline.app.services
 import com.dayline.app.ui.common.DatePickerDialog
+import com.dayline.app.ui.common.LocalEntryMorph
 import com.dayline.app.ui.common.TimePickerDialog
-import com.dayline.app.ui.common.entryMorph
+import com.dayline.app.ui.common.boundsOnScreen
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
@@ -77,9 +79,6 @@ import java.time.format.FormatStyle
 
 private val MinTouchTarget = 48.dp
 private val ScreenPadding = 16.dp
-
-/** The corner of an entry's card, which the text container is clipped to while it morphs into it. */
-private val MorphCorner = 16.dp
 
 /** What the editor can do. */
 class EditorActions(
@@ -127,7 +126,10 @@ fun editorActions(
     onDateChange = viewModel::onDateChange,
     onTimeChange = viewModel::onTimeChange,
     onChoiceChange = viewModel::onChoiceChange,
-    onSave = { viewModel.save() },
+    onSave = {
+        session.onSaving()
+        viewModel.save()
+    },
     onDiscard = viewModel::discard,
     onSaved = session.onSaved,
     onClose = session.onClose,
@@ -188,17 +190,13 @@ fun EditorContent(
     // While saving, back is swallowed: the screen closes by itself when the save is done.
     BackHandler(enabled = unsaved || ui.saving, onBack = leave)
 
-    val fillHeight = chrome?.expanded ?: true
-    Column(modifier.then(if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())) {
-        Column(chrome?.dragModifier ?: Modifier) {
-            if (chrome != null) DragHandle(chrome)
-            EditorTopBar(ui.isNew, onBack = leave)
-        }
-        val body = Modifier.weight(1f, fill = fillHeight)
+    Column(modifier.fillMaxSize()) {
+        EditorTopBar(ui.isNew, onBack = leave)
+        val body = Modifier.weight(1f)
         when (ui.status) {
             EditorStatus.LOADING -> Box(body)
             EditorStatus.NOT_FOUND -> NotFound(actions.onClose, body)
-            EditorStatus.READY -> Form(ui, actions, clock, fillHeight, chrome, body)
+            EditorStatus.READY -> Form(ui, actions, clock, chrome, body)
         }
     }
     if (askDiscard && !ui.saving) {
@@ -281,37 +279,48 @@ private fun Form(
     ui: EditorUi,
     actions: EditorActions,
     clock: Clock,
-    fillHeight: Boolean,
     chrome: DrawerChrome?,
     modifier: Modifier = Modifier,
 ) {
     val timeFormat = rememberTimeFormatter()
+    // What the save morph starts from: the text container's bounds (reported when laid out), its text and time label,
+    // and the colour behind it.
+    val morph = LocalEntryMorph.current
+    val containerColor = MaterialTheme.colorScheme.surface
+    val timeLabel = timeFormat.format(ui.time)
+    SideEffect {
+        morph?.sourceText = ui.text
+        morph?.sourceTime = timeLabel
+        morph?.sourceColor = containerColor
+    }
     // The cursor starts at the end of the text (an entry being edited), and the user's own edits keep it.
     var field by remember { mutableStateOf(TextFieldValue(ui.text, TextRange(ui.text.length))) }
     if (field.text != ui.text) field = TextFieldValue(ui.text, TextRange(ui.text.length))
     // In a drawer, focus goes to the text field once the drawer has settled, once per opening: a rotation does not
     // take it back from where the user moved it.
     val focusRequester = remember { FocusRequester() }
-    var focusAsked by rememberSaveable { mutableStateOf(false) }
+    val currentChrome by rememberUpdatedState(chrome)
     val settled = chrome?.settled == true
     LaunchedEffect(settled) {
-        if (settled && !focusAsked) {
-            focusAsked = true
-            focusRequester.requestFocus()
+        currentChrome?.let {
+            if (settled && !it.focusAsked) {
+                it.onFocusAsked()
+                focusRequester.requestFocus()
+            }
         }
     }
     Column(modifier.fillMaxWidth()) {
         Column(
             Modifier
-                .weight(1f, fill = fillHeight)
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             DateTimeRow(ui, actions, clock, timeFormat)
             MoodSection(ui, actions.onChoiceChange, timeFormat)
-            // The text container: once saved, it morphs into the entry's card on the screen below.
-            Box(Modifier.fillMaxWidth().entryMorph(ui.savedEntry?.id, RoundedCornerShape(MorphCorner))) {
+            // The text container: once saved, its text flies into the entry's card on the screen below.
+            Box(Modifier.fillMaxWidth().onGloballyPositioned { morph?.sourceBounds = it.boundsOnScreen() }) {
                 OutlinedTextField(
                     value = field,
                     onValueChange = {

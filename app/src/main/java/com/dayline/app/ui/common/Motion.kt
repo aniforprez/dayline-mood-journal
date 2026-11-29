@@ -24,6 +24,18 @@ object Motion {
     /** How long a flight waits for its node to appear on the timeline before giving up. */
     const val NODE_WAIT_MILLIS = 600L
 
+    /** A timeline row growing in, fading out, or sliding to its new place. */
+    const val ITEM_MILLIS = 300
+
+    /** A page sliding in or out when the screen changes. */
+    const val PAGE_MILLIS = 300
+
+    /** The selected tab's indicator moving to the new tab. */
+    const val TAB_MILLIS = 200
+
+    /** How long the drawer waits for the keyboard to go away before it leaves. */
+    const val KEYBOARD_WAIT_MILLIS = 600L
+
     /** How long a saved new entry waits for its card to show on the screen below before the drawer just slides. */
     const val CARD_WAIT_MILLIS = 300L
 

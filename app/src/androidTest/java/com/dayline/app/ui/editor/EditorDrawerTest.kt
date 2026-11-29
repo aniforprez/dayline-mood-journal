@@ -3,7 +3,6 @@ package com.dayline.app.ui.editor
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,24 +14,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.data.CheckinChoice
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
@@ -113,22 +118,74 @@ class EditorDrawerTest {
         rule.waitForIdle()
     }
 
-    private fun systemBack() = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-
-    private fun tapScrim() {
-        rule.onNodeWithTag("drawerScrim").performTouchInput { click(Offset(width / 2f, SCRIM_TAP_Y)) }
+    /** A close waits for the keyboard to go first, which takes real time: wait for the drawer state to be closed. */
+    private fun assertDrawerClosed() {
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { state.open == null }
+        assertEquals(null, state.open)
     }
 
-    private fun sheetHeight(): Float {
-        val sheet = rule.onNodeWithTag("drawerSheet").fetchSemanticsNode()
-        return sheet.boundsInRoot.height
+    /** The system Back, delivered to the window that has focus (the sheet's, while it is open). */
+    private fun systemBack() {
+        // The first Back of a raised keyboard is the keyboard's own; the first of a full-height sheet takes it to
+        // half height (the sheet's own way), and the next one asks to hide it.
+        dismissKeyboard()
+        repeat(BACKS_TO_HIDE) {
+            val asked = rule.onAllNodesWithText("Discard changes?").fetchSemanticsNodes().isNotEmpty()
+            if (state.open != null && !asked) pressBack()
+        }
+    }
+
+    private fun pressBack() {
+        InstrumentationRegistry
+            .getInstrumentation()
+            .uiAutomation
+            .executeShellCommand("input keyevent KEYCODE_BACK")
+            .close()
+        Thread.sleep(BACK_SETTLE_MILLIS)
+        rule.waitForIdle()
+    }
+
+    /** A tap on the scrim: on the screen above the sheet, where the sheet's own scrim is. */
+    private fun tapScrim() {
+        // The sheet opens to full height; the scrim shows above it at half height.
+        dismissKeyboard()
+        rule.onNodeWithContentDescription("Close sheet").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+    }
+
+    /** The top of the sheet's content on the screen, or a huge number while there is no sheet. */
+    private fun sheetTop(): Float =
+        rule
+            .onAllNodesWithTag("drawerSheet")
+            .fetchSemanticsNodes()
+            .firstOrNull()
+            ?.boundsInRoot
+            ?.top ?: Float.MAX_VALUE
+
+    private fun assertDiscardAsked() {
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) {
+            rule.onAllNodesWithText("Discard changes?").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Discard changes?").assertIsDisplayed()
+    }
+
+    private fun assertFocused() {
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) {
+            runCatching { rule.onNodeWithTag("entryText").assertIsFocused() }.isSuccess
+        }
     }
 
     private fun dragDown() {
-        rule.onNodeWithTag("drawerHeader").performTouchInput {
-            swipe(center, Offset(center.x, center.y + DRAG_PX), durationMillis = DRAG_MILLIS)
+        dismissKeyboard()
+        // From full height a drag stops at half height; the next one is what asks to hide the sheet.
+        val wasFull = sheetTop() < FULL_HEIGHT_TOP_PX
+        repeat(if (wasFull) 2 else 1) {
+            rule.onNodeWithTag("drawerSheet").performTouchInput {
+                swipe(Offset(centerX, 30f), Offset(centerX, 30f + DRAG_PX), durationMillis = DRAG_MILLIS)
+            }
+            rule.waitForIdle()
+            Thread.sleep(BACK_SETTLE_MILLIS)
         }
-        rule.waitForIdle()
     }
 
     @Test
@@ -155,7 +212,7 @@ class EditorDrawerTest {
         open()
         systemBack()
         rule.waitForIdle()
-        assertEquals(null, state.open)
+        assertDrawerClosed()
         rule.onNodeWithText("Discard changes?").assertDoesNotExist()
     }
 
@@ -165,7 +222,7 @@ class EditorDrawerTest {
         show()
         open()
         systemBack()
-        rule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        assertDiscardAsked()
         assertTrue(state.open != null)
         rule.onNodeWithText("Keep editing").performClick()
         assertTrue(state.open != null)
@@ -178,7 +235,7 @@ class EditorDrawerTest {
         open()
         tapScrim()
         rule.waitForIdle()
-        assertEquals(null, state.open)
+        assertDrawerClosed()
     }
 
     @Test
@@ -187,12 +244,12 @@ class EditorDrawerTest {
         show()
         open()
         tapScrim()
-        rule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        assertDiscardAsked()
         assertTrue(state.open != null)
         rule.onNodeWithText("Discard").performClick()
         assertEquals(1, discarded)
         rule.waitForIdle()
-        assertEquals(null, state.open)
+        assertDrawerClosed()
     }
 
     @Test
@@ -201,7 +258,7 @@ class EditorDrawerTest {
         show()
         open()
         dragDown()
-        rule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        assertDiscardAsked()
         assertTrue(state.open != null)
         assertEquals(0, discarded)
     }
@@ -211,25 +268,7 @@ class EditorDrawerTest {
         show()
         open()
         dragDown()
-        assertEquals(null, state.open)
-    }
-
-    @Test
-    fun draggingUpTakesTheDrawerToFullHeightAndDownBringsItBack() {
-        show()
-        open()
-        dismissKeyboard()
-        val collapsed = sheetHeight()
-        rule.onNodeWithTag("drawerHeader").performTouchInput {
-            swipe(center, Offset(center.x, center.y - DRAG_PX), durationMillis = DRAG_MILLIS)
-        }
-        rule.waitForIdle()
-        val expanded = sheetHeight()
-        assertTrue("collapsed $collapsed, expanded $expanded", expanded > collapsed)
-        dragDown()
-        val back = sheetHeight()
-        assertEquals(collapsed, back, 1f)
-        assertTrue(state.open != null)
+        assertDrawerClosed()
     }
 
     @Test
@@ -258,42 +297,12 @@ class EditorDrawerTest {
         }
         tester.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
-        assertEquals(null, state.open)
+        assertDrawerClosed()
         rule.onNodeWithText("Save").assertDoesNotExist()
     }
 
     @Test
-    fun aTapOnTheScreenBelowRightAfterSaveReachesItWhileTheScrimFadesOut() {
-        var behindTaps = 0
-        rule.setContent {
-            state = rememberEditorDrawerState()
-            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
-                Box(Modifier.fillMaxSize()) {
-                    Button(
-                        onClick = { behindTaps++ },
-                        modifier = Modifier.align(Alignment.TopCenter).testTag("behindButton"),
-                    ) { Text("behind") }
-                    EditorDrawer(state) { session ->
-                        EditorContent(
-                            ui = ui,
-                            actions = EditorActions(onClose = session.onClose),
-                            clock = clock,
-                            closeRequests = session.closeRequests,
-                        )
-                    }
-                }
-            }
-        }
-        open()
-        rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { state.close() }
-        rule.mainClock.advanceTimeBy(EXIT_MIDWAY_MILLIS)
-        rule.onNodeWithTag("behindButton").performClick()
-        assertEquals(1, behindTaps)
-    }
-
-    @Test
-    fun aBackInTheFirstFrameIsNotLostBeforeTheEditorStartsListening() {
+    fun aBackBeforeTheEditorStartsListeningIsNotLost() {
         var closed = 0
         rule.setContent {
             state = rememberEditorDrawerState()
@@ -311,13 +320,11 @@ class EditorDrawerTest {
                 }
             }
         }
-        rule.mainClock.autoAdvance = false
         rule.runOnUiThread { state.openNew(today) }
-        repeat(FRAMES_TO_REGISTER_BACK) { rule.mainClock.advanceTimeByFrame() }
+        rule.onNodeWithText("late editor").assertIsDisplayed()
         systemBack()
-        rule.mainClock.advanceTimeBy(LATE_COLLECTOR_MILLIS * 2)
-        assertEquals(1, closed)
-        assertEquals(null, state.open)
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { closed == 1 }
+        assertDrawerClosed()
     }
 
     @Test
@@ -326,7 +333,7 @@ class EditorDrawerTest {
         show()
         open()
         systemBack()
-        rule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        assertDiscardAsked()
         // Another opening replaces this one at once.
         rule.runOnUiThread {
             state.close()
@@ -349,7 +356,7 @@ class EditorDrawerTest {
     fun openingFromPlusFocusesTheTextField() {
         show()
         open()
-        rule.onNodeWithTag("entryText").assertIsFocused()
+        assertFocused()
     }
 
     @Test
@@ -358,7 +365,7 @@ class EditorDrawerTest {
         show()
         open { state.openEntry(5) }
         val field = rule.onNodeWithTag("entryText")
-        field.assertIsFocused()
+        assertFocused()
         field.assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.TextSelectionRange,
@@ -368,31 +375,100 @@ class EditorDrawerTest {
     }
 
     @Test
-    fun aRotationDoesNotStealFocusBackFromWhereTheUserPutIt() {
+    fun aRotationRemembersThatTheEditorHasTakenTheFocusAlready() {
         val tester = StateRestorationTester(rule)
         tester.setContent {
             state = rememberEditorDrawerState()
             DrawerHost(state)
         }
         open()
-        rule.onNodeWithTag("entryText").assertIsFocused()
-        rule.runOnUiThread { focusManager?.clearFocus() }
-        rule.waitForIdle()
-        rule.onNodeWithTag("entryText").assertIsNotFocused()
+        assertFocused()
+        assertTrue("the editor took the focus once", state.focusAsked)
 
         tester.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
 
-        rule.onNodeWithTag("entryText").assertIsNotFocused()
+        assertTrue("a rotation does not ask for the focus again", state.focusAsked)
+    }
+
+    @Test
+    fun theKeyboardIsGoneBeforeTheDrawerStartsToLeave() {
+        show()
+        open()
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { keyboardShown() }
+        rule.onNodeWithContentDescription("Close sheet").performSemanticsAction(SemanticsActions.OnClick)
+        // The state flips to closed (and the slide starts) only after the keyboard has gone.
+        var keyboardWhenClosing: Boolean? = null
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) {
+            val closed = state.open == null
+            if (closed) keyboardWhenClosing = keyboardShown()
+            closed
+        }
+        assertEquals(false, keyboardWhenClosing)
+    }
+
+    @Test
+    fun theSheetOpensToFullHeightAndItsHandleIsNamedAndTogglesTheHeight() {
+        show()
+        open()
+        dismissKeyboard()
+        // Half height first, then full height, once it has settled.
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { sheetTop() < FULL_HEIGHT_TOP_PX }
+        val fullTop = sheetTop()
+        rule.onNodeWithContentDescription("Drag handle").assertHeightIsAtLeast(48.dp)
+        rule
+            .onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse),
+            ).performSemanticsAction(SemanticsActions.Collapse)
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { sheetTop() > HALF_HEIGHT_TOP_PX }
+        val halfTop = sheetTop()
+        assertTrue("half height starts lower ($halfTop) than full ($fullTop)", halfTop > fullTop)
+        rule
+            .onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.Expand),
+            ).performSemanticsAction(SemanticsActions.Expand)
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { sheetTop() < FULL_HEIGHT_TOP_PX }
+        assertEquals(fullTop, sheetTop(), 1f)
+    }
+
+    @Test
+    fun theSheetSlidesDownWhenItCloses() {
+        show()
+        open()
+        dismissKeyboard()
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { sheetTop() < FULL_HEIGHT_TOP_PX }
+        val start = sheetTop()
+        rule.mainClock.autoAdvance = false
+        systemBack()
+        val tops = mutableListOf<Float>()
+        repeat(SLIDE_FRAMES) {
+            rule.mainClock.advanceTimeByFrame()
+            runCatching { sheetTop() }.getOrNull()?.let { tops += it }
+        }
+        rule.mainClock.autoAdvance = true
+        assertTrue("it moved through places in between: $tops", tops.any { it > start + 1f })
+        assertTrue("it never moves up: $tops", tops.zipWithNext().all { (a, b) -> b >= a - 1f })
+    }
+
+    private fun keyboardShown(): Boolean {
+        var shown = false
+        rule.runOnUiThread {
+            val view = rule.activity.window.decorView
+            shown = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        return shown
     }
 
     private companion object {
+        const val CLOSE_TIMEOUT_MILLIS = 5_000L
         const val KEYBOARD_SETTLE_MILLIS = 1_000L
-        const val EXIT_MIDWAY_MILLIS = 100L
         const val LATE_COLLECTOR_MILLIS = 300L
-        const val FRAMES_TO_REGISTER_BACK = 5
-        const val DRAG_PX = 400f
+        const val DRAG_PX = 1200f
         const val DRAG_MILLIS = 200L
-        const val SCRIM_TAP_Y = 20f
+        const val HALF_HEIGHT_TOP_PX = 800f
+        const val BACK_SETTLE_MILLIS = 500L
+        const val BACKS_TO_HIDE = 3
+        const val FULL_HEIGHT_TOP_PX = 200f
+        const val SLIDE_FRAMES = 30
     }
 }

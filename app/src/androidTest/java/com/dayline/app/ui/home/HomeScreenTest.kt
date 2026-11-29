@@ -473,6 +473,10 @@ class HomeScreenTest {
         val node = rule.onNodeWithTag("timelineCheckin").onChild().fetchSemanticsNode()
         val delete = node.config[SemanticsActions.CustomActions].first { it.label == "Delete" }
         rule.runOnUiThread { delete.action() }
+        // The action asks first, like a long press; only the answer deletes.
+        assertTrue(deleted.isEmpty())
+        rule.onNodeWithText("Delete this check-in?").assertIsDisplayed()
+        rule.onNodeWithText("Delete").performClick()
         assertEquals(listOf<DayItem>(row), deleted)
     }
 

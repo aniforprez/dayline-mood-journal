@@ -85,6 +85,10 @@
   </plurals>
 
   <string name="timeline_delete">Delete</string>
+  <string name="timeline_delete_entry_title">Delete this entry?</string>
+  <string name="timeline_delete_entry_body">%1$s · %2$s</string>
+  <string name="timeline_delete_checkin_title">Delete this check-in?</string>
+  <string name="timeline_delete_checkin_body">%1$s %2$s at %3$s</string>
   <string name="timeline_open_entry">Open entry</string>
   <string name="timeline_checkin_description">%1$s check-in at %2$s</string>
   <string name="timeline_checkin_summary">%1$s · %2$s</string>
@@ -135,9 +139,6 @@
   <string name="editor_discard_confirm">Discard</string>
   <string name="editor_keep_editing">Keep editing</string>
   <string name="editor_drawer_title">Entry editor</string>
-  <string name="editor_drawer_close">Close editor</string>
-  <string name="editor_drawer_expand">Expand editor</string>
-  <string name="editor_drawer_collapse">Collapse editor</string>
   <string name="picker_ok">OK</string>
   <string name="picker_future_time">Choose a time that is not in the future.</string>
 </resources>

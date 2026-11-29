@@ -65,6 +65,14 @@ class EditorDrawerState(
     var open: OpenEditor? by mutableStateOf(initial)
         private set
 
+    /** Whether the editor has taken the focus for this opening already (it does so once; a rotation keeps this). */
+    var focusAsked: Boolean by mutableStateOf(false)
+        private set
+
+    fun markFocusAsked() {
+        focusAsked = true
+    }
+
     fun openNew(date: LocalDate) = open(EditorTarget.New(date))
 
     fun openEntry(id: Long) = open(EditorTarget.Entry(id))
@@ -74,15 +82,23 @@ class EditorDrawerState(
     }
 
     private fun open(target: EditorTarget) {
+        focusAsked = false
         open = OpenEditor(target, nextSession++)
     }
 
     companion object {
+        private const val FOCUS_ASKED_INDEX = 3
+
         val Saver: Saver<EditorDrawerState, Any> =
             listSaver<EditorDrawerState, String>(
                 save = {
                     val open = it.open
-                    listOf(open?.target?.encode().orEmpty(), open?.session.toString(), it.nextSession.toString())
+                    listOf(
+                        open?.target?.encode().orEmpty(),
+                        open?.session.toString(),
+                        it.nextSession.toString(),
+                        it.focusAsked.toString(),
+                    )
                 },
                 restore = { saved ->
                     val target = EditorTarget.decode(saved[0])
@@ -91,7 +107,7 @@ class EditorDrawerState(
                     EditorDrawerState(
                         initial = if (target != null && session != null) OpenEditor(target, session) else null,
                         nextSession = next,
-                    )
+                    ).also { state -> if (saved.getOrNull(FOCUS_ASKED_INDEX) == "true") state.markFocusAsked() }
                 },
             )
     }

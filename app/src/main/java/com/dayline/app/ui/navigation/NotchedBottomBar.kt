@@ -1,5 +1,6 @@
 package com.dayline.app.ui.navigation
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -23,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dayline.app.R
+import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.theme.Spacing
 import kotlin.math.atan2
 import kotlin.math.sqrt
@@ -197,8 +200,11 @@ internal fun RowScope.BarTab(
         modifier = Modifier.semantics { contentDescription = label },
         // A hidden label keeps its place (invisible and silent), so every icon sits at the same height.
         label = {
-            val hidden = if (showAllLabels || selected) Modifier else Modifier.alpha(0f).clearAndSetSemantics {}
-            Text(label, maxLines = 1, modifier = hidden)
+            // The label of the tab that is picked fades in, and the one left fades out, with the indicator.
+            val shown = showAllLabels || selected
+            val alpha by animateFloatAsState(if (shown) 1f else 0f, Motion.spec(Motion.TAB_MILLIS), label = "tabLabel")
+            val silent = if (shown) Modifier else Modifier.clearAndSetSemantics {}
+            Text(label, maxLines = 1, modifier = silent.alpha(alpha))
         },
         alwaysShowLabel = true,
     )
