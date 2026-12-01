@@ -156,7 +156,12 @@ fun HomeContent(
     DeletionSnackbars(pendingDeletions, snackbarHostState, onUndoDelete, onDismissDelete)
     // Saved with the screen: rotation, and leaving for an editor and coming back, keep the scroll position.
     val listState = rememberLazyListState()
-    ScrollToNowNode(state, listState)
+    // The first row of a day: the list opens with no rows (so it looks like the empty home, minus its message) and
+    // the row is added a frame later, so it grows in and the prompt slides instead of jumping. The list and the
+    // scroll to the now node both read [shown], so they always agree on the rows.
+    var afterEmpty by remember { mutableStateOf(false) }
+    val shown = if (afterEmpty && state.todayItems.isNotEmpty()) state.copy(todayItems = emptyList()) else state
+    ScrollToNowNode(shown, listState)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         var headerHeight by remember { mutableIntStateOf(0) }
@@ -164,9 +169,6 @@ fun HomeContent(
         val header: @Composable () -> Unit = {
             HomeHeader(state, onDayClick, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
         }
-        // The first row of a day: the list opens with no rows (so it looks like the empty home, minus its message)
-        // and the row is added a frame later, so it grows in and the prompt slides instead of jumping.
-        var afterEmpty by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
             if (pinHeader) header()
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -181,7 +183,6 @@ fun HomeContent(
                             withFrameNanos { }
                             afterEmpty = false
                         }
-                        val shown = if (afterEmpty) state.copy(todayItems = emptyList()) else state
                         TimelineList(shown, listState, pinHeader, header, timeFormat, actions, onCheckIn)
                     }
                 }

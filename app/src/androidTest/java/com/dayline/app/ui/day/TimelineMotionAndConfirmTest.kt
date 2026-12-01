@@ -2,6 +2,7 @@ package com.dayline.app.ui.day
 
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -56,14 +58,36 @@ class TimelineMotionAndConfirmTest {
     ): DayItem = DayItem.MoodCheckinItem(id, level, time, null)
 
     private fun show() {
-        rule.setContent {
-            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
-                val timeFormat = rememberTimeFormatter()
-                LazyColumn(Modifier.height(LIST_HEIGHT)) {
-                    timelineItems(items, timeFormat, TimelineActions(onDelete = { deleted += it }))
-                }
+        rule.setContent { Content() }
+    }
+
+    @Composable
+    private fun Content() {
+        DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+            val timeFormat = rememberTimeFormatter()
+            LazyColumn(Modifier.height(LIST_HEIGHT)) {
+                timelineItems(items, timeFormat, TimelineActions(onDelete = { deleted += it }))
             }
         }
+    }
+
+    @Test
+    fun theQuestionSurvivesARotationForAnEntryAndForACheckin() {
+        items = listOf(entry(1, "Asked about.", LocalTime.of(8, 0)), checkin(3, 4, LocalTime.of(7, 0)))
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Content() }
+
+        rule.onNodeWithText("Asked about.").performTouchInput { longClick() }
+        rule.onNodeWithText("Delete this entry?").assertIsDisplayed()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Delete this entry?").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+
+        rule.onNodeWithTag("timelineCheckin").performTouchInput { longClick() }
+        rule.onNodeWithText("Delete this check-in?").assertIsDisplayed()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Delete this check-in?").assertIsDisplayed()
+        assertTrue(deleted.isEmpty())
     }
 
     @Test

@@ -16,10 +16,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +29,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.ui.common.LocalAnimationsEnabled
 import com.dayline.app.ui.common.LocalEntryMorph
@@ -51,6 +54,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import android.graphics.Color as AndroidColor
 
 /**
  * The save morph with the real timeline cards on the screen under the drawer: it runs only for a card that is
@@ -69,6 +73,7 @@ class EntryMorphNavTest {
     private var calendarItems by mutableStateOf<List<DayItem>>(emptyList())
     private var calendarShown by mutableStateOf(false)
     private var saveAs = SavedEntry(42, today)
+    private var sourceColor = Color.White
 
     private fun card(
         id: Long,
@@ -132,7 +137,7 @@ class EntryMorphNavTest {
             morph?.sourceBounds = Rect(SOURCE_LEFT, SOURCE_TOP, SOURCE_RIGHT, SOURCE_BOTTOM)
             morph?.sourceText = "Entry text"
             morph?.sourceTime = "8:00 AM"
-            morph?.sourceColor = Color.White
+            morph?.sourceColor = sourceColor
         }
         LaunchedEffect(session.closeRequests) {
             session.closeRequests.collect { session.onClose() }
@@ -211,6 +216,51 @@ class EntryMorphNavTest {
         assertEquals(card.height, last.height, 1f)
         // 300 to 450 ms, at 16 ms a frame.
         assertTrue("the flight took $frames frames", frames * FRAME_MILLIS in FLIGHT_MIN..FLIGHT_MAX)
+    }
+
+    @Test
+    fun theEntryLiftsOffOnTopOfTheSheetAndTravelsToItsCardWithoutAJump() {
+        homeItems = listOf(card(42, today))
+        sourceColor = LIFT_OFF_COLOR
+        start()
+        rule.onNodeWithText("open entry").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        saveAs = SavedEntry(42, today)
+        rule.onNodeWithText("save entry").performClick()
+        stepUntil { rule.onAllNodesWithTag("morphCard").fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeByFrame()
+        Thread.sleep(SCREEN_SETTLE_MILLIS)
+
+        // On the screen as it is shown (all windows), the sheet still up: where the text container was, the box is
+        // seen, in its own colour, not the sheet.
+        assertTrue("the sheet is still up", rule.onAllNodesWithText("save entry").fetchSemanticsNodes().isNotEmpty())
+        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val pixel =
+            shot.getPixel(((SOURCE_LEFT + SOURCE_RIGHT) / 2).toInt(), ((SOURCE_TOP + SOURCE_BOTTOM) / 2).toInt())
+        val magenta =
+            AndroidColor.red(pixel) > COLOR_HIGH &&
+                AndroidColor.green(pixel) < COLOR_LOW &&
+                AndroidColor.blue(pixel) > COLOR_HIGH
+        assertTrue("the box is drawn above the sheet: ${Integer.toHexString(pixel)}", magenta)
+
+        // Then it keeps going to the card, whichever window the sheet is in by then: never back, never a jump.
+        val tops = mutableListOf<Float>()
+        var frames = 0
+        while (rule.onAllNodesWithTag("morphCard").fetchSemanticsNodes().isNotEmpty()) {
+            tops += bounds("morphCard").top
+            rule.mainClock.advanceTimeByFrame()
+            check(frames++ < MAX_FRAMES) { "the flight never ended" }
+        }
+        rule.mainClock.autoAdvance = true
+        val distance = tops.first() - tops.last()
+        assertTrue("it travels up to the card: $tops", distance > 0f)
+        assertTrue("it never goes back: $tops", tops.zipWithNext().all { (a, b) -> b <= a + 1f })
+        assertTrue(
+            "no jump: $tops",
+            tops.zipWithNext().all { (a, b) -> a - b <= distance * MAX_STEP_SHARE + 1f },
+        )
+        rule.onNodeWithText("save entry").assertDoesNotExist()
     }
 
     @Test
@@ -314,7 +364,11 @@ class EntryMorphNavTest {
         }
     }
 
-    private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+    /** On the screen: the flying box and the card are in two windows, whose roots are not at the same place. */
+    private fun bounds(tag: String): Rect {
+        val node = rule.onNodeWithTag(tag).fetchSemanticsNode()
+        return Rect(node.positionOnScreen, Size(node.size.width.toFloat(), node.size.height.toFloat()))
+    }
 
     private fun navigateToDay() {
         rule.runOnUiThread { navController.navigate(Routes.day(otherDay)) }
@@ -337,5 +391,10 @@ class EntryMorphNavTest {
         const val FRAME_MILLIS = 16L
         const val FLIGHT_MIN = 300L
         const val FLIGHT_MAX = 450L + 3 * FRAME_MILLIS
+        const val SCREEN_SETTLE_MILLIS = 300L
+        val LIFT_OFF_COLOR = Color(0xFFFF00FF)
+        const val COLOR_HIGH = 200
+        const val COLOR_LOW = 80
+        const val MAX_STEP_SHARE = 0.2f
     }
 }

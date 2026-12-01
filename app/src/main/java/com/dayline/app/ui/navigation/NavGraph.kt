@@ -357,14 +357,26 @@ private fun RowScope.Tab(
         icon = destination.icon,
         selected = currentDestination?.hierarchy?.any { it.route == destination.route } == true,
         showAllLabels = showAllLabels,
-        onClick = {
-            navController.navigate(destination.route) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
-        },
+        onClick = { navController.openTab(destination.route) },
     )
+}
+
+/**
+ * Shows the tab [route], keeping each tab's own state. The start tab is under every other one, so going to it is a
+ * plain pop, which the host animates like any Back, with Today's own entry (a `launchSingleTop` navigate would pop
+ * down to it and then put a copy of its entry in its place).
+ */
+private fun NavHostController.openTab(route: String) {
+    val start = graph.findStartDestination()
+    if (start.route == route) {
+        popBackStack(start.id, inclusive = false, saveState = true)
+    } else {
+        navigate(route) {
+            popUpTo(start.id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 }
 
 @Composable

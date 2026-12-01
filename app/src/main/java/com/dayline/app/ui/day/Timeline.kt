@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -236,7 +237,8 @@ private fun CheckinRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var confirmOpen by remember { mutableStateOf(false) }
+    // Saved with the screen, so the question is still there after a rotation.
+    var confirmOpen by rememberSaveable { mutableStateOf(false) }
     var nodeCenterY by remember { mutableFloatStateOf(0f) }
     val mood = MoodLevels.of(item.level)
     val palette = moodPalette()
@@ -339,7 +341,8 @@ private fun EntryRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var confirmOpen by remember { mutableStateOf(false) }
+    // Saved with the screen, so the question is still there after a rotation.
+    var confirmOpen by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
     val cardPadding = with(density) { Spacing.Sm.toPx() }
     // Until the time line is measured, the middle of one at the normal font size.

@@ -51,9 +51,10 @@ internal fun morphDestinationShows(
 
 /**
  * Everything that makes the editor a drawer over the screens: the flight of a saved entry from the editor's text
- * container to its card (an overlay above both), the editor sessions (one view model per opening, kept
- * across rotation and saved across process death), the Back handling, and the drawer itself. [screens] is the app
- * under the drawer; it is hidden from accessibility and from Back while the drawer is open.
+ * container to its card (in a window above both), the editor sessions (one view model per opening, kept across
+ * rotation and saved across process death), and the drawer itself. [screens] is the app under the drawer. The
+ * drawer is Material 3's sheet, a window of its own: while it is open it takes Back, touch and TalkBack, so the
+ * screens need no hiding of their own.
  *
  * On save the entry is written first; then, with the keyboard gone, the entry flies to its card if the card is on
  * screen (a new entry's card is given a moment to show) while the drawer leaves. With animations off nothing flies.

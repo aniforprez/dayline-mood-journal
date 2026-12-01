@@ -18,9 +18,6 @@ object Motion {
     /** The entry editor's text container morphing into its card. */
     const val MORPH_MILLIS = 400
 
-    /** The editor drawer sliding in and out, and its scrim fading. */
-    const val DRAWER_MILLIS = 350
-
     /** How long a flight waits for its node to appear on the timeline before giving up. */
     const val NODE_WAIT_MILLIS = 600L
 

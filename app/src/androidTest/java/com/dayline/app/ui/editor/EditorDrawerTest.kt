@@ -126,8 +126,8 @@ class EditorDrawerTest {
 
     /** The system Back, delivered to the window that has focus (the sheet's, while it is open). */
     private fun systemBack() {
-        // The first Back of a raised keyboard is the keyboard's own; the first of a full-height sheet takes it to
-        // half height (the sheet's own way), and the next one asks to hide it.
+        // The first Back of a raised keyboard is the keyboard's own, so the keyboard goes first; then one Back asks
+        // to hide the sheet. A few tries, as a Back can land while a window is still settling.
         dismissKeyboard()
         repeat(BACKS_TO_HIDE) {
             val asked = rule.onAllNodesWithText("Discard changes?").fetchSemanticsNodes().isNotEmpty()
@@ -147,7 +147,7 @@ class EditorDrawerTest {
 
     /** A tap on the scrim: on the screen above the sheet, where the sheet's own scrim is. */
     private fun tapScrim() {
-        // The sheet opens to full height; the scrim shows above it at half height.
+        // The scrim is the strip of screen above the full-height sheet.
         dismissKeyboard()
         rule.onNodeWithContentDescription("Close sheet").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
@@ -175,17 +175,14 @@ class EditorDrawerTest {
         }
     }
 
+    /** One drag down: the sheet has a single height, so this already asks to hide it. */
     private fun dragDown() {
         dismissKeyboard()
-        // From full height a drag stops at half height; the next one is what asks to hide the sheet.
-        val wasFull = sheetTop() < FULL_HEIGHT_TOP_PX
-        repeat(if (wasFull) 2 else 1) {
-            rule.onNodeWithTag("drawerSheet").performTouchInput {
-                swipe(Offset(centerX, 30f), Offset(centerX, 30f + DRAG_PX), durationMillis = DRAG_MILLIS)
-            }
-            rule.waitForIdle()
-            Thread.sleep(BACK_SETTLE_MILLIS)
+        rule.onNodeWithTag("drawerSheet").performTouchInput {
+            swipe(Offset(centerX, 30f), Offset(centerX, 30f + DRAG_PX), durationMillis = DRAG_MILLIS)
         }
+        rule.waitForIdle()
+        Thread.sleep(BACK_SETTLE_MILLIS)
     }
 
     @Test
@@ -253,7 +250,7 @@ class EditorDrawerTest {
     }
 
     @Test
-    fun draggingDownWithUnsavedTextAsksBeforeDiscarding() {
+    fun oneDragDownWithUnsavedTextAsksBeforeDiscarding() {
         ui = editorUi(changed = true)
         show()
         open()
@@ -408,27 +405,30 @@ class EditorDrawerTest {
     }
 
     @Test
-    fun theSheetOpensToFullHeightAndItsHandleIsNamedAndTogglesTheHeight() {
+    fun theSheetSlidesStraightToFullHeightAndHasNoHalfHeight() {
         show()
-        open()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { state.openNew(today) }
+        val tops = mutableListOf<Float>()
+        repeat(OPEN_FRAMES) {
+            rule.mainClock.advanceTimeByFrame()
+            runCatching { sheetTop() }.getOrNull()?.takeIf { it < Float.MAX_VALUE }?.let { tops += it }
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
         dismissKeyboard()
-        // Half height first, then full height, once it has settled.
-        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { sheetTop() < FULL_HEIGHT_TOP_PX }
         val fullTop = sheetTop()
-        rule.onNodeWithContentDescription("Drag handle").assertHeightIsAtLeast(48.dp)
-        rule
-            .onNode(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse),
-            ).performSemanticsAction(SemanticsActions.Collapse)
-        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { sheetTop() > HALF_HEIGHT_TOP_PX }
-        val halfTop = sheetTop()
-        assertTrue("half height starts lower ($halfTop) than full ($fullTop)", halfTop > fullTop)
-        rule
-            .onNode(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Expand),
-            ).performSemanticsAction(SemanticsActions.Expand)
-        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { sheetTop() < FULL_HEIGHT_TOP_PX }
-        assertEquals(fullTop, sheetTop(), 1f)
+        assertTrue("it ends at full height: $fullTop", fullTop < FULL_HEIGHT_TOP_PX)
+        assertTrue("it slides up through places in between: $tops", tops.any { it > fullTop + 1f })
+        assertTrue("one slide, only ever up: $tops", tops.zipWithNext().all { (a, b) -> b <= a + 1f })
+        // One height only: the handle drags it away (Dismiss) and never offers a half height.
+        val handle = rule.onNodeWithContentDescription("Drag handle")
+        handle.assertHeightIsAtLeast(48.dp)
+        handle.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+        assertTrue(
+            "no half height to collapse to",
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse)).fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     @Test
@@ -465,7 +465,7 @@ class EditorDrawerTest {
         const val LATE_COLLECTOR_MILLIS = 300L
         const val DRAG_PX = 1200f
         const val DRAG_MILLIS = 200L
-        const val HALF_HEIGHT_TOP_PX = 800f
+        const val OPEN_FRAMES = 60
         const val BACK_SETTLE_MILLIS = 500L
         const val BACKS_TO_HIDE = 3
         const val FULL_HEIGHT_TOP_PX = 200f

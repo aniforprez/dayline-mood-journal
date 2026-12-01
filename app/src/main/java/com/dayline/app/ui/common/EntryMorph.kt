@@ -1,5 +1,7 @@
 package com.dayline.app.ui.common
 
+import android.view.View
+import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +43,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -235,19 +238,56 @@ private object ScreenOrigin : PopupPositionProvider {
     ): IntOffset = IntOffset.Zero
 }
 
+/** The flight's window takes no focus and no touch (every tap goes to the windows below it) and is not clipped. */
+private const val FLIGHT_WINDOW_FLAGS =
+    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+
 /**
- * Draws the flight of a saved entry above everything, including the editor's sheet (a window of its own): while a
- * flight runs, a full-screen popup that cannot take focus carries it. It draws nothing otherwise.
+ * The flight's window: an application window of the activity, added when the flight starts, so it is above every
+ * window the activity already has, the editor's sheet (a dialog window) among them. It belongs to the activity, not
+ * to the sheet, so it stays while the sheet slides down and goes away, until the entry has landed. Where the
+ * activity's token is unknown, an ordinary popup over the window of [view].
+ */
+private fun flightWindow(view: View): PopupProperties {
+    val activityToken = (view.rootView.layoutParams as? WindowManager.LayoutParams)?.token
+    return PopupProperties(
+        flags = FLIGHT_WINDOW_FLAGS,
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
+        windowType =
+            if (activityToken != null) {
+                WindowManager.LayoutParams.TYPE_APPLICATION
+            } else {
+                WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
+            },
+        windowToken = activityToken,
+    )
+}
+
+/**
+ * Draws the flight of a saved entry above everything, including the editor's sheet: while a flight runs, a
+ * full-screen window that takes neither focus nor touch carries it ([flightWindow]). It draws nothing otherwise.
+ * Composed in the activity's own window.
  */
 @Composable
 fun EntryMorphOverlay(morph: EntryMorph) {
     val flight = morph.flight ?: return
+    val view = LocalView.current
     Popup(
         popupPositionProvider = ScreenOrigin,
-        properties = PopupProperties(focusable = false, clippingEnabled = false),
+        properties = remember(view) { flightWindow(view) },
     ) {
-        var origin by remember { mutableStateOf(Offset.Zero) }
-        Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionOnScreen() }) {
+        // Where the window is on the screen, read at every placement: the system may move an application window
+        // (below the status bar, say) after its first layout, which no layout callback reports.
+        val window = LocalView.current
+        val location = remember { IntArray(2) }
+        val origin = {
+            window.getLocationOnScreen(location)
+            Offset(location[0].toFloat(), location[1].toFloat())
+        }
+        Box(Modifier.fillMaxSize()) {
             key(flight) { MorphingCard(flight, morph, origin) }
         }
     }
@@ -257,7 +297,7 @@ fun EntryMorphOverlay(morph: EntryMorph) {
 private fun MorphingCard(
     flight: EntryMorph.Flight,
     morph: EntryMorph,
-    origin: Offset,
+    origin: () -> Offset,
 ) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(flight) {
@@ -276,7 +316,10 @@ private fun MorphingCard(
     val fromColor = if (from.color == Color.Unspecified) colors.surface else from.color
     Box(
         Modifier
-            .offset { IntOffset((rect.left - origin.x).roundToInt(), (rect.top - origin.y).roundToInt()) }
+            .offset {
+                val at = origin()
+                IntOffset((rect.left - at.x).roundToInt(), (rect.top - at.y).roundToInt())
+            }
             // Decoration only: screen readers never meet it. The tag is for tests.
             .clearAndSetSemantics { testTag = "morphCard" }
             .layout { measurable, _ ->

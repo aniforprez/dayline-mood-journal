@@ -89,6 +89,7 @@ class NavGraphUiTest {
                     Button(onClick = { onNewEntry(otherDay) }) { Text("calendar backfill") }
                 }
             },
+            mood = { Text("mood tab") },
             day = { date, onBack, onOpenEntry, onNewEntry ->
                 Column {
                     Text("day $date")
@@ -330,27 +331,25 @@ class NavGraphUiTest {
         assertEquals(Routes.HOME, route())
     }
 
-    /** The left edge of [text] on each of the next frames of a transition started with the clock paused. */
+    /**
+     * The left edge of [text] on each of the next frames of a transition started with the clock paused. It is the
+     * node's real place, not its bounds in the root, which are clipped to the screen: a page coming in from the left
+     * would read 0 until it is fully in.
+     */
     private fun leftEdges(text: String): List<Float> {
         val seen = mutableListOf<Float>()
         repeat(TRANSITION_FRAMES) {
             rule.mainClock.advanceTimeByFrame()
-            runCatching {
-                rule
-                    .onNodeWithText(text)
-                    .fetchSemanticsNode()
-                    .boundsInRoot.left
-            }.getOrNull()?.let {
-                seen += it
-            }
+            runCatching { restLeft(text) }.getOrNull()?.let { seen += it }
         }
         return seen
     }
 
     @Test
-    fun aTabToTheRightSlidesInFromTheRightAndOneToTheLeftSlidesTheOldPageOutToTheRight() {
+    fun aTabToTheRightSlidesInFromTheRightAndTodayOnTheLeftSlidesInFromTheLeft() {
         start()
         rule.waitForIdle()
+        val todayRest = restLeft("open day")
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Calendar").performClick()
         val inFromRight = leftEdges("calendar tab")
@@ -361,22 +360,44 @@ class NavGraphUiTest {
         assertTrue("it slides in: $inFromRight", inFromRight.zipWithNext().all { (a, b) -> b <= a + 1f })
         assertEquals(calendarRest, inFromRight.last(), 1f)
 
+        // Today, the start tab, is on the left: it comes in from the left, moving right.
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Today").performClick()
-        // Going to a tab on the left is a pop of the Calendar: it slides out to the right and shows Today under it.
-        val leaving = leftEdges("calendar tab")
+        val inFromLeft = leftEdges("open day")
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
-        assertTrue("it slides out to the right: $leaving", leaving.zipWithNext().all { (a, b) -> b >= a - 1f })
-        assertTrue("and gets off the screen: ${leaving.last()}", leaving.last() > calendarRest + 1f)
-        rule.onNodeWithText("open day").assertIsDisplayed()
+        assertTrue("the first frames are off to the left: $inFromLeft", inFromLeft.first() < todayRest - 1f)
+        assertTrue("it moves right: $inFromLeft", inFromLeft.zipWithNext().all { (a, b) -> b >= a - 1f })
+        assertEquals(todayRest, inFromLeft.last(), 1f)
+        assertEquals(Routes.HOME, route())
+    }
+
+    @Test
+    fun moodToCalendarOnItsLeftSlidesTheCalendarInFromTheLeft() {
+        start()
+        rule.onNodeWithText("Calendar").performClick()
+        rule.waitForIdle()
+        val calendarRest = restLeft("calendar tab")
+        rule.onNodeWithText("Mood").performClick()
+        rule.waitForIdle()
+        assertEquals(Routes.MOOD, route())
+
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Calendar").performClick()
+        val inFromLeft = leftEdges("calendar tab")
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue("the first frames are off to the left: $inFromLeft", inFromLeft.first() < calendarRest - 1f)
+        assertTrue("it moves right: $inFromLeft", inFromLeft.zipWithNext().all { (a, b) -> b >= a - 1f })
+        assertEquals(calendarRest, inFromLeft.last(), 1f)
+        assertEquals(Routes.CALENDAR, route())
     }
 
     private fun restLeft(text: String): Float =
         rule
             .onNodeWithText(text)
             .fetchSemanticsNode()
-            .boundsInRoot.left
+            .positionInRoot.x
 
     @Test
     fun aDayPushesInFromTheRightAndPopsOutToTheRight() {

@@ -15,7 +15,6 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -23,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -71,11 +69,11 @@ class EditorSession(
 )
 
 /**
- * The editor in Material 3's [ModalBottomSheet]: its scrim, slide, handle, drag and Back, as designed. It opens to
- * half height and goes to full height once it has settled (the keyboard comes with it). The sheet never hides by
- * itself: every way of hiding it (a drag down, the scrim, Back) is vetoed and asked of [content] instead (see
- * [EditorSession.closeRequests]), which closes at once or asks about unsaved text first. [onSaveStart] and
- * [onFinishSave] bracket a save; [onSessionEnd] says that an opening is over.
+ * The editor in Material 3's [ModalBottomSheet]: its scrim, slide, handle, drag and Back, as designed. It has one
+ * height: it slides straight up to full height, and the editor takes the focus (and the keyboard) once it has
+ * settled there. The sheet never hides by itself: every way of hiding it (a drag down, the handle, the scrim, Back)
+ * is vetoed and asked of [content] instead (see [EditorSession.closeRequests]), which closes at once or asks about
+ * unsaved text first. [onSaveStart] and [onFinishSave] bracket a save; [onSessionEnd] says that an opening is over.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,7 +117,8 @@ private fun Sheet(
     val currentAllowHide by rememberUpdatedState { allowHide }
     val sheetState =
         rememberModalBottomSheetState(
-            skipPartiallyExpanded = false,
+            // One height: it slides straight up to full height, and one drag down asks to hide it.
+            skipPartiallyExpanded = true,
             confirmValueChange =
                 remember(requests) {
                     { target ->
@@ -151,15 +150,6 @@ private fun Sheet(
                 onFinishSave(entry)
             }
         }
-    // Half height first (the sheet's own opening); then full height, once per opening, where the editor can take
-    // the keyboard.
-    var openedFull by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(sheetState.currentValue) {
-        if (!openedFull && sheetState.currentValue == SheetValue.PartiallyExpanded) {
-            openedFull = true
-            sheetState.expand()
-        }
-    }
     val settled = sheetState.currentValue == SheetValue.Expanded && sheetState.targetValue == SheetValue.Expanded
     val session =
         EditorSession(
