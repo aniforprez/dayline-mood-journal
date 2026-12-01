@@ -43,6 +43,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true // The Settings screen shows VERSION_NAME.
     }
 
     lint {

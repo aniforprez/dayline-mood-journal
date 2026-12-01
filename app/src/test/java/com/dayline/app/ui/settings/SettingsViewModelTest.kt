@@ -1,0 +1,90 @@
+package com.dayline.app.ui.settings
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.reminder.ReminderScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.time.Clock
+import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class SettingsViewModelTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private lateinit var scope: CoroutineScope
+    private lateinit var store: SettingsStore
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        store = SettingsStore(createSettingsDataStore(File(folder.root, "s.preferences_pb"), scope))
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    private fun viewModel(sdk: Int = 34): SettingsViewModel {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        return SettingsViewModel(store, ReminderScheduler(context, store, Clock.systemUTC()), sdk)
+    }
+
+    private suspend fun SettingsViewModel.await(done: (SettingsUi) -> Boolean): SettingsUi =
+        withTimeout(10.seconds) { state.first(done) }
+
+    @Test
+    fun roundTripsReminderThemeColorAndOrder() =
+        runBlocking {
+            val vm = viewModel()
+            vm.setReminder(8 * 60 + 30)
+            vm.setThemeMode(ThemeMode.DARK)
+            vm.setColorTheme(ColorTheme.DAYLINE)
+            vm.setTimelineOrder(TimelineOrder.NEWEST_FIRST)
+            val ui = vm.await { it.timelineOrder == TimelineOrder.NEWEST_FIRST && it.reminderMinuteOfDay != null }
+            assertEquals(8 * 60 + 30, ui.reminderMinuteOfDay)
+            assertEquals(ThemeMode.DARK, ui.themeMode)
+            assertEquals(ColorTheme.DAYLINE, ui.colorTheme)
+            vm.setReminder(null)
+            assertEquals(null, vm.await { it.reminderMinuteOfDay == null }.reminderMinuteOfDay)
+        }
+
+    @Test
+    fun wallpaperIsOfferedOnlyFromApi31() {
+        assertEquals(listOf(ColorTheme.DAYLINE), viewModel(sdk = 30).state.value.colorThemes)
+        assertEquals(listOf(ColorTheme.WALLPAPER, ColorTheme.DAYLINE), viewModel(sdk = 31).state.value.colorThemes)
+    }
+
+    @Test
+    fun exportAndImportAreOneShotEvents() =
+        runBlocking {
+            val vm = viewModel()
+            vm.export()
+            vm.openImport()
+            assertEquals(SettingsEvent.OpenExport, vm.events.first())
+            assertEquals(SettingsEvent.OpenImport, vm.events.first())
+        }
+}

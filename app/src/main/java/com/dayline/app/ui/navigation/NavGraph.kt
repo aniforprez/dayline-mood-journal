@@ -21,9 +21,11 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,7 @@ import com.dayline.app.ui.home.FaceFlightHost
 import com.dayline.app.ui.home.HomeRoute
 import com.dayline.app.ui.mood.MoodRoute
 import com.dayline.app.ui.search.SearchRoute
+import com.dayline.app.ui.settings.SettingsRoute
 import java.time.Clock
 import java.time.LocalDate
 
@@ -105,6 +108,8 @@ fun NavGraph(
     navController: NavHostController = rememberNavController(),
     clock: Clock = DeviceClock,
     initialEditor: EditorTarget? = null,
+    editorRequest: EditorTarget? = null,
+    onConsumeEditorRequest: () -> Unit = {},
     onEntryMorph: (entryId: Long) -> Unit = {},
     home: @Composable (
         onOpenDay: (LocalDate) -> Unit,
@@ -125,6 +130,9 @@ fun NavGraph(
         CalendarRoute(openDay, openEntry, newEntry, selectedChange)
     },
     mood: @Composable (onOpenDay: (LocalDate) -> Unit) -> Unit = { openDay -> MoodRoute(openDay) },
+    settings: @Composable (onOpenImport: () -> Unit, onOpenExport: () -> Unit) -> Unit = { openImport, openExport ->
+        SettingsRoute(openImport, openExport)
+    },
     day: @Composable (
         date: LocalDate,
         onBack: () -> Unit,
@@ -142,6 +150,14 @@ fun NavGraph(
     // The day selected on the Calendar tab, which the + button opens the editor for while that tab is shown.
     var calendarSelected by remember { mutableStateOf<LocalDate?>(null) }
     val drawer = rememberEditorDrawerState(initialEditor)
+    // A request that arrives while the app is running, such as a tap on the daily reminder.
+    val consumeRequest by rememberUpdatedState(onConsumeEditorRequest)
+    LaunchedEffect(editorRequest) {
+        if (editorRequest is EditorTarget.New) {
+            if (drawer.open == null) drawer.openNew(editorRequest.date)
+            consumeRequest()
+        }
+    }
 
     // A screen acts only while its own back stack entry is RESUMED. A second tap during the transition, or a
     // close that follows a save, then finds its entry already leaving and does nothing, instead of popping or
@@ -246,7 +262,9 @@ fun NavGraph(
                             )
                         }
                         composable(Routes.MOOD) { entry -> mood { open(entry, Routes.day(it)) } }
-                        composable(Routes.SETTINGS) { EmptyScreen() }
+                        composable(Routes.SETTINGS) { entry ->
+                            settings({ open(entry, Routes.IMPORT) }, { open(entry, Routes.EXPORT) })
+                        }
                         composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
                             // A malformed or future date falls back to today instead of crashing.
                             val date =

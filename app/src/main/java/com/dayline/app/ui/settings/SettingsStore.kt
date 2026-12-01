@@ -20,6 +20,7 @@ import java.io.IOException
 
 data class AppSettings(
     val reminderMinuteOfDay: Int? = null, // null = off
+    val reminderLastFired: String? = null, // ISO date of the last reminder posted; keeps it to one a day
     val lockEnabled: Boolean = false,
     val relockAfter: RelockAfter = RelockAfter.FIVE_MINUTES,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -86,6 +87,8 @@ class SettingsStore(
     suspend fun setReminderMinuteOfDay(minute: Int?) =
         write { if (minute == null) it.remove(REMINDER_MINUTE) else it[REMINDER_MINUTE] = minute }
 
+    suspend fun setReminderLastFired(isoDate: String) = write { it[REMINDER_LAST_FIRED] = isoDate }
+
     suspend fun setLockEnabled(enabled: Boolean) = write { it[LOCK_ENABLED] = enabled }
 
     suspend fun setRelockAfter(value: RelockAfter) = write { it[RELOCK_AFTER] = value.name }
@@ -98,6 +101,7 @@ class SettingsStore(
 }
 
 private val REMINDER_MINUTE = intPreferencesKey("reminder_minute_of_day")
+private val REMINDER_LAST_FIRED = stringPreferencesKey("reminder_last_fired")
 private val LOCK_ENABLED = booleanPreferencesKey("lock_enabled")
 private val RELOCK_AFTER = stringPreferencesKey("relock_after")
 private val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -110,6 +114,7 @@ private fun Preferences.toSettings(): AppSettings {
     val defaults = AppSettings()
     return AppSettings(
         reminderMinuteOfDay = this[REMINDER_MINUTE],
+        reminderLastFired = this[REMINDER_LAST_FIRED],
         lockEnabled = this[LOCK_ENABLED] ?: defaults.lockEnabled,
         relockAfter = enumOrDefault(this[RELOCK_AFTER], defaults.relockAfter),
         themeMode = enumOrDefault(this[THEME_MODE], defaults.themeMode),

@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -86,6 +87,8 @@ fun TimePickerDialog(
     isAllowed: (LocalTime) -> Boolean,
     onConfirm: (LocalTime) -> Unit,
     onDismiss: () -> Unit,
+    /** When set, the dialog also offers an Off button (the daily reminder uses it). */
+    onOff: (() -> Unit)? = null,
 ) {
     val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
     val state = rememberTimePickerState(initial.hour, initial.minute, is24Hour)
@@ -112,6 +115,10 @@ fun TimePickerDialog(
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (onOff != null) {
+                        TextButton(onClick = onOff) { Text(stringResource(R.string.picker_off)) }
+                        Spacer(Modifier.weight(1f))
+                    }
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
                     TextButton(onClick = { onConfirm(picked) }, enabled = allowed) {
                         Text(stringResource(R.string.picker_ok))

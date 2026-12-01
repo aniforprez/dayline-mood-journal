@@ -5,6 +5,7 @@ import android.content.Context
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.data.db.appDatabaseBuilder
+import com.dayline.app.reminder.ReminderScheduler
 import com.dayline.app.ui.editor.DraftStore
 import com.dayline.app.ui.settings.SettingsStore
 import com.dayline.app.ui.settings.createSettingsDataStore
@@ -40,6 +41,8 @@ class ServiceLocator(
 
     /** Unsaved editor text, in the no-backup directory so it is never backed up or transferred. */
     val draftStore: DraftStore by lazy { DraftStore(File(appContext.noBackupFilesDir, "drafts")) }
+
+    val reminderScheduler: ReminderScheduler by lazy { ReminderScheduler(appContext, settingsStore, clock) }
 
     val settingsStore: SettingsStore by lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
