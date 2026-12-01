@@ -647,7 +647,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement settings and reminder**
 
-Settings rows: daily reminder time (time picker), theme mode, color theme (the selector lists the `ColorTheme` entries), import, export, version, donate. The import row explains that Writeaday data is converted first with the desktop converter (Task 12), with a link to its instructions. Reminder via AlarmManager `setExactAndAllowWhileIdle`, one alarm at a time, re-armed by `ReminderReceiver` after each fire; `ReminderBootReceiver` (`BOOT_COMPLETED`) re-arms after reboot. A reminder app qualifies for `USE_EXACT_ALARM` on API 33+; on API 31–32 declare `SCHEDULE_EXACT_ALARM` and check `canScheduleExactAlarms()`, falling back to `setAndAllowWhileIdle` when it is denied. Notification permission requested on API 33+ when the user turns the reminder on. Tapping the notification opens the editor for today (the app lock task later routes it through the lock gate). No WorkManager.
+Settings rows: daily reminder time (time picker), theme mode, color theme (the selector lists the `ColorTheme` entries), import, export, version, donate. The app never mentions Writeaday or the converter (user, 2026-12-02). Reminder via AlarmManager `setExactAndAllowWhileIdle`, one alarm at a time, re-armed by `ReminderReceiver` after each fire; `ReminderBootReceiver` (`BOOT_COMPLETED`) re-arms after reboot. A reminder app qualifies for `USE_EXACT_ALARM` on API 33+; on API 31–32 declare `SCHEDULE_EXACT_ALARM` and check `canScheduleExactAlarms()`, falling back to `setAndAllowWhileIdle` when it is denied. Notification permission requested on API 33+ when the user turns the reminder on. Tapping the notification opens the editor for today (the app lock task later routes it through the lock gate). No WorkManager.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
@@ -726,7 +726,7 @@ git commit -m "feat: JSON export and import with round-trip"
 
 ---
 
-### Task 12: Writeaday converter (run after Task 11)
+### Task 12: Writeaday converter (separate work, outside the app sequence)
 
 A standalone desktop command-line tool that reads a Writeaday `.realm` backup and writes a Dayline JSON backup (Task 11's format, `version = 1`). The user then imports that file in the app, and the import merges. The tool has its own Gradle build and is **not** included in the app's `settings.gradle.kts`. That keeps the app on the latest Kotlin.
 
@@ -748,7 +748,7 @@ A standalone desktop command-line tool that reads a Writeaday `.realm` backup an
 
 **Format contract:** the converter keeps its own copy of the backup data classes. They are deliberately not shared, since the two builds use different Kotlin versions. `ContractTest` writes a backup from a fixture and checks it against `app/src/test/resources/backup-v1-sample.json`: the same keys, the same types, and `version = 1`. When the app's format changes, bump `version` and update both sides.
 
-**Note:** moved up on 2026-11-28 at the user's request: it runs right after Task 11, because importing the Writeaday history is needed before daily use. It needs the user's actual `.realm` file to pin the schema (Step 0). Ask for it when the task starts. It keeps its own Gradle build and never holds the app's Kotlin back. The app's import path (Task 11) and the Settings import row (Task 10) already exist. Onboarding (Task 16) links to the converter's instructions later.
+**Note:** on 2026-12-02 the user took this out of the app sequence. It's worked on separately as a Realm-to-JSON tool, and the app never mentions Writeaday or the converter. It produces a file in Task 11's backup format, which the app's ordinary import merges. It needs the user's actual `.realm` file to pin the schema (Step 0). It keeps its own Gradle build and never holds the app's Kotlin back. The app sequence goes 10, 11, 13, 14, 15, 16, 17.
 
 **Risk:** MongoDB has deprecated the Realm SDKs, so the fork may stop moving too. That only matters for this tool, which can stay frozen on whatever version opens the file. Writeaday's file may also use a newer file format or be encrypted.
 
@@ -931,7 +931,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement shortcut, tile and onboarding**
 
-App shortcut ("New entry") and a quick-settings tile that deep-link to `EDITOR` for today. The tile launches with `startActivityAndCollapse(PendingIntent)` on API 34+ and `startActivityAndCollapse(Intent)` below. Both use Task 15's deep-link routing in `MainActivity`, which holds the link while locked and opens it after unlock. First-run onboarding offers "Import a backup" or "Start fresh"; otherwise the app opens on Home. "Import a backup" opens the Task 11 JSON import. A line under it explains that Writeaday users run the desktop converter first (Task 12) and links to its instructions.
+App shortcut ("New entry") and a quick-settings tile that deep-link to `EDITOR` for today. The tile launches with `startActivityAndCollapse(PendingIntent)` on API 34+ and `startActivityAndCollapse(Intent)` below. Both use Task 15's deep-link routing in `MainActivity`, which holds the link while locked and opens it after unlock. First-run onboarding offers "Import a backup" or "Start fresh"; otherwise the app opens on Home. "Import a backup" opens the Task 11 JSON import, with no mention of Writeaday or the converter.
 
 - [ ] **Step 4: Run test to verify it passes**
 
