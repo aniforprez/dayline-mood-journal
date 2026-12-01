@@ -145,6 +145,8 @@
   <string name="settings_section_reminder">Reminder</string>
   <string name="settings_reminder">Daily reminder</string>
   <string name="settings_reminder_off">Off</string>
+  <string name="settings_notifications_off">Notifications are off</string>
+  <string name="settings_notifications_off_hint">The reminder cannot show. Tap to turn them on.</string>
   <string name="settings_reminder_dialog_title">Remind me at</string>
   <string name="settings_section_appearance">Appearance</string>
   <string name="settings_theme_mode">Theme</string>

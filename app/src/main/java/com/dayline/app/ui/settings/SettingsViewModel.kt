@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dayline.app.reminder.ReminderScheduler
 import com.dayline.app.ui.common.STOP_TIMEOUT_MILLIS
+import com.dayline.app.ui.theme.effectiveColorTheme
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,7 +37,7 @@ sealed interface SettingsEvent {
 class SettingsViewModel(
     private val store: SettingsStore,
     private val reminder: ReminderScheduler,
-    sdkInt: Int = Build.VERSION.SDK_INT,
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
 ) : ViewModel() {
     // Material You wallpaper colors exist from Android 12 (API 31).
     private val colorThemes =
@@ -46,11 +47,18 @@ class SettingsViewModel(
         store
             .settings()
             .map {
-                SettingsUi(it.reminderMinuteOfDay, it.themeMode, it.colorTheme, it.timelineOrder, colorThemes)
+                // The stored default is WALLPAPER, which API 26-30 cannot show: select what is applied.
+                SettingsUi(
+                    it.reminderMinuteOfDay,
+                    it.themeMode,
+                    effectiveColorTheme(it.colorTheme, sdkInt),
+                    it.timelineOrder,
+                    colorThemes,
+                )
             }.stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                SettingsUi(colorThemes = colorThemes),
+                SettingsUi(colorTheme = effectiveColorTheme(ColorTheme.WALLPAPER, sdkInt), colorThemes = colorThemes),
             )
 
     private val eventChannel = Channel<SettingsEvent>(Channel.BUFFERED)

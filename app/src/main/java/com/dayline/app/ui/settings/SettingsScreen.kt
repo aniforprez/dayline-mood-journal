@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,8 +36,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.BuildConfig
@@ -68,7 +71,14 @@ data class SettingsActions(
     val onImport: () -> Unit,
     val onExport: () -> Unit,
     val onDonate: () -> Unit,
+    val onOpenNotificationSettings: () -> Unit = {},
 )
+
+/** Whether to warn that the reminder cannot show: it is set, but the app's notifications are off. */
+fun reminderNotificationsOff(
+    minute: Int?,
+    notificationsEnabled: Boolean,
+): Boolean = minute != null && !notificationsEnabled
 
 /** Settings tab: wires [SettingsViewModel] to [SettingsContent]. */
 @Composable
@@ -115,9 +125,30 @@ fun SettingsRoute(
                 onImport = viewModel::openImport,
                 onExport = viewModel::export,
                 onDonate = { context.openDonateLink() },
+                onOpenNotificationSettings = { context.openNotificationSettings() },
             )
         }
-    SettingsContent(state, actions, BuildConfig.VERSION_NAME, modifier)
+    // Read again on resume: the user may turn notifications on in the system settings and come back.
+    var notificationsEnabled by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+    LifecycleResumeEffect(Unit) {
+        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
+    SettingsContent(state, actions, BuildConfig.VERSION_NAME, modifier, notificationsEnabled)
+}
+
+private fun Context.openNotificationSettings() {
+    val intent =
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        // No settings app to show them in.
+    }
 }
 
 private fun Context.canPostNotifications() =
@@ -139,6 +170,7 @@ fun SettingsContent(
     actions: SettingsActions,
     version: String,
     modifier: Modifier = Modifier,
+    notificationsEnabled: Boolean = true,
 ) {
     var pickingReminder by remember { mutableStateOf(false) }
     LazyColumn(
@@ -165,6 +197,18 @@ fun SettingsContent(
                 supportingContent = { Text(reminderLabel(state.reminderMinuteOfDay)) },
                 modifier = Modifier.testTag("reminderRow").clickable(role = Role.Button) { pickingReminder = true },
             )
+        }
+        if (reminderNotificationsOff(state.reminderMinuteOfDay, notificationsEnabled)) {
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_notifications_off)) },
+                    supportingContent = { Text(stringResource(R.string.settings_notifications_off_hint)) },
+                    modifier =
+                        Modifier
+                            .testTag("notificationsOffRow")
+                            .clickable(role = Role.Button, onClick = actions.onOpenNotificationSettings),
+                )
+            }
         }
         item { SectionLabel(R.string.settings_section_appearance) }
         item {

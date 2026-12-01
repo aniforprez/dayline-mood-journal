@@ -17,7 +17,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 
 /** Extra on the intent that opens [MainActivity] from the reminder: open the editor for a new entry today. */
 const val EXTRA_NEW_ENTRY_TODAY = "com.dayline.app.extra.NEW_ENTRY_TODAY"
@@ -25,12 +28,18 @@ const val EXTRA_NEW_ENTRY_TODAY = "com.dayline.app.extra.NEW_ENTRY_TODAY"
 private const val CHANNEL_ID = "daily_reminder"
 private const val NOTIFICATION_ID = 1
 private const val TAP_REQUEST_CODE = 1002
+private const val HALF_DAY_HOURS = 12
+private const val SECONDS_PER_MINUTE = 60L
 
-/** The editor target this intent asks for, once: the extra is removed so a recreated activity does not repeat it. */
+/**
+ * The editor target this intent asks for, once: the extra is removed so a recreated activity does not repeat it.
+ * An activity brought back from Recents keeps its old intent, which is not a new tap, so that asks for nothing.
+ */
 fun Intent.consumeNewEntryRequest(today: LocalDate): EditorTarget? {
-    if (!getBooleanExtra(EXTRA_NEW_ENTRY_TODAY, false)) return null
+    val asked = getBooleanExtra(EXTRA_NEW_ENTRY_TODAY, false)
     removeExtra(EXTRA_NEW_ENTRY_TODAY)
-    return EditorTarget.New(today)
+    val fromHistory = flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+    return if (asked && !fromHistory) EditorTarget.New(today) else null
 }
 
 /** Posts the reminder, at most once a day, and arms the next day's alarm. */
@@ -43,13 +52,17 @@ class ReminderFirer(
     suspend fun fire() {
         val settings = store.settings().first()
         val minute = settings.reminderMinuteOfDay ?: return
-        val today = LocalDate.now(clock)
-        if (settings.reminderLastFired != today.toString()) {
-            store.setReminderLastFired(today.toString())
+        val now = LocalDateTime.now(clock)
+        // An alarm delayed past midnight (Doze, inexact) is still yesterday's: today's reminder stays ahead.
+        val due = now.toLocalDate().atTime(LocalTime.ofSecondOfDay(minute * SECONDS_PER_MINUTE))
+        val hoursEarly = Duration.between(now, due).toHours()
+        val occurrence = if (hoursEarly >= HALF_DAY_HOURS) now.toLocalDate().minusDays(1) else now.toLocalDate()
+        if (settings.reminderLastFired != occurrence.toString()) {
+            store.setReminderLastFired(occurrence.toString())
             post()
         }
-        // Always the next day, so an alarm that fires a moment early cannot re-arm for the same minute.
-        scheduler.arm(minute, after = today)
+        // The next alarm skips the date just fired for, so an alarm a moment early cannot re-arm for the same minute.
+        scheduler.arm(minute)
     }
 
     private fun post() {

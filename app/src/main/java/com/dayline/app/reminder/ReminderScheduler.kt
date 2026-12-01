@@ -8,7 +8,6 @@ import android.os.Build
 import com.dayline.app.ui.settings.SettingsStore
 import kotlinx.coroutines.flow.first
 import java.time.Clock
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
@@ -24,6 +23,10 @@ class ReminderScheduler(
     context: Context,
     private val store: SettingsStore,
     private val clock: Clock,
+    // Exact alarms need the user's grant on API 31 and 32; injectable so a test can pick the branch.
+    private val canScheduleExact: (AlarmManager) -> Boolean = {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || it.canScheduleExactAlarms()
+    },
 ) {
     private val context = context.applicationContext
     private val alarmManager = this.context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -54,30 +57,26 @@ class ReminderScheduler(
     }
 
     /**
-     * Arms the next alarm at [minuteOfDay]: today if that is still ahead, else tomorrow. Given [after], it is the
-     * day after that date, whatever the time now.
+     * Arms the first alarm at [minuteOfDay] that is after now and on a date the reminder has not already fired
+     * for, so a fire that comes a moment early or late never leaves a day without one.
      */
-    internal fun arm(
-        minuteOfDay: Int,
-        after: LocalDate? = null,
-    ) {
+    internal suspend fun arm(minuteOfDay: Int) {
+        val lastFired = store.settings().first().reminderLastFired
         val time = LocalTime.of(minuteOfDay / MINUTES_PER_HOUR, minuteOfDay % MINUTES_PER_HOUR)
         val now = ZonedDateTime.now(clock)
-        val target =
-            if (after != null) {
-                after.plusDays(1).atTime(time).atZone(clock.zone)
-            } else {
-                now
-                    .toLocalDate()
-                    .atTime(time)
-                    .atZone(clock.zone)
-                    .let { if (it.isAfter(now)) it else it.plusDays(1) }
-            }
-        val at = target.toInstant().toEpochMilli()
+        var date = now.toLocalDate()
+        while (date.toString() == lastFired || !date.atTime(time).atZone(clock.zone).isAfter(now)) {
+            date = date.plusDays(1)
+        }
+        val at =
+            date
+                .atTime(time)
+                .atZone(clock.zone)
+                .toInstant()
+                .toEpochMilli()
         val operation = pendingIntent()
-        // Exact alarms need the user's grant on API 31 and 32; without it an inexact one is close enough.
-        val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
-        if (exact) {
+        // Without the grant an inexact alarm is close enough.
+        if (canScheduleExact(alarmManager)) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
         } else {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)

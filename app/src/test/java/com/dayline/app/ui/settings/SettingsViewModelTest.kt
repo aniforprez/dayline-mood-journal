@@ -75,7 +75,16 @@ class SettingsViewModelTest {
     @Test
     fun wallpaperIsOfferedOnlyFromApi31() {
         assertEquals(listOf(ColorTheme.DAYLINE), viewModel(sdk = 30).state.value.colorThemes)
+        // The stored default is WALLPAPER; where it is not offered the selection shows DAYLINE.
+        assertEquals(ColorTheme.DAYLINE, viewModel(sdk = 30).state.value.colorTheme)
         assertEquals(listOf(ColorTheme.WALLPAPER, ColorTheme.DAYLINE), viewModel(sdk = 31).state.value.colorThemes)
+    }
+
+    @Test
+    fun theNotificationsOffHintShowsOnlyForAnActiveReminder() {
+        assertEquals(true, reminderNotificationsOff(minute = 20 * 60, notificationsEnabled = false))
+        assertEquals(false, reminderNotificationsOff(minute = 20 * 60, notificationsEnabled = true))
+        assertEquals(false, reminderNotificationsOff(minute = null, notificationsEnabled = false))
     }
 
     @Test

@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -32,6 +33,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 @RunWith(RobolectricTestRunner::class)
@@ -119,11 +121,70 @@ class ReminderSchedulerTest {
         }
 
     @Test
-    fun withoutExactAlarmsItStillArmsAnAlarm() =
+    fun withoutExactAlarmsItArmsAnInexactAlarm() =
         runBlocking {
-            ShadowAlarmManager.setCanScheduleExactAlarms(false)
-            scheduler.schedule(21 * 60)
-            assertEquals(1, alarms.scheduledAlarms.size)
+            ReminderScheduler(context, store, clock, canScheduleExact = { true }).schedule(21 * 60)
+            val exactAlarm = alarms.scheduledAlarms.single()
+            ReminderScheduler(context, store, clock, canScheduleExact = { false }).schedule(21 * 60)
+            val inexactAlarm = alarms.scheduledAlarms.single()
+            assertEquals(exactAlarm.triggerAtTime, inexactAlarm.triggerAtTime)
+            assertTrue("inexact has a window", inexactAlarm.windowLengthMs != exactAlarm.windowLengthMs)
+        }
+
+    @Test
+    fun rearmInANewTimeZoneMovesTheAlarmToTheNewLocalTime() =
+        runBlocking {
+            val instant = Instant.parse("2026-11-23T20:00:00Z")
+            ReminderScheduler(context, store, Clock.fixed(instant, ZoneOffset.UTC)).schedule(21 * 60)
+            assertEquals(instant.plusSeconds(3600).toEpochMilli(), alarms.scheduledAlarms.single().triggerAtTime)
+            val kolkata = ZoneId.of("Asia/Kolkata") // 01:30 on the 24th there
+            ReminderScheduler(context, store, Clock.fixed(instant, kolkata)).rearm()
+            assertEquals(
+                LocalDate
+                    .of(2026, 11, 24)
+                    .atTime(21, 0)
+                    .atZone(kolkata)
+                    .toInstant()
+                    .toEpochMilli(),
+                alarms.scheduledAlarms.single().triggerAtTime,
+            )
+        }
+
+    @Test
+    fun armsAtTheSameLocalTimeAcrossALondonDstChange() =
+        runBlocking {
+            val london = ZoneId.of("Europe/London") // clocks go back on 2026-10-25
+            val saturday = Clock.fixed(Instant.parse("2026-10-24T20:00:00Z"), london) // 21:00 BST
+            ReminderScheduler(context, store, saturday).schedule(7 * 60)
+            assertEquals(
+                Instant.parse("2026-10-25T07:00:00Z").toEpochMilli(), // 07:00 GMT, not 06:00Z
+                alarms.scheduledAlarms.single().triggerAtTime,
+            )
+        }
+
+    @Test
+    fun aDelayedAlarmAfterMidnightStillLeavesTodaysReminder() =
+        runBlocking {
+            store.setReminderMinuteOfDay(21 * 60)
+            val late = Clock.fixed(Instant.parse("2026-11-24T00:30:00Z"), ZoneOffset.UTC)
+            ReminderFirer(context, store, ReminderScheduler(context, store, late), late).fire()
+            assertEquals(1, notifications.allNotifications.size)
+            assertEquals(
+                millis(LocalDate.of(2026, 11, 24), LocalTime.of(21, 0)),
+                alarms.scheduledAlarms.single().triggerAtTime,
+            )
+        }
+
+    @Test
+    fun armSkipsTheDateAlreadyFired() =
+        runBlocking {
+            store.setReminderMinuteOfDay(21 * 60)
+            store.setReminderLastFired("2026-11-23")
+            scheduler.rearm() // 20:00 now; 21:00 today is ahead but already fired
+            assertEquals(
+                millis(LocalDate.of(2026, 11, 24), LocalTime.of(21, 0)),
+                alarms.scheduledAlarms.single().triggerAtTime,
+            )
         }
 
     @Test
@@ -179,5 +240,15 @@ class ReminderSchedulerTest {
         assertEquals(EditorTarget.New(today), intent.consumeNewEntryRequest(today))
         assertNull("consumed once", intent.consumeNewEntryRequest(today))
         assertNull(Intent().consumeNewEntryRequest(today))
+    }
+
+    @Test
+    fun relaunchFromRecentsDoesNotReopenTheEditor() {
+        val today = LocalDate.of(2026, 11, 23)
+        val intent =
+            Intent()
+                .putExtra(EXTRA_NEW_ENTRY_TODAY, true)
+                .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        assertNull(intent.consumeNewEntryRequest(today))
     }
 }
