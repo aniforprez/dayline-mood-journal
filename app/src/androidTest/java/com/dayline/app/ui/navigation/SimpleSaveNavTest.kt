@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.printToString
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.JournalRepository
@@ -141,9 +142,14 @@ class SimpleSaveNavTest {
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Save").performClick()
         var flew = false
-        var frames = 0
+        // The save's database write and the keyboard's exit run on real time, not on the test clock, so the wait is
+        // bounded in real time: a slow emulator must not run out of frames before they finish.
+        val deadline = System.currentTimeMillis() + MAX_REAL_WAIT_MILLIS
         while (rule.onAllNodesWithTag("entryText").fetchSemanticsNodes().isNotEmpty()) {
-            check(frames++ < MAX_FRAMES) { "the drawer never closed" }
+            check(System.currentTimeMillis() < deadline) {
+                "the drawer never closed\n" +
+                    rule.onNodeWithTag("drawerSheet", useUnmergedTree = true).printToString()
+            }
             rule.mainClock.advanceTimeByFrame()
             Thread.sleep(REAL_PAUSE_MILLIS)
             flew = flew || flying()
@@ -195,7 +201,7 @@ class SimpleSaveNavTest {
 
     private companion object {
         const val OLD_TEXT = "The old entry"
-        const val MAX_FRAMES = 600
+        const val MAX_REAL_WAIT_MILLIS = 20_000L
         const val TAIL_FRAMES = 60
         const val REAL_PAUSE_MILLIS = 5L
     }
