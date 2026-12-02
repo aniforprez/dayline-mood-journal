@@ -29,14 +29,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -51,13 +49,12 @@ import androidx.navigation.navArgument
 import com.dayline.app.DeviceClock
 import com.dayline.app.R
 import com.dayline.app.ui.calendar.CalendarRoute
-import com.dayline.app.ui.common.LocalEntryMorph
 import com.dayline.app.ui.common.Motion
-import com.dayline.app.ui.common.boundsOnScreen
 import com.dayline.app.ui.day.DayRoute
 import com.dayline.app.ui.day.parseDateArgument
 import com.dayline.app.ui.editor.EditorRoute
 import com.dayline.app.ui.editor.EditorSession
+import com.dayline.app.ui.editor.EditorSessions
 import com.dayline.app.ui.editor.EditorTarget
 import com.dayline.app.ui.editor.rememberEditorDrawerState
 import com.dayline.app.ui.home.FaceFlightHost
@@ -94,9 +91,9 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
  *
  * The editor is not a destination: it is a drawer over whichever screen opened it (the + button, an entry's tap),
  * held by one [EditorDrawerState][com.dayline.app.ui.editor.EditorDrawerState] saved with the screen and hosted by
- * [EditorDrawerHost], which also does the save morph ([onEntryMorph] is told which entry morphs, for tests). The
- * drawer opens for [initialEditor] when the app is started by a link to the editor, over Home. The [editor] slot is
- * the drawer's content and answers the session's close requests.
+ * [EditorDrawerHost]. The drawer opens for [initialEditor] when the app is started by a link to the editor, over
+ * Home. The [editor] slot is the drawer's content and answers the session's close requests; [sessions] holds its view
+ * models.
  */
 @Suppress(
     "CyclomaticComplexMethod", // The graph's wiring: one branch per slot default and per destination.
@@ -110,7 +107,7 @@ fun NavGraph(
     initialEditor: EditorTarget? = null,
     editorRequest: EditorTarget? = null,
     onConsumeEditorRequest: () -> Unit = {},
-    onEntryMorph: (entryId: Long) -> Unit = {},
+    sessions: EditorSessions = viewModel(),
     home: @Composable (
         onOpenDay: (LocalDate) -> Unit,
         onOpenEntry: (Long) -> Unit,
@@ -191,13 +188,9 @@ fun NavGraph(
     FaceFlightHost(modifier) {
         EditorDrawerHost(
             drawer = drawer,
-            navController = navController,
-            clock = clock,
-            calendarSelected = { calendarSelected },
-            onEntryMorph = onEntryMorph,
             editor = editor,
+            sessions = sessions,
         ) {
-            val morph = LocalEntryMorph.current
             Scaffold(
                 bottomBar = {
                     if (showBar) {
@@ -224,7 +217,6 @@ fun NavGraph(
                 // above the bar (or there is none), as before.
                 val hostPadding = hostPadding(showBar, innerPadding, layoutDirection)
                 val barPadding = if (showBar) innerPadding.calculateBottomPadding() else 0.dp
-                val barPaddingPx = with(LocalDensity.current) { barPadding.toPx() }
                 CompositionLocalProvider(LocalBottomBarPadding provides barPadding) {
                     NavHost(
                         navController = navController,
@@ -238,13 +230,7 @@ fun NavGraph(
                         modifier =
                             Modifier
                                 .padding(hostPadding)
-                                .consumeWindowInsets(innerPadding)
-                                // What can be seen of a screen: not what the bar covers. A card must be in here to
-                                // morph.
-                                .onGloballyPositioned {
-                                    val b = it.boundsOnScreen()
-                                    morph?.visibleArea = Rect(b.left, b.top, b.right, b.bottom - barPaddingPx)
-                                },
+                                .consumeWindowInsets(innerPadding),
                     ) {
                         composable(Routes.HOME) { entry ->
                             home(

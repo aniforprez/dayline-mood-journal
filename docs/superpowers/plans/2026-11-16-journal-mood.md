@@ -594,12 +594,12 @@ Added 2026-11-27. The entry drawer was added on 2026-11-28 at the user's request
   - The open state survives rotation and process death. Content behind the scrim is hidden from TalkBack.
   - `EditorViewModel` is unchanged. Only the container changes.
 - **Mood flies to the timeline:** tapping a face in Home's now prompt animates that face from the prompt into the new check-in's node on the timeline. Use the face's bounds to the node's bounds in an overlay.
-- **Entry text morphs into the timeline:** saving from the drawer plays a shared-element transition (`sharedBounds` keyed by entry id). The drawer's text container morphs into that entry's card on the screen underneath (Home, Day or Calendar). If the entry isn't on that screen, the drawer just slides away.
+- **Entry text morphs into the timeline (replaced by Task 9d, 2026-12-02):** saving from the drawer plays a shared-element transition (`sharedBounds` keyed by entry id). The drawer's text container morphs into that entry's card on the screen underneath (Home, Day or Calendar). If the entry isn't on that screen, the drawer just slides away.
 - **Device feedback (2026-11-28, from the user's phone):**
   - **Drawer motion:** the drawer slides up from the bottom to open, and slides down out of the screen to close. It never fades, though the scrim behind it may.
   - **Drawer component:** the drawer is Material 3's `ModalBottomSheet`, with its own drag handle, heights, scrim, Back and keyboard handling, replacing the custom in-layout drawer. Unsaved text vetoes hiding (`confirmValueChange`) and asks first. The save flight is drawn in a layer above the sheet's window.
   - **Mood flight:** check-ins must visibly fly into the timeline. Timeline items animate in, out and into place: a new row grows in and the rows below and the prompt slide, instead of jumping.
-  - **Entry morph:** saved entry text must visibly travel into its card. Save hides the keyboard first, then the text container animates its bounds, corners and colour to the card's position while the drawer slides down.
+  - **Entry morph (replaced by Task 9d, 2026-12-02):** saved entry text must visibly travel into its card. Save hides the keyboard first, then the text container animates its bounds, corners and colour to the card's position while the drawer slides down.
   - **Delete confirmation:** pressing and holding an entry or a check-in asks for confirmation in a dialog (Delete / Cancel) instead of showing a dropdown menu.
   - **Delete transition:** a deleted item animates out (it fades and collapses while the rows below slide up), and Undo animates it back in.
   - **Page transitions:** they're fast slides, never slow fades.
@@ -615,6 +615,17 @@ Added 2026-11-27. The entry drawer was added on 2026-11-28 at the user's request
 - [ ] **Step 2: Implement.** Record a short screen capture of each motion for the user (adb `screenrecord`, kept locally).
 
 - [ ] **Step 3: Commit** `feat: mood check-in and entry save transitions`
+
+---
+
+### Task 9d: Simple save
+
+Added 2026-12-02, at the user's request. It replaces 9c's entry morph.
+
+- **Rule:** save writes the entry, the keyboard hides, the drawer slides down, and the entry appears in the timeline through the list's own item animation (fade in, rows slide). Nothing flies from the drawer.
+- The mood face flight and the keyboard-first drawer close stay as they are.
+- **Tests:** `SimpleSaveNavTest` runs the real editor and the real graph over an in-memory database: editing an entry and creating one (animations on and off) never show a flying box, and the list shows the new text.
+- **Commit** `refactor: replace the entry save morph with the list's item animation`
 
 ---
 

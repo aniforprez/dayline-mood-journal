@@ -54,17 +54,13 @@ class DrawerChrome(
 /**
  * One opening of the editor in the sheet. [closeRequests] carries every way of asking to close (back, the scrim, a
  * drag down); the editor answers each like its own back button: close, or ask first when there is unsaved text.
- * [onSaved] is told which entry a save wrote, before [onClose] hides the sheet.
+ * [onClose] hides the keyboard and then the sheet.
  */
-@Suppress("LongParameterList") // One opening's facts and callbacks, handed to the editor as one thing.
 class EditorSession(
     val id: Long,
     val target: EditorTarget,
     val closeRequests: Flow<Unit>,
     val chrome: DrawerChrome,
-    val onSaved: suspend (SavedEntry) -> Unit,
-    /** Called when the user starts a save, before anything is written. */
-    val onSaving: () -> Unit,
     val onClose: () -> Unit,
 )
 
@@ -73,15 +69,13 @@ class EditorSession(
  * height: it slides straight up to full height, and the editor takes the focus (and the keyboard) once it has
  * settled there. The sheet never hides by itself: every way of hiding it (a drag down, the handle, the scrim, Back)
  * is vetoed and asked of [content] instead (see [EditorSession.closeRequests]), which closes at once or asks about
- * unsaved text first. [onSaveStart] and [onFinishSave] bracket a save; [onSessionEnd] says that an opening is over.
+ * unsaved text first. [onSessionEnd] says that an opening is over.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorDrawer(
     state: EditorDrawerState,
     modifier: Modifier = Modifier,
-    onFinishSave: suspend (SavedEntry) -> Unit = {},
-    onSaveStart: () -> Unit = {},
     onSessionEnd: (session: Long) -> Unit = {},
     content: @Composable (EditorSession) -> Unit,
 ) {
@@ -94,7 +88,7 @@ fun EditorDrawer(
         DisposableEffect(open.session) {
             onDispose { if (state.open?.session != open.session) currentOnSessionEnd(open.session) }
         }
-        Sheet(open, state, onFinishSave, onSaveStart, modifier, content)
+        Sheet(open, state, modifier, content)
     }
 }
 
@@ -103,8 +97,6 @@ fun EditorDrawer(
 private fun Sheet(
     open: OpenEditor,
     state: EditorDrawerState,
-    onFinishSave: suspend (SavedEntry) -> Unit,
-    onSaveStart: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable (EditorSession) -> Unit,
 ) {
@@ -143,13 +135,6 @@ private fun Sheet(
                 }
             }
         }
-    val finishSave: suspend (SavedEntry) -> Unit =
-        remember(onFinishSave, gate) {
-            { entry ->
-                gate.dismiss()
-                onFinishSave(entry)
-            }
-        }
     val settled = sheetState.currentValue == SheetValue.Expanded && sheetState.targetValue == SheetValue.Expanded
     val session =
         EditorSession(
@@ -157,8 +142,6 @@ private fun Sheet(
             target = open.target,
             closeRequests = closeRequests,
             chrome = DrawerChrome(settled, state.focusAsked, state::markFocusAsked),
-            onSaved = finishSave,
-            onSaving = onSaveStart,
             onClose = close,
         )
     ModalBottomSheet(

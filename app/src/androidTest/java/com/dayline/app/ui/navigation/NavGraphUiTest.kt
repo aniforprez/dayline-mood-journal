@@ -40,7 +40,7 @@ class NavGraphUiTest {
     private val otherDay = LocalDate.of(2026, 11, 20)
     private lateinit var navController: NavHostController
 
-    /** The graph with fake screens. The morph is tested with real cards in [EntryMorphNavTest]. */
+    /** The graph with fake screens. Saving is tested with the real editor and cards in [SimpleSaveNavTest]. */
     private fun start(
         initialEditor: EditorTarget? = null,
         animations: Boolean = true,

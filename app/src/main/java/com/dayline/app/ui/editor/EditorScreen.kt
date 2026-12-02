@@ -32,7 +32,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,9 +59,7 @@ import com.dayline.app.R
 import com.dayline.app.data.CheckinChoice
 import com.dayline.app.services
 import com.dayline.app.ui.common.DatePickerDialog
-import com.dayline.app.ui.common.LocalEntryMorph
 import com.dayline.app.ui.common.TimePickerDialog
-import com.dayline.app.ui.common.boundsOnScreen
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
@@ -126,12 +122,8 @@ fun editorActions(
     onDateChange = viewModel::onDateChange,
     onTimeChange = viewModel::onTimeChange,
     onChoiceChange = viewModel::onChoiceChange,
-    onSave = {
-        session.onSaving()
-        viewModel.save()
-    },
+    onSave = viewModel::save,
     onDiscard = viewModel::discard,
-    onSaved = session.onSaved,
     onClose = session.onClose,
 )
 
@@ -283,16 +275,6 @@ private fun Form(
     modifier: Modifier = Modifier,
 ) {
     val timeFormat = rememberTimeFormatter()
-    // What the save morph starts from: the text container's bounds (reported when laid out), its text and time label,
-    // and the colour behind it.
-    val morph = LocalEntryMorph.current
-    val containerColor = MaterialTheme.colorScheme.surface
-    val timeLabel = timeFormat.format(ui.time)
-    SideEffect {
-        morph?.sourceText = ui.text
-        morph?.sourceTime = timeLabel
-        morph?.sourceColor = containerColor
-    }
     // The cursor starts at the end of the text (an entry being edited), and the user's own edits keep it.
     var field by remember { mutableStateOf(TextFieldValue(ui.text, TextRange(ui.text.length))) }
     if (field.text != ui.text) field = TextFieldValue(ui.text, TextRange(ui.text.length))
@@ -319,24 +301,21 @@ private fun Form(
         ) {
             DateTimeRow(ui, actions, clock, timeFormat)
             MoodSection(ui, actions.onChoiceChange, timeFormat)
-            // The text container: once saved, its text flies into the entry's card on the screen below.
-            Box(Modifier.fillMaxWidth().onGloballyPositioned { morph?.sourceBounds = it.boundsOnScreen() }) {
-                OutlinedTextField(
-                    value = field,
-                    onValueChange = {
-                        field = it
-                        actions.onTextChange(it.text)
-                    },
-                    label = { Text(stringResource(R.string.editor_text_label)) },
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 200.dp)
-                            .focusRequester(focusRequester)
-                            .testTag("entryText"),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
-            }
+            OutlinedTextField(
+                value = field,
+                onValueChange = {
+                    field = it
+                    actions.onTextChange(it.text)
+                },
+                label = { Text(stringResource(R.string.editor_text_label)) },
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 200.dp)
+                        .focusRequester(focusRequester)
+                        .testTag("entryText"),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
             if (ui.saveFailed) {
                 Text(
                     text = stringResource(R.string.editor_save_error),

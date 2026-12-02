@@ -62,7 +62,6 @@ import com.dayline.app.R
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.ui.common.Motion
-import com.dayline.app.ui.common.entryCard
 import com.dayline.app.ui.home.LocalFaceFlights
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.nodeHiddenForFlight
@@ -352,10 +351,10 @@ private fun EntryRow(
     val palette = moodPalette()
     val moodColor = mood?.let { palette.of(it.level) }
     val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
-    // A late-arriving mood tints the card gradually, so it never flashes while the editor morphs into it.
+    // A late-arriving mood tints the card gradually, so it never flashes.
     val cardColor by animateColorAsState(
         moodColor?.soft ?: MaterialTheme.colorScheme.surfaceContainer,
-        Motion.spec(Motion.MORPH_MILLIS),
+        Motion.spec(Motion.ITEM_MILLIS),
         label = "cardColor",
     )
     Box(modifier.testTag("timelineEntry").timelineLine(position, timelineLineColor) { nodeCenterY }) {
@@ -363,7 +362,6 @@ private fun EntryRow(
             Modifier
                 .padding(start = TimelineGutter, bottom = Spacing.Sm)
                 .fillMaxWidth()
-                .entryCard(item.entry.id, cardColor)
                 .testTag("entryCard")
                 .clip(RoundedCornerShape(CardCorner))
                 .background(cardColor)
