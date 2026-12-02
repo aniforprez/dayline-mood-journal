@@ -630,6 +630,17 @@ Added 2026-12-02, at the user's request. It replaces 9c's entry morph.
 
 ---
 
+### Task 9e: Navigation and settings polish
+
+Added 2026-12-02, at the user's request.
+
+- Page and tab slides are 150 ms.
+- A Back swipe uses the same slide as a Back press (no scale or fade).
+- Theme, color theme and timeline order are dropdowns.
+- The Calendar's selected day slides by date direction, and its block is at least one viewport tall so the scroll never jumps.
+
+---
+
 ### Task 10: Settings, theme and reminder
 
 **Files:**

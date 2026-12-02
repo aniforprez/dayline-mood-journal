@@ -227,6 +227,9 @@ fun NavGraph(
                         exitTransition = { pageExit(pop = false) },
                         popEnterTransition = { pageEnter(pop = true) },
                         popExitTransition = { pageExit(pop = true) },
+                        // A Back swipe slides like a Back press; the defaults would scale and fade.
+                        predictivePopEnterTransition = { pageEnter(pop = true) },
+                        predictivePopExitTransition = { pageExit(pop = true) },
                         modifier =
                             Modifier
                                 .padding(hostPadding)

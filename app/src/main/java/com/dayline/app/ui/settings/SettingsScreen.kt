@@ -10,16 +10,18 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -194,7 +196,7 @@ fun SettingsContent(
         }
         item { SectionLabel(R.string.settings_section_appearance) }
         item {
-            OptionGroup(
+            DropdownRow(
                 title = R.string.settings_theme_mode,
                 options = ThemeMode.entries,
                 selected = state.themeMode,
@@ -204,7 +206,7 @@ fun SettingsContent(
             )
         }
         item {
-            OptionGroup(
+            DropdownRow(
                 title = R.string.settings_color_theme,
                 options = state.colorThemes,
                 selected = state.colorTheme,
@@ -214,7 +216,7 @@ fun SettingsContent(
             )
         }
         item {
-            OptionGroup(
+            DropdownRow(
                 title = R.string.settings_timeline_order,
                 options = TimelineOrder.entries,
                 selected = state.timelineOrder,
@@ -296,10 +298,10 @@ private fun ActionRow(
     )
 }
 
-/** A titled group of radio rows: exactly one option is selected. */
+/** A row with the setting's name and its current value; tapping it opens a menu of the options, one checked. */
 @Suppress("UnstableCollections") // A handful of options.
 @Composable
-private fun <T> OptionGroup(
+private fun <T> DropdownRow(
     title: Int,
     options: List<T>,
     selected: T,
@@ -307,18 +309,24 @@ private fun <T> OptionGroup(
     onSelect: (T) -> Unit,
     tag: String,
 ) {
-    Column {
-        Text(
-            text = stringResource(title),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = Spacing.Md).padding(top = Spacing.Sm, bottom = Spacing.Xs),
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ListItem(
+            headlineContent = { Text(stringResource(title)) },
+            supportingContent = { Text(label(selected)) },
+            modifier = Modifier.testTag(tag).clickable(role = Role.DropdownList) { open = true },
         )
-        Column(Modifier.selectableGroup().testTag(tag)) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { option ->
-                ListItem(
-                    headlineContent = { Text(label(option)) },
-                    leadingContent = { RadioButton(selected = option == selected, onClick = null) },
-                    modifier = Modifier.selectable(option == selected, role = Role.RadioButton) { onSelect(option) },
+                DropdownMenuItem(
+                    text = { Text(label(option)) },
+                    trailingIcon = {
+                        if (option == selected) Icon(Icons.Filled.Check, contentDescription = null)
+                    },
+                    onClick = {
+                        open = false
+                        onSelect(option)
+                    },
                 )
             }
         }
