@@ -1,10 +1,17 @@
 package com.dayline.app.ui.calendar
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -26,6 +33,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,13 +42,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
 import com.dayline.app.services
 import com.dayline.app.ui.common.Granularity
+import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.common.PeriodHeader
 import com.dayline.app.ui.common.Stat
 import com.dayline.app.ui.common.StatCards
+import com.dayline.app.ui.common.rememberAnimationsEnabled
+import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
 import com.dayline.app.ui.day.TimelineActions
-import com.dayline.app.ui.day.timelineItems
+import com.dayline.app.ui.day.TimelineColumn
 import com.dayline.app.ui.home.MAX_PIPS
 import com.dayline.app.ui.home.Pips
 import com.dayline.app.ui.home.TimeOfDayFormatter
@@ -140,41 +152,8 @@ fun CalendarContent(
     val timeFormat = rememberTimeFormatter()
     DeletionSnackbars(pendingDeletions, snackbarHostState, actions.onUndoDelete, actions.onDismissDelete)
     Column(modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth().testTag("calendarList"),
-            // The bottom padding clears the + button and the bar, which the content draws under.
-            contentPadding = PaddingValues(bottom = tabBottomPadding(Spacing.Md)),
-            verticalArrangement = Arrangement.spacedBy(Spacing.Md),
-        ) {
-            item {
-                PeriodHeader(
-                    title = stringResource(R.string.nav_calendar),
-                    period = state.period,
-                    today = state.today,
-                    canGoNext = state.canGoNext,
-                    onGranularity = actions.onGranularity,
-                    onPrevious = actions.onPrevious,
-                    onNext = actions.onNext,
-                )
-            }
-            item {
-                val written =
-                    Stat(
-                        stringResource(R.string.stat_of, state.daysWritten, state.daysCounted),
-                        stringResource(R.string.calendar_days_written),
-                    )
-                val entries =
-                    Stat(
-                        state.entryCount.toString(),
-                        pluralStringResource(R.plurals.calendar_entries_stat, state.entryCount),
-                    )
-                StatCards(written, entries)
-            }
-            when (val body = state.body) {
-                is CalendarBody.Week -> weekItems(body, state.today, actions)
-                is CalendarBody.Month -> monthItems(body, state, actions, timeFormat)
-                is CalendarBody.Year -> item { YearBody(body, state, firstDay, actions) }
-            }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            CalendarList(state, actions, timeFormat, firstDay, viewportHeight = maxHeight)
         }
         // In the flow, below the list, so the list gets shorter and the last row never sits under a snackbar. The
         // content runs under the bar, so the gap starts at the bar's top.
@@ -184,23 +163,129 @@ fun CalendarContent(
     }
 }
 
+/** The header, the stats and the period's body, as one scrolling list [viewportHeight] tall. */
+@Composable
+private fun CalendarList(
+    state: CalendarUi,
+    actions: CalendarActions,
+    timeFormat: TimeOfDayFormatter,
+    firstDay: DayOfWeek,
+    viewportHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().testTag("calendarList"),
+        // The bottom padding clears the + button and the bar, which the content draws under.
+        contentPadding = PaddingValues(bottom = tabBottomPadding(Spacing.Md)),
+        verticalArrangement = Arrangement.spacedBy(Spacing.Md),
+    ) {
+        item {
+            PeriodHeader(
+                title = stringResource(R.string.nav_calendar),
+                period = state.period,
+                today = state.today,
+                canGoNext = state.canGoNext,
+                onGranularity = actions.onGranularity,
+                onPrevious = actions.onPrevious,
+                onNext = actions.onNext,
+            )
+        }
+        item {
+            val written =
+                Stat(
+                    stringResource(R.string.stat_of, state.daysWritten, state.daysCounted),
+                    stringResource(R.string.calendar_days_written),
+                )
+            val entries =
+                Stat(
+                    state.entryCount.toString(),
+                    pluralStringResource(R.plurals.calendar_entries_stat, state.entryCount),
+                )
+            StatCards(written, entries)
+        }
+        when (val body = state.body) {
+            is CalendarBody.Week -> weekItems(body, state.today, actions)
+            is CalendarBody.Month -> monthItems(body, state, actions, timeFormat, minBlockHeight = viewportHeight)
+            is CalendarBody.Year -> item { YearBody(body, state, firstDay, actions) }
+        }
+    }
+}
+
+/** The Month's selected day and its timeline, which change together. */
+private data class SelectedDay(
+    val date: LocalDate,
+    val items: List<DayItem>,
+)
+
 private fun LazyListScope.monthItems(
     body: CalendarBody.Month,
     state: CalendarUi,
     actions: CalendarActions,
     timeFormat: TimeOfDayFormatter,
+    minBlockHeight: Dp,
 ) {
     item { CalendarGrid(body, state, actions) }
     if (state.loaded && body.selected != null) {
-        item { SelectedHeading(body.selected) }
-        if (body.items.isEmpty()) {
-            item { EmptySelectedDay() }
+        item(key = "selectedDay") {
+            SelectedDayBlock(SelectedDay(body.selected, body.items), timeFormat, actions.timeline, minBlockHeight)
+        }
+    }
+}
+
+/**
+ * The selected day's heading and timeline as one block, which slides like a page when the day changes: a later day
+ * comes in from the right, an earlier one from the left; with animations off it changes at once. The block is at
+ * least [minHeight] (the list's height) tall, so a day with fewer rows, or none, never shortens the list enough to
+ * move what is on screen.
+ */
+@Composable
+private fun SelectedDayBlock(
+    day: SelectedDay,
+    timeFormat: TimeOfDayFormatter,
+    actions: TimelineActions,
+    minHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val animationsEnabled = rememberAnimationsEnabled()
+    if (!animationsEnabled()) {
+        SelectedDayColumn(day, timeFormat, actions, modifier.heightIn(min = minHeight))
+        return
+    }
+    AnimatedContent(
+        targetState = day,
+        modifier = modifier,
+        transitionSpec = {
+            val later = targetState.date > initialState.date
+            val spec = Motion.spec<IntOffset>(Motion.PAGE_MILLIS)
+            slideInHorizontally(spec) { if (later) it else -it } togetherWith
+                slideOutHorizontally(spec) { if (later) -it else it } using
+                SizeTransform(clip = true) { _, _ -> Motion.spec(Motion.PAGE_MILLIS) }
+        },
+        // A change to the same day's rows (a delete, an undo) stays in place; only another day slides.
+        contentKey = { it.date },
+        label = "selectedDay",
+    ) { shown ->
+        SelectedDayColumn(shown, timeFormat, actions, Modifier.heightIn(min = minHeight))
+    }
+}
+
+@Composable
+private fun SelectedDayColumn(
+    day: SelectedDay,
+    timeFormat: TimeOfDayFormatter,
+    actions: TimelineActions,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.Md)) {
+        SelectedHeading(day.date)
+        if (day.items.isEmpty()) {
+            EmptySelectedDay()
         } else {
-            timelineItems(
-                items = body.items,
+            TimelineColumn(
+                items = day.items,
                 timeFormat = timeFormat,
-                actions = actions.timeline,
-                modifier = Modifier.padding(horizontal = Spacing.Md),
+                actions = actions,
+                rowModifier = Modifier.padding(horizontal = Spacing.Md),
                 // The journal view: no mood colours or faces. Check-ins stay as neutral rows.
                 moodColors = false,
             )

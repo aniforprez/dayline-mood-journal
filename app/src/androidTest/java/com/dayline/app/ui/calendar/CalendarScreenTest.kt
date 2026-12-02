@@ -37,13 +37,17 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.ui.common.Granularity
+import com.dayline.app.ui.common.LocalAnimationsEnabled
+import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.common.Periods
 import com.dayline.app.ui.common.yearRows
 import com.dayline.app.ui.day.DayItem
@@ -152,6 +156,7 @@ class CalendarScreenTest {
     private val granularities = mutableListOf<Granularity>()
     private val deleted = mutableListOf<DayItem>()
     private var barPadding = 0.dp
+    private var animations = true
 
     @Composable
     private fun Calendar(modifier: Modifier = Modifier) {
@@ -185,6 +190,7 @@ class CalendarScreenTest {
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, fontScale),
                 LocalBottomBarPadding provides barPadding,
+                LocalAnimationsEnabled provides { animations },
             ) {
                 DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
                     Surface { Calendar(Modifier.size(width, height)) }
@@ -408,9 +414,7 @@ class CalendarScreenTest {
         val items = (1..12).map { entry(it.toLong(), "Entry $it", LocalTime.of(6 + it, 0)) }
         state = ui(items = items)
         show()
-        // The header, the stats, the grid and the day's heading come first, then one row per entry: scroll to the end.
-        val lastIndex = 4 + items.size - 1
-        rule.onNodeWithTag("calendarList").performScrollToIndex(lastIndex)
+        scrollToEnd()
         val list = rule.onNodeWithTag("calendarList").getUnclippedBoundsInRoot()
         val last = rule.onNodeWithText("Entry 12").getUnclippedBoundsInRoot()
         val clear = list.bottom - BottomBarMetrics.BUTTON_PROTRUSION + 0.5.dp
@@ -423,7 +427,7 @@ class CalendarScreenTest {
         val items = (1..12).map { entry(it.toLong(), "Entry $it", LocalTime.of(6 + it, 0)) }
         state = ui(items = items)
         show()
-        rule.onNodeWithTag("calendarList").performScrollToIndex(4 + items.size - 1)
+        scrollToEnd()
         val list = rule.onNodeWithTag("calendarList").getUnclippedBoundsInRoot()
         val last = rule.onNodeWithText("Entry 12").getUnclippedBoundsInRoot()
         val clear = list.bottom - 80.dp - BottomBarMetrics.BUTTON_PROTRUSION + 0.5.dp
@@ -459,6 +463,118 @@ class CalendarScreenTest {
         rule.onNodeWithText("Delete").performClick()
         assertEquals(listOf("e1"), deleted.map { it.key })
         assertTrue(openedEntries.isEmpty())
+    }
+
+    private fun scrollBy(amount: Dp) {
+        val px = with(rule.density) { amount.toPx() }
+        rule.onNodeWithTag("calendarList").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, px) }
+    }
+
+    private fun scrollToEnd() =
+        rule.onNodeWithTag("calendarList").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+
+    private fun gridTop() = rule.onNodeWithTag("calendarGrid").getUnclippedBoundsInRoot().top
+
+    private val headingFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())
+
+    private fun headingLeft(date: LocalDate) =
+        rule
+            .onNode(hasTestTag("selectedDate") and hasText(headingFormat.format(date)))
+            .getUnclippedBoundsInRoot()
+            .left
+
+    @Test
+    fun switchingFromALongDayToAnEmptyOneKeepsTheScroll() {
+        val items = (1..12).map { entry(it.toLong(), "Entry $it", LocalTime.of(6 + it, 0)) }
+        state = ui(items = items)
+        show()
+        // Scrolled so the grid is partly off the top, with the day still tappable.
+        scrollBy(gridTop() + 40.dp)
+        val before = gridTop()
+        assertTrue("grid top $before", before < 0.dp)
+        day(emptyDay).assertIsDisplayed().performClick()
+        assertEquals(listOf(emptyDay), selects)
+        state = ui(selected = emptyDay, items = emptyList())
+        rule.waitForIdle()
+        assertEquals(before.value, gridTop().value, 0.5f)
+        rule.onNodeWithTag("emptySelectedDay").assertIsDisplayed()
+    }
+
+    /** Selects [from], scrolls its block to the top, selects [to]: [to]'s heading x before, halfway and at the end. */
+    private fun headingWhenSelecting(
+        from: LocalDate,
+        to: LocalDate,
+        onFirstFrame: () -> Unit = {},
+    ): Triple<Dp, Dp, Dp> {
+        state = ui(selected = from, items = emptyList())
+        show()
+        // The header, the stats and the grid come first, then the selected day's block.
+        rule.onNodeWithTag("calendarList").performScrollToIndex(3)
+        val final = headingLeft(from)
+        rule.mainClock.autoAdvance = false
+        state = ui(selected = to, items = emptyList())
+        rule.mainClock.advanceTimeByFrame()
+        val first = headingLeft(to)
+        onFirstFrame()
+        rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS / 2L)
+        val middle = headingLeft(to)
+        rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS * 2L)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals("final x", final.value, headingLeft(to).value, 0.5f)
+        return Triple(first, middle, final)
+    }
+
+    @Test
+    fun aLaterDaySlidesInFromTheRight() {
+        val (first, middle, final) = headingWhenSelecting(busyDay, emptyDay)
+        assertTrue("first $first final $final", first > final + 20.dp)
+        assertTrue("middle $middle first $first final $final", middle > final + 20.dp && middle < first)
+    }
+
+    @Test
+    fun anEarlierDaySlidesInFromTheLeft() {
+        val (first, middle, final) = headingWhenSelecting(emptyDay, busyDay)
+        assertTrue("first $first final $final", first < final - 20.dp)
+        assertTrue("middle $middle first $first final $final", middle < final - 20.dp && middle > first)
+    }
+
+    @Test
+    fun withAnimationsOffTheNewDayIsInPlaceOnTheFirstFrame() {
+        animations = false
+        val (first, _, final) =
+            headingWhenSelecting(busyDay, emptyDay) {
+                // The old day is already gone: nothing overlaps.
+                rule.onNode(hasTestTag("selectedDate") and hasText(headingFormat.format(busyDay))).assertDoesNotExist()
+            }
+        assertEquals(final.value, first.value, 0.5f)
+    }
+
+    @Test
+    fun aDeletedRowShrinksAwayAndAnUndoneOneGrowsBack() {
+        val both = listOf(entry(1, "First", LocalTime.of(8, 0)), entry(2, "Second", LocalTime.of(9, 0)))
+        state = ui(items = both)
+        show()
+        rule.onNodeWithTag("calendarList").performScrollToIndex(3)
+        val full = rule.onNodeWithText("Second").getUnclippedBoundsInRoot().height
+        rule.mainClock.autoAdvance = false
+        state = ui(items = both.take(1))
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeBy(Motion.ITEM_MILLIS / 2L)
+        // Halfway through, the deleted row is still there, on its way out.
+        rule.onNodeWithText("Second").assertExists()
+        rule.mainClock.advanceTimeBy(Motion.ITEM_MILLIS * 2L)
+        rule.onNodeWithText("Second").assertDoesNotExist()
+        // Undo: it comes back, growing in.
+        state = ui(items = both)
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeBy(Motion.ITEM_MILLIS / 2L)
+        rule.onAllNodesWithTag("timelineEntry").assertCountEquals(2)
+        rule.mainClock.advanceTimeBy(Motion.ITEM_MILLIS * 2L)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        val back = rule.onNodeWithText("Second").getUnclippedBoundsInRoot()
+        assertEquals(full.value, back.height.value, 0.5f)
     }
 
     @Test

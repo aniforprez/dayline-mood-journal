@@ -1,6 +1,12 @@
 package com.dayline.app.ui.day
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -164,31 +171,122 @@ fun LazyListScope.timelineItems(
     val count = items.size + if (now != null) 1 else 0
     val firstIndex = if (now != null && nowFirst) 1 else 0
 
-    fun positionOf(index: Int) = TimelinePosition(hasAbove = index > 0, hasBelow = index < count - 1)
+    fun positionOf(index: Int) = rowPosition(index, count)
     if (now != null && nowFirst) {
         item(key = NOW_KEY, contentType = NOW_KEY) { now(positionOf(0), modifier.itemMotion(this)) }
     }
     itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, item -> item::class }) { index, item ->
-        val position = positionOf(firstIndex + index)
         // A new row grows in, a removed one fades out, and the rows around them slide to their new places.
-        val rowModifier = modifier.itemMotion(this)
-        when (item) {
-            is DayItem.MoodCheckinItem ->
-                CheckinRow(item, timeFormat, position, moodColors, { actions.onDelete(item) }, rowModifier)
-            is DayItem.EntryItem ->
-                EntryRow(
-                    item = item,
-                    timeFormat = timeFormat,
-                    position = position,
-                    moodColors = moodColors,
-                    onOpen = { actions.onOpenEntry(item.entry.id) },
-                    onDelete = { actions.onDelete(item) },
-                    modifier = rowModifier,
-                )
-        }
+        TimelineRow(item, positionOf(firstIndex + index), timeFormat, actions, moodColors, modifier.itemMotion(this))
     }
     if (now != null && !nowFirst) {
         item(key = NOW_KEY, contentType = NOW_KEY) { now(positionOf(count - 1), modifier.itemMotion(this)) }
+    }
+}
+
+/**
+ * The timeline of a day as a plain column, for a list that holds the whole day in one item (the Calendar's selected
+ * day). The rows are the same as [timelineItems] gives, with the same actions; a removed row fades and shrinks away
+ * from its place, and a new one fades and grows in. The rows shown at first are there at once. [rowModifier] goes on
+ * every row.
+ */
+@Suppress("UnstableCollections") // One day's items: a few rows.
+@Composable
+fun TimelineColumn(
+    items: List<DayItem>,
+    timeFormat: TimeOfDayFormatter,
+    actions: TimelineActions,
+    modifier: Modifier = Modifier,
+    rowModifier: Modifier = Modifier,
+    moodColors: Boolean = true,
+) {
+    val rows = remember { ShownRows(items) }
+    Column(modifier) {
+        rows.update(items).forEach { row ->
+            key(row.item.key) {
+                AnimatedVisibility(
+                    visibleState = row.visible,
+                    enter = fadeIn(Motion.spec(Motion.ITEM_MILLIS)) + expandVertically(Motion.spec(Motion.ITEM_MILLIS)),
+                    exit = fadeOut(Motion.spec(Motion.ITEM_MILLIS)) + shrinkVertically(Motion.spec(Motion.ITEM_MILLIS)),
+                ) {
+                    TimelineRow(row.item, row.position, timeFormat, actions, moodColors, rowModifier)
+                }
+            }
+        }
+    }
+}
+
+/** A row of a [TimelineColumn]: its item, its place on the line, and whether it shows (false while it leaves). */
+private class ShownRow(
+    val item: DayItem,
+    val position: TimelinePosition,
+    val visible: MutableTransitionState<Boolean>,
+)
+
+/**
+ * The rows a [TimelineColumn] shows for its items: the items' rows in order, plus each removed row at its old place
+ * until it has finished leaving. A row that comes back (an undo) reuses its state, so it grows back from where it is.
+ */
+private class ShownRows(
+    items: List<DayItem>,
+) {
+    private var last = items
+    private var rows = items.mapIndexed { index, item -> ShownRow(item, rowPosition(index, items.size), visible()) }
+
+    fun update(items: List<DayItem>): List<ShownRow> {
+        if (items == last) return rows
+        last = items
+        val keys = items.mapTo(HashSet()) { it.key }
+        val old = rows.associateBy { it.item.key }
+        val next =
+            items
+                .mapIndexed { index, item ->
+                    val visible = old[item.key]?.visible ?: visible(initially = false)
+                    visible.targetState = true
+                    ShownRow(item, rowPosition(index, items.size), visible)
+                }.toMutableList()
+        rows.forEachIndexed { index, row ->
+            val gone = row.visible.isIdle && !row.visible.currentState
+            if (row.item.key !in keys && !gone) {
+                row.visible.targetState = false
+                next.add(index.coerceAtMost(next.size), row)
+            }
+        }
+        rows = next
+        return next
+    }
+
+    private fun visible(initially: Boolean = true) = MutableTransitionState(initially)
+}
+
+private fun rowPosition(
+    index: Int,
+    count: Int,
+) = TimelinePosition(hasAbove = index > 0, hasBelow = index < count - 1)
+
+/** One item's row, a check-in's or an entry's, with its actions. */
+@Composable
+private fun TimelineRow(
+    item: DayItem,
+    position: TimelinePosition,
+    timeFormat: TimeOfDayFormatter,
+    actions: TimelineActions,
+    moodColors: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    when (item) {
+        is DayItem.MoodCheckinItem ->
+            CheckinRow(item, timeFormat, position, moodColors, { actions.onDelete(item) }, modifier)
+        is DayItem.EntryItem ->
+            EntryRow(
+                item = item,
+                timeFormat = timeFormat,
+                position = position,
+                moodColors = moodColors,
+                onOpen = { actions.onOpenEntry(item.entry.id) },
+                onDelete = { actions.onDelete(item) },
+                modifier = modifier,
+            )
     }
 }
 
