@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -38,7 +37,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -53,12 +51,6 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-/**
- * Placeholder, until the owner supplies the real link. The app makes no network calls: the row only hands this
- * address to the user's browser.
- */
-const val DONATE_URL = "https://example.com/donate"
-
 private const val MINUTES_PER_HOUR = 60
 private const val DEFAULT_REMINDER_MINUTE = 20 * MINUTES_PER_HOUR
 
@@ -70,7 +62,6 @@ data class SettingsActions(
     val onTimelineOrder: (TimelineOrder) -> Unit,
     val onImport: () -> Unit,
     val onExport: () -> Unit,
-    val onDonate: () -> Unit,
     val onOpenNotificationSettings: () -> Unit = {},
 )
 
@@ -124,7 +115,6 @@ fun SettingsRoute(
                 onTimelineOrder = viewModel::setTimelineOrder,
                 onImport = viewModel::openImport,
                 onExport = viewModel::export,
-                onDonate = { context.openDonateLink() },
                 onOpenNotificationSettings = { context.openNotificationSettings() },
             )
         }
@@ -155,14 +145,6 @@ private fun Context.canPostNotifications() =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
         PackageManager.PERMISSION_GRANTED
-
-private fun Context.openDonateLink() {
-    try {
-        startActivity(Intent(Intent.ACTION_VIEW, DONATE_URL.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(this, R.string.settings_donate_unavailable, Toast.LENGTH_SHORT).show()
-    }
-}
 
 @Composable
 fun SettingsContent(
@@ -255,9 +237,6 @@ fun SettingsContent(
                 supportingContent = { Text(version) },
                 modifier = Modifier.testTag("versionRow"),
             )
-        }
-        item {
-            ActionRow(R.string.settings_donate, R.string.settings_donate_hint, "donateRow", actions.onDonate)
         }
     }
     if (pickingReminder) {

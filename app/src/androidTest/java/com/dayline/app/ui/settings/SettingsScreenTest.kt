@@ -33,7 +33,6 @@ class SettingsScreenTest {
                         onTimelineOrder = {},
                         onImport = { imported = true },
                         onExport = { exported = true },
-                        onDonate = {},
                     ),
                     version = "9.9.9",
                 )
@@ -76,5 +75,13 @@ class SettingsScreenTest {
         scrollTo("9.9.9")
         rule.onNodeWithText("9.9.9").assertExists()
         assertEquals(true, exported && imported)
+    }
+
+    @Test
+    fun aboutHasNoDonateRow() {
+        show(SettingsUi())
+        scrollTo("9.9.9")
+        rule.onNodeWithTag("donateRow").assertDoesNotExist()
+        rule.onNodeWithText("Donate").assertDoesNotExist()
     }
 }

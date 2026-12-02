@@ -11,7 +11,7 @@ You have used Writeaday for 5+ years and are paying for plain function. It is bu
 lock) and it has no mood charts. This app keeps the parts you liked — the today
 feed and the weekly summary — and adds the mood side, without the paywall and
 without the bugs. It is local-first: no account, no server, no subscription, no
-ads. One-time donations are optional and only cover costs.
+ads.
 
 ## Goals
 
@@ -61,7 +61,7 @@ ads. One-time donations are optional and only cover costs.
 - No custom server syncs or stores entries. Data leaves the device only through the
   user's JSON export, Android's own cloud backup (opt-in, off by default), or
   Android's phone-to-phone transfer.
-- Free and open to anyone; optional one-time donations.
+- Free and open to anyone.
 
 ## Approaches
 
@@ -111,8 +111,7 @@ check-in, or attach a check-in to an entry.
 - **Mood:** emoji month grid, selected day detail, trend line for the visible
   month, pager.
 - **Search:** one box over entry text, results with date, time, and mood.
-- **Settings:** daily reminder time, app lock, theme, import, export, version,
-  donate.
+- **Settings:** daily reminder time, app lock, theme, import, export, version.
 - **Lock:** a gate that calls the device credential prompt.
 
 ## Migration and data portability
