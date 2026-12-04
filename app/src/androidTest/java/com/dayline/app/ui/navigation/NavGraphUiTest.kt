@@ -19,12 +19,12 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.ui.common.LocalAnimationsEnabled
+import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.editor.EditorTarget
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Clock
@@ -279,7 +279,10 @@ class NavGraphUiTest {
     fun doubleTappingUpGoesBackOneScreenNotTwo() {
         start()
         rule.onNodeWithText("open day").performClick()
-        rule.onNodeWithText("up").performTouchInput { doubleClick() }
+        // The Day is in. The second tap comes while it fades out, and lands on the page under it, which is not
+        // resumed yet, so it does nothing.
+        rule.waitForIdle()
+        rule.onNodeWithText("up").performTouchInput { doubleClick(delayMillis = DOUBLE_TAP_GAP_MILLIS) }
         rule.waitForIdle()
         assertEquals(Routes.HOME, route())
         rule.onNodeWithText("open day").assertIsDisplayed()
@@ -331,96 +334,75 @@ class NavGraphUiTest {
         assertEquals(Routes.HOME, route())
     }
 
-    /**
-     * The left edge of [text] on each of the next frames of a transition started with the clock paused. It is the
-     * node's real place, not its bounds in the root, which are clipped to the screen: a page coming in from the left
-     * would read 0 until it is fully in.
-     */
-    private fun leftEdges(text: String): List<Float> {
-        val seen = mutableListOf<Float>()
-        repeat(TRANSITION_FRAMES) {
-            rule.mainClock.advanceTimeByFrame()
-            runCatching { restLeft(text) }.getOrNull()?.let { seen += it }
-        }
-        return seen
-    }
-
-    @Test
-    fun aTabToTheRightSlidesInFromTheRightAndTodayOnTheLeftSlidesInFromTheLeft() {
-        start()
-        rule.waitForIdle()
-        val todayRest = restLeft("open day")
-        rule.mainClock.autoAdvance = false
-        rule.onNodeWithText("Calendar").performClick()
-        val inFromRight = leftEdges("calendar tab")
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
-        val calendarRest = restLeft("calendar tab")
-        assertTrue("the first frames are off to the right: $inFromRight", inFromRight.first() > calendarRest + 1f)
-        assertTrue("it slides in: $inFromRight", inFromRight.zipWithNext().all { (a, b) -> b <= a + 1f })
-        assertEquals(calendarRest, inFromRight.last(), 1f)
-
-        // Today, the start tab, is on the left: it comes in from the left, moving right.
-        rule.mainClock.autoAdvance = false
-        rule.onNodeWithText("Today").performClick()
-        val inFromLeft = leftEdges("open day")
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
-        assertTrue("the first frames are off to the left: $inFromLeft", inFromLeft.first() < todayRest - 1f)
-        assertTrue("it moves right: $inFromLeft", inFromLeft.zipWithNext().all { (a, b) -> b >= a - 1f })
-        assertEquals(todayRest, inFromLeft.last(), 1f)
-        assertEquals(Routes.HOME, route())
-    }
-
-    @Test
-    fun moodToCalendarOnItsLeftSlidesTheCalendarInFromTheLeft() {
-        start()
-        rule.onNodeWithText("Calendar").performClick()
-        rule.waitForIdle()
-        val calendarRest = restLeft("calendar tab")
-        rule.onNodeWithText("Mood").performClick()
-        rule.waitForIdle()
-        assertEquals(Routes.MOOD, route())
-
-        rule.mainClock.autoAdvance = false
-        rule.onNodeWithText("Calendar").performClick()
-        val inFromLeft = leftEdges("calendar tab")
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
-        assertTrue("the first frames are off to the left: $inFromLeft", inFromLeft.first() < calendarRest - 1f)
-        assertTrue("it moves right: $inFromLeft", inFromLeft.zipWithNext().all { (a, b) -> b >= a - 1f })
-        assertEquals(calendarRest, inFromLeft.last(), 1f)
-        assertEquals(Routes.CALENDAR, route())
-    }
-
+    /** The node's real place in the root (its bounds are clipped to the screen). */
     private fun restLeft(text: String): Float =
         rule
             .onNodeWithText(text)
             .fetchSemanticsNode()
             .positionInRoot.x
 
-    @Test
-    fun aDayPushesInFromTheRightAndPopsOutToTheRight() {
-        start()
-        rule.waitForIdle()
+    /**
+     * Runs [change] with the clock paused and steps to the middle of the page change by hand. Then the page coming
+     * in ([incoming]) is where it will end up (it fades, it does not slide) and the page going out ([outgoing])
+     * is still there (a crossfade, not a cut).
+     */
+    private fun assertCrossfadesInPlace(
+        incoming: String,
+        outgoing: String,
+        restOfIncoming: Float,
+        change: () -> Unit,
+    ) {
         rule.mainClock.autoAdvance = false
-        rule.onNodeWithText("open day").performClick()
-        val pushed = leftEdges("day $otherDay")
+        change()
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS / 2L)
+        assertEquals("the incoming page does not slide", restOfIncoming, restLeft(incoming), 0.5f)
+        rule.onNodeWithText(outgoing).assertExists()
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
-        val rest = restLeft("day $otherDay")
-        assertTrue("it starts off to the right: $pushed", pushed.first() > rest + 1f)
-        assertEquals(rest, pushed.last(), 1f)
+        rule.onNodeWithText(outgoing).assertDoesNotExist()
+        assertEquals(restOfIncoming, restLeft(incoming), 0.5f)
+    }
 
-        rule.mainClock.autoAdvance = false
+    @Test
+    fun switchingTabsFadesInPlaceInBothDirections() {
+        start()
+        rule.onNodeWithText("Calendar").performClick()
+        rule.waitForIdle()
+        val calendarRest = restLeft("calendar tab")
+        rule.onNodeWithText("Today").performClick()
+        rule.waitForIdle()
+        val todayRest = restLeft("open day")
+        // A tab to the right, then Today on the left (a plain pop).
+        assertCrossfadesInPlace("calendar tab", "open day", calendarRest) {
+            rule.onNodeWithText("Calendar").performClick()
+        }
+        assertCrossfadesInPlace("open day", "calendar tab", todayRest) {
+            rule.onNodeWithText("Today").performClick()
+        }
+        assertEquals(Routes.HOME, route())
+    }
+
+    @Test
+    fun aDayAndBackFadeInPlace() {
+        start()
+        rule.waitForIdle()
+        rule.onNodeWithText("open day").performClick()
+        rule.waitForIdle()
+        val dayRest = restLeft("day $otherDay")
         rule.onNodeWithText("up").performClick()
-        val popped = leftEdges("day $otherDay")
-        assertTrue("it leaves to the right: $popped", popped.zipWithNext().all { (a, b) -> b >= a - 1f })
-        assertTrue("and gets there: ${popped.lastOrNull()}", popped.isEmpty() || popped.last() > rest + 1f)
+        rule.waitForIdle()
+        val homeRest = restLeft("open day")
+        assertCrossfadesInPlace("day $otherDay", "open day", dayRest) {
+            rule.onNodeWithText("open day").performClick()
+        }
+        assertCrossfadesInPlace("open day", "day $otherDay", homeRest) {
+            rule.onNodeWithText("up").performClick()
+        }
     }
 
     private companion object {
-        const val TRANSITION_FRAMES = 40
+        const val DOUBLE_TAP_GAP_MILLIS = 40L
         const val BACKS_TO_CLOSE_SHEET = 3
         const val BACK_SETTLE_MILLIS = 500L
         const val CLOSE_TIMEOUT_MILLIS = 5_000L

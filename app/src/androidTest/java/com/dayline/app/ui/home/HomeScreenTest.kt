@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.dayline.app.data.db.EntryEntity
-import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.domain.DayOverview
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.DeletedItem
@@ -480,31 +479,35 @@ class HomeScreenTest {
         assertEquals(listOf<DayItem>(row), deleted)
     }
 
+    private fun scrollPosition(tag: String): Float =
+        rule
+            .onNodeWithTag(tag)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+            .value()
+
     @Test
-    fun aSecondDeletionDoesNotTakeTheFirstOnesUndoAway() {
-        val undone = mutableListOf<DeletedItem>()
-        val first = DeletedItem.Checkin(MoodCheckinEntity(1, today, LocalTime.of(7, 0), 3))
-        val second = DeletedItem.Checkin(MoodCheckinEntity(2, today, LocalTime.of(8, 0), 4))
-        pending = listOf(first)
+    fun aSnackbarFloatsOverTheListWithoutResizingOrScrollingIt() {
+        val items = (1..20).map { entry(it.toLong(), "Entry $it", LocalTime.of(0, 0).plusMinutes(it * 30L)) }
+        val confirmations = MutableSharedFlow<CheckInConfirmation>(extraBufferCapacity = 4)
         show(
-            onUndoDelete = {
-                undone += it
-                pending = pending - it
-            },
+            ui(items = items),
+            confirmations = confirmations,
+            onCheckIn = { confirmations.tryEmit(CheckInConfirmation(1, it, LocalTime.of(20, 0))) },
+            modifier = Modifier.size(360.dp, 640.dp),
         )
-        rule.onNodeWithText("Check-in deleted").assertIsDisplayed()
+        rule.waitForIdle()
+        val height = rule.onNodeWithTag("homeList").getUnclippedBoundsInRoot().height
+        val scrolled = scrollPosition("homeList")
+        assertTrue("the list opens at the bottom: $scrolled", scrolled > 0f)
 
-        pending = pending + second
-        rule.onNodeWithText("Undo").performClick()
-        rule.waitUntil { undone.isNotEmpty() }
-        assertEquals(listOf<DeletedItem>(first), undone)
+        rule.onNodeWithContentDescription("Check in: Great").performClick()
+        rule.onNodeWithText("Checked in 🤩 at", substring = true).assertIsDisplayed()
+        rule.waitForIdle()
 
-        // The second one is shown next, with its own Undo.
-        rule.waitUntil { pending == listOf<DeletedItem>(second) }
-        rule.onNodeWithText("Check-in deleted").assertIsDisplayed()
-        rule.onNodeWithText("Undo").performClick()
-        rule.waitUntil { undone.size == 2 }
-        assertEquals(listOf<DeletedItem>(first, second), undone)
+        val heightAfter = rule.onNodeWithTag("homeList").getUnclippedBoundsInRoot().height
+        assertEquals(height.value, heightAfter.value, 0.5f)
+        assertEquals(scrolled, scrollPosition("homeList"), 0.5f)
     }
 
     @Test

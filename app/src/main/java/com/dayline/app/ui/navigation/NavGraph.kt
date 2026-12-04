@@ -1,8 +1,9 @@
 package com.dayline.app.ui.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -223,13 +224,13 @@ fun NavGraph(
                         startDestination = Routes.HOME,
                         // consumeWindowInsets: the padding above already covers the system bars, so the Day screen
                         // (which handles the keyboard with imePadding) must not add it again.
-                        enterTransition = { pageEnter(pop = false) },
-                        exitTransition = { pageExit(pop = false) },
-                        popEnterTransition = { pageEnter(pop = true) },
-                        popExitTransition = { pageExit(pop = true) },
-                        // A Back swipe slides like a Back press; the defaults would scale and fade.
-                        predictivePopEnterTransition = { pageEnter(pop = true) },
-                        predictivePopExitTransition = { pageExit(pop = true) },
+                        enterTransition = { pageEnter() },
+                        exitTransition = { pageExit() },
+                        popEnterTransition = { pageEnter() },
+                        popExitTransition = { pageExit() },
+                        // A Back swipe fades like a Back press; the defaults would scale.
+                        predictivePopEnterTransition = { pageEnter() },
+                        predictivePopExitTransition = { pageExit() },
                         modifier =
                             Modifier
                                 .padding(hostPadding)
@@ -292,61 +293,11 @@ fun NavGraph(
     }
 }
 
-/** The place of [route] in the bottom bar, left to right, or null for a screen that is not a tab. */
-internal fun tabIndex(route: String?): Int? = topLevelDestinations.indexOfFirst { it.route == route }.takeIf { it >= 0 }
+/** A page coming in: a plain fade, with no slide. */
+private fun pageEnter(): EnterTransition = fadeIn(Motion.spec(Motion.PAGE_MILLIS))
 
-/** Which way a page moves: new pages come in from the right (forward) or the left (backward). */
-internal enum class PageSlide { FORWARD, BACKWARD }
-
-/**
- * The way the page moves when the screen changes from [initial] to [target]. Between tabs it follows their order in
- * the bar: a tab to the right comes in from the right, one to the left from the left. Otherwise going deeper (Day,
- * Search) is forward and going back ([pop]) is backward.
- */
-internal fun pageSlide(
-    initial: String?,
-    target: String?,
-    pop: Boolean,
-): PageSlide {
-    val from = tabIndex(initial)
-    val to = tabIndex(target)
-    return when {
-        from != null && to != null -> if (to >= from) PageSlide.FORWARD else PageSlide.BACKWARD
-        pop -> PageSlide.BACKWARD
-        else -> PageSlide.FORWARD
-    }
-}
-
-private typealias PageScope = AnimatedContentTransitionScope<NavBackStackEntry>
-
-/** The covered page of a push or pop moves only a quarter of the way, so the new page slides over it. */
-private const val COVERED_SHARE = 4
-
-private fun PageScope.slideDirection(pop: Boolean): AnimatedContentTransitionScope.SlideDirection =
-    if (pageSlide(initialState.destination.route, targetState.destination.route, pop) == PageSlide.FORWARD) {
-        AnimatedContentTransitionScope.SlideDirection.Start
-    } else {
-        AnimatedContentTransitionScope.SlideDirection.End
-    }
-
-private fun PageScope.involvesNonTab(): Boolean =
-    tabIndex(initialState.destination.route) == null || tabIndex(targetState.destination.route) == null
-
-/** A page coming in: a fast slide, with no fade. [pop] is true when it is the page under the one that left. */
-private fun PageScope.pageEnter(pop: Boolean): EnterTransition =
-    slideIntoContainer(
-        towards = slideDirection(pop),
-        animationSpec = Motion.spec(Motion.PAGE_MILLIS),
-        initialOffset = { if (pop && involvesNonTab()) it / COVERED_SHARE else it },
-    )
-
-/** A page going out: a fast slide, with no fade; the page that a new one covers only moves a little. */
-private fun PageScope.pageExit(pop: Boolean): ExitTransition =
-    slideOutOfContainer(
-        towards = slideDirection(pop),
-        animationSpec = Motion.spec(Motion.PAGE_MILLIS),
-        targetOffset = { if (!pop && involvesNonTab()) it / COVERED_SHARE else it },
-    )
+/** A page going out: a plain fade, with no slide. */
+private fun pageExit(): ExitTransition = fadeOut(Motion.spec(Motion.PAGE_MILLIS))
 
 private fun NavBackStackEntry.isResumed(): Boolean = lifecycle.currentState == Lifecycle.State.RESUMED
 

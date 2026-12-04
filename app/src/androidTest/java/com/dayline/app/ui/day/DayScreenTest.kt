@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.dayline.app.data.DeletedEntry
 import com.dayline.app.data.db.EntryEntity
-import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
@@ -88,7 +87,6 @@ class DayScreenTest {
 
     private val deletedEntry =
         DeletedItem.Entry(DeletedEntry(entry(1, "x").entry, checkinId = null))
-    private val deletedCheckin = DeletedItem.Checkin(MoodCheckinEntity(2, today, LocalTime.of(9, 0), 3))
 
     /** What the view model holds: read by the screen, changed by Undo and by a snackbar timing out. */
     private var pending by mutableStateOf(emptyList<DeletedItem>())
@@ -99,28 +97,6 @@ class DayScreenTest {
         show(refusals = refusals)
         refusals.tryEmit(Unit)
         rule.onNodeWithText("No check-in added: that time is in the future").assertIsDisplayed()
-    }
-
-    @Test
-    fun eachPendingDeletionKeepsItsOwnUndoAndTheyShowInTurn() {
-        val undone = mutableListOf<DeletedItem>()
-        pending = listOf(deletedEntry, deletedCheckin)
-        show(
-            actions =
-                DayActions(
-                    onUndoDelete = {
-                        undone += it
-                        pending = pending - it
-                    },
-                ),
-        )
-        rule.onNodeWithText("Entry deleted").assertIsDisplayed()
-        rule.onNodeWithText("Undo").performClick()
-        rule.waitUntil { undone.size == 1 }
-        rule.onNodeWithText("Check-in deleted").assertIsDisplayed()
-        rule.onNodeWithText("Undo").performClick()
-        rule.waitForIdle()
-        assertEquals(listOf(deletedEntry, deletedCheckin), undone)
     }
 
     @Test

@@ -544,11 +544,12 @@ private fun EntryRow(
 private val TimeRowHeight = 22.dp
 
 /**
- * Shows "deleted" with Undo for the oldest of the [pending] deletions, then the next one in turn. A deletion
- * leaves [pending] only when its snackbar times out or is dismissed ([onDismiss]) or Undo is tapped ([onUndo]);
- * if the screen is left or rotated the snackbar is simply shown again from the same list.
+ * Shows "deleted" with Undo for the newest of the [pending] deletions. A newer deletion replaces the bar at once and
+ * commits every older one ([onDismiss]), so only the newest can be undone. The newest leaves [pending] when its
+ * snackbar times out or is dismissed ([onDismiss]) or Undo is tapped ([onUndo]). Leaving the screen or rotating
+ * cancels the bar without choosing either: it is shown again from the same list and nothing is committed.
  */
-@Suppress("UnstableCollections") // At most a few items; the snackbar effect is keyed on the first item, not the list.
+@Suppress("UnstableCollections") // At most a few items; the snackbar effect is keyed on the newest item, not the list.
 @Composable
 fun DeletionSnackbars(
     pending: List<DeletedItem>,
@@ -560,9 +561,12 @@ fun DeletionSnackbars(
     val undoLabel = stringResource(R.string.undo)
     val currentOnUndo by rememberUpdatedState(onUndo)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val current = pending.firstOrNull()
+    val current = pending.lastOrNull()
     LaunchedEffect(current) {
         if (current == null) return@LaunchedEffect
+        // The bar of an older deletion is cancelled by this effect's start, so its deletion is committed here, never
+        // left pending and never undone. Only this one still has an Undo.
+        pending.filter { it != current }.forEach { currentOnDismiss(it) }
         val message =
             resources.getString(
                 when (current) {
@@ -570,8 +574,7 @@ fun DeletionSnackbars(
                     is DeletedItem.Checkin -> R.string.timeline_checkin_deleted
                 },
             )
-        // Long, because Undo is the only way back. Leaving the screen cancels this without choosing either.
-        when (snackbarHostState.showSnackbar(message, undoLabel, duration = SnackbarDuration.Long)) {
+        when (snackbarHostState.showSnackbar(message, undoLabel, duration = SnackbarDuration.Short)) {
             SnackbarResult.ActionPerformed -> currentOnUndo(current)
             SnackbarResult.Dismissed -> currentOnDismiss(current)
         }

@@ -45,12 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dayline.app.data.db.EntryEntity
+import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.ui.common.Granularity
 import com.dayline.app.ui.common.LocalAnimationsEnabled
 import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.common.Periods
 import com.dayline.app.ui.common.yearRows
 import com.dayline.app.ui.day.DayItem
+import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.TimelineActions
 import com.dayline.app.ui.navigation.BottomBarMetrics
 import com.dayline.app.ui.navigation.LocalBottomBarPadding
@@ -157,12 +159,13 @@ class CalendarScreenTest {
     private val deleted = mutableListOf<DayItem>()
     private var barPadding = 0.dp
     private var animations = true
+    private var pending by mutableStateOf(emptyList<DeletedItem>())
 
     @Composable
     private fun Calendar(modifier: Modifier = Modifier) {
         CalendarContent(
             state = state,
-            pendingDeletions = emptyList(),
+            pendingDeletions = pending,
             actions =
                 CalendarActions(
                     onPrevious = { steps += "previous" },
@@ -500,54 +503,92 @@ class CalendarScreenTest {
         rule.onNodeWithTag("emptySelectedDay").assertIsDisplayed()
     }
 
-    /** Selects [from], scrolls its block to the top, selects [to]: [to]'s heading x before, halfway and at the end. */
-    private fun headingWhenSelecting(
+    /**
+     * Selects [from], scrolls its block to the top, then selects [to] with the clock stepped by hand. Returns the
+     * heading's x before the change and [to]'s heading x on each frame until the change is over.
+     */
+    private fun headingXsWhileSelecting(
         from: LocalDate,
         to: LocalDate,
         onFirstFrame: () -> Unit = {},
-    ): Triple<Dp, Dp, Dp> {
+    ): Pair<Dp, List<Dp>> {
         state = ui(selected = from, items = emptyList())
         show()
         // The header, the stats and the grid come first, then the selected day's block.
         rule.onNodeWithTag("calendarList").performScrollToIndex(3)
-        val final = headingLeft(from)
+        val before = headingLeft(from)
         rule.mainClock.autoAdvance = false
         state = ui(selected = to, items = emptyList())
+        val seen = mutableListOf<Dp>()
         rule.mainClock.advanceTimeByFrame()
-        val first = headingLeft(to)
+        seen += headingLeft(to)
         onFirstFrame()
-        rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS / 2L)
-        val middle = headingLeft(to)
-        rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS * 2L)
+        repeat((Motion.PAGE_MILLIS * 2 / FRAME_MILLIS).toInt()) {
+            rule.mainClock.advanceTimeBy(FRAME_MILLIS)
+            seen += headingLeft(to)
+        }
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
-        assertEquals("final x", final.value, headingLeft(to).value, 0.5f)
-        return Triple(first, middle, final)
+        return before to seen
     }
 
     @Test
-    fun aLaterDaySlidesInFromTheRight() {
-        val (first, middle, final) = headingWhenSelecting(busyDay, emptyDay)
-        assertTrue("first $first final $final", first > final + 20.dp)
-        assertTrue("middle $middle first $first final $final", middle > final + 20.dp && middle < first)
+    fun aDayChangeFadesInPlaceAndTheNewDayIsShownAtTheEnd() {
+        val (before, seen) = headingXsWhileSelecting(busyDay, emptyDay)
+        seen.forEach { assertEquals("the heading never moves sideways", before.value, it.value, 0.5f) }
+        rule.onNode(hasTestTag("selectedDate") and hasText(headingFormat.format(busyDay))).assertDoesNotExist()
+        rule.onNodeWithTag("emptySelectedDay").assertIsDisplayed()
+        assertEquals(before.value, headingLeft(emptyDay).value, 0.5f)
     }
 
     @Test
-    fun anEarlierDaySlidesInFromTheLeft() {
-        val (first, middle, final) = headingWhenSelecting(emptyDay, busyDay)
-        assertTrue("first $first final $final", first < final - 20.dp)
-        assertTrue("middle $middle first $first final $final", middle < final - 20.dp && middle > first)
+    fun anEarlierDayFadesInPlaceToo() {
+        val (before, seen) = headingXsWhileSelecting(emptyDay, busyDay)
+        seen.forEach { assertEquals("the heading never moves sideways", before.value, it.value, 0.5f) }
+        rule.onNode(hasTestTag("selectedDate") and hasText(headingFormat.format(emptyDay))).assertDoesNotExist()
+        assertEquals(before.value, headingLeft(busyDay).value, 0.5f)
     }
 
     @Test
     fun withAnimationsOffTheNewDayIsInPlaceOnTheFirstFrame() {
         animations = false
-        val (first, _, final) =
-            headingWhenSelecting(busyDay, emptyDay) {
+        val (before, seen) =
+            headingXsWhileSelecting(busyDay, emptyDay) {
                 // The old day is already gone: nothing overlaps.
                 rule.onNode(hasTestTag("selectedDate") and hasText(headingFormat.format(busyDay))).assertDoesNotExist()
             }
-        assertEquals(final.value, first.value, 0.5f)
+        assertEquals(before.value, seen.first().value, 0.5f)
+    }
+
+    @Test
+    fun aSnackbarFloatsOverTheListWithoutResizingOrScrollingIt() {
+        val items = (1..12).map { entry(it.toLong(), "Entry $it", LocalTime.of(6 + it, 0)) }
+        state = ui(items = items)
+        show()
+        scrollToEnd()
+        rule.waitForIdle()
+        val height = rule.onNodeWithTag("calendarList").getUnclippedBoundsInRoot().height
+        val scrolled =
+            rule
+                .onNodeWithTag("calendarList")
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange]
+                .value()
+        assertTrue("scrolled to the end: $scrolled", scrolled > 0f)
+
+        pending = listOf(DeletedItem.Checkin(MoodCheckinEntity(1, busyDay, LocalTime.of(7, 0), 3)))
+        rule.onNodeWithText("Check-in deleted").assertIsDisplayed()
+        rule.waitForIdle()
+
+        val heightAfter = rule.onNodeWithTag("calendarList").getUnclippedBoundsInRoot().height
+        assertEquals(height.value, heightAfter.value, 0.5f)
+        val after =
+            rule
+                .onNodeWithTag("calendarList")
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange]
+                .value()
+        assertEquals(scrolled, after, 0.5f)
     }
 
     @Test
@@ -704,5 +745,9 @@ class CalendarScreenTest {
         assertTrue("last square ends at ${last.right}", last.right <= 320.dp)
         assertTrue("first square starts at ${first.left}", first.left >= 0.dp)
         assertTrue("squares are ${first.width}", first.width >= 10.dp)
+    }
+
+    private companion object {
+        const val FRAME_MILLIS = 16L
     }
 }

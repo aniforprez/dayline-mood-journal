@@ -2,10 +2,11 @@ package com.dayline.app.ui.calendar
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,8 +35,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -151,15 +150,15 @@ fun CalendarContent(
     val snackbarHostState = remember { SnackbarHostState() }
     val timeFormat = rememberTimeFormatter()
     DeletionSnackbars(pendingDeletions, snackbarHostState, actions.onUndoDelete, actions.onDismissDelete)
-    Column(modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+    Box(modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             CalendarList(state, actions, timeFormat, firstDay, viewportHeight = maxHeight)
         }
-        // In the flow, below the list, so the list gets shorter and the last row never sits under a snackbar. The
-        // content runs under the bar, so the gap starts at the bar's top.
-        val bottomGap =
-            if (snackbarHostState.currentSnackbarData != null) SnackbarGap + LocalBottomBarPadding.current else 0.dp
-        SnackbarHost(snackbarHostState, Modifier.align(Alignment.CenterHorizontally).padding(bottom = bottomGap))
+        // Floats over the list, so a bar never changes the list's size or scroll; the gap starts at the bar's top.
+        SnackbarHost(
+            snackbarHostState,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = SnackbarGap + LocalBottomBarPadding.current),
+        )
     }
 }
 
@@ -233,8 +232,8 @@ private fun LazyListScope.monthItems(
 }
 
 /**
- * The selected day's heading and timeline as one block, which slides like a page when the day changes: a later day
- * comes in from the right, an earlier one from the left; with animations off it changes at once. The block is at
+ * The selected day's heading and timeline as one block, which fades like a page when the day changes (100 ms, no
+ * slide, so the heading stays where it is); with animations off it changes at once. The block is at
  * least [minHeight] (the list's height) tall, so a day with fewer rows, or none, never shortens the list enough to
  * move what is on screen.
  */
@@ -255,13 +254,11 @@ private fun SelectedDayBlock(
         targetState = day,
         modifier = modifier,
         transitionSpec = {
-            val later = targetState.date > initialState.date
-            val spec = Motion.spec<IntOffset>(Motion.PAGE_MILLIS)
-            slideInHorizontally(spec) { if (later) it else -it } togetherWith
-                slideOutHorizontally(spec) { if (later) -it else it } using
+            fadeIn(Motion.spec(Motion.PAGE_MILLIS)) togetherWith
+                fadeOut(Motion.spec(Motion.PAGE_MILLIS)) using
                 SizeTransform(clip = true) { _, _ -> Motion.spec(Motion.PAGE_MILLIS) }
         },
-        // A change to the same day's rows (a delete, an undo) stays in place; only another day slides.
+        // A change to the same day's rows (a delete, an undo) stays in place; only another day fades.
         contentKey = { it.date },
         label = "selectedDay",
     ) { shown ->

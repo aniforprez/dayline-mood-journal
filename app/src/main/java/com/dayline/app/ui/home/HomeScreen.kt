@@ -128,7 +128,7 @@ private fun rememberHomeViewModelFactory(): ViewModelProvider.Factory {
 
 /**
  * Stateless Home content. [confirmations] drives the "Checked in" snackbar; [onUndo] gets its check-in id.
- * [pendingDeletions] drives the "deleted" snackbars, one at a time; [onUndoDelete] gets the deleted item and
+ * [pendingDeletions] drives the "deleted" snackbar, always for the newest; [onUndoDelete] gets the deleted item and
  * [onDismissDelete] the one whose snackbar ended without Undo.
  *
  * The header and week strip stay fixed while the timeline scrolls, unless they would take too much of the
@@ -187,12 +187,12 @@ fun HomeContent(
                     }
                 }
             }
-            // In the flow, below the list, so the list gets shorter and the now node never sits under it.
-            // The content runs under the bar, so the gap starts at the bar's top.
-            val bottomGap =
-                if (snackbarHostState.currentSnackbarData != null) snackbarGap + LocalBottomBarPadding.current else 0.dp
-            SnackbarHost(snackbarHostState, Modifier.align(Alignment.CenterHorizontally).padding(bottom = bottomGap))
         }
+        // Floats over the list, so a bar never changes the list's size or scroll; the gap starts at the bar's top.
+        SnackbarHost(
+            snackbarHostState,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = snackbarGap + LocalBottomBarPadding.current),
+        )
     }
 }
 
@@ -209,7 +209,7 @@ private fun TimelineList(
     actions: TimelineActions,
     onCheckIn: (Int) -> Unit,
 ) {
-    // Oldest first, a snackbar that shortens the list must not push the now node out of view.
+    // Oldest first, a list that gets shorter must not push the now node out of view.
     KeepAtEnd(listState, enabled = state.order == TimelineOrder.OLDEST_FIRST)
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("homeList"),
@@ -325,7 +325,7 @@ internal fun KeepAtEnd(
                 if (viewportHeight == 0 || listState.layoutInfo.totalItemsCount == 0) return@collect
                 if (height >= 0 && viewportHeight != height && wasAtEnd) {
                     // Only when the end would otherwise be cut off: scrolling a list that still fits would cut
-                    // short the rows sliding into place beside the snackbar that shortened it.
+                    // short the rows sliding into place beside whatever shortened it.
                     if (listState.canScrollForward) listState.scrollToItem(listState.layoutInfo.totalItemsCount - 1)
                 } else {
                     wasAtEnd = atEnd
