@@ -4,4 +4,11 @@
   <style name="Theme.Dayline" parent="android:Theme.Material.Light.NoActionBar">
     <item name="android:windowBackground">@color/window_background</item>
   </style>
+
+  <!-- The quick mood sheet: a floating dialog whose window draws nothing; the Compose card is the dialog. -->
+  <style name="Theme.Dayline.QuickMood" parent="android:Theme.Material.Light.Dialog.NoActionBar">
+    <item name="android:windowBackground">@android:color/transparent</item>
+    <item name="android:windowIsTranslucent">true</item>
+    <item name="android:windowNoTitle">true</item>
+  </style>
 </resources>

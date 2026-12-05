@@ -207,5 +207,10 @@
   <string name="reminder_channel_name">Daily reminder</string>
   <string name="reminder_title">Time to write</string>
   <string name="reminder_text">Tap to add today\'s entry.</string>
+  <string name="reminder_action_write">Write</string>
+  <string name="reminder_action_mood">How are you feeling?</string>
+  <string name="reminder_reply_label">Write an entry</string>
+  <string name="reminder_saved">Saved</string>
+  <string name="quick_mood_title">How are you feeling?</string>
   <string name="picker_future_time">Choose a time that is not in the future.</string>
 </resources>

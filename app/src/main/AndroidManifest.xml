@@ -28,8 +28,19 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <!-- Opened only from the reminder's action: its own empty task, never in Recents, never bringing the app forward. -->
+    <activity
+      android:name=".ui.quickmood.QuickMoodActivity"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@style/Theme.Dayline.QuickMood" />
     <receiver
       android:name=".reminder.ReminderReceiver"
+      android:exported="false" />
+    <receiver
+      android:name=".reminder.QuickReplyReceiver"
       android:exported="false" />
     <receiver
       android:name=".reminder.ReminderBootReceiver"
