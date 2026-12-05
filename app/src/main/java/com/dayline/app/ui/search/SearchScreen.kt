@@ -2,7 +2,6 @@ package com.dayline.app.ui.search
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,8 +43,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -167,21 +164,7 @@ private fun SearchBar(
     }
 }
 
-/** The results in their order, with each run of results on one day under that day. */
-internal fun groupByDay(results: List<SearchResult>): List<Pair<LocalDate, List<SearchResult>>> {
-    val groups = mutableListOf<Pair<LocalDate, MutableList<SearchResult>>>()
-    results.forEach {
-        val last = groups.lastOrNull()
-        if (last != null && last.first == it.entry.date) {
-            last.second += it
-        } else {
-            groups += it.entry.date to mutableListOf(it)
-        }
-    }
-    return groups
-}
-
-/** Results grouped under a day heading, each in the timeline style: its time, then its text. */
+/** The results in their order, each with its own date and time on one line above its text. No day headings. */
 @Suppress("UnstableCollections") // A list of results that is replaced as a whole.
 @Composable
 private fun Results(
@@ -191,42 +174,14 @@ private fun Results(
 ) {
     val timeFormat = rememberTimeFormatter()
     val locale = LocalConfiguration.current.locales[0]
-    val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
-    val groups = remember(results) { groupByDay(results) }
+    val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
     LazyColumn(
         Modifier.fillMaxSize().testTag("searchResults"),
         contentPadding = PaddingValues(start = Spacing.Md, end = Spacing.Md, top = Spacing.Sm, bottom = Spacing.Md),
     ) {
-        groups.forEachIndexed { index, (date, group) ->
-            item(key = "day-$date", contentType = "day") {
-                DayHeading(dateFormat.format(date), isFirst = index == 0, onClick = { onOpenResult(date) })
-            }
-            items(group, key = { it.entry.id }, contentType = { "result" }) { result ->
-                ResultRow(result, query, timeFormat, onOpenResult)
-            }
+        items(results, key = { it.entry.id }, contentType = { "result" }) { result ->
+            ResultRow(result, query, timeFormat, dateFormat, onOpenResult)
         }
-    }
-}
-
-@Composable
-private fun DayHeading(
-    text: String,
-    isFirst: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = if (isFirst) 0.dp else Spacing.Lg)
-            .heightIn(min = MinTouchTarget)
-            .clickable(onClickLabel = stringResource(R.string.calendar_open_day), onClick = onClick),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(
-            text = text,
-            style = DaylineType.sectionLabel,
-            modifier = Modifier.semantics { heading() },
-        )
     }
 }
 
@@ -235,6 +190,7 @@ private fun ResultRow(
     result: SearchResult,
     query: String,
     timeFormat: TimeOfDayFormatter,
+    dateFormat: DateTimeFormatter,
     onOpen: (LocalDate) -> Unit,
 ) {
     val entry = result.entry
@@ -251,7 +207,12 @@ private fun ResultRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = timeFormat.format(entry.time),
+                text =
+                    stringResource(
+                        R.string.search_result_when,
+                        dateFormat.format(entry.date),
+                        timeFormat.format(entry.time),
+                    ),
                 style = DaylineType.time,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

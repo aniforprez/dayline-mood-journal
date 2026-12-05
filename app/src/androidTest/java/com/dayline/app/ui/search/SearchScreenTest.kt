@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -175,12 +176,14 @@ class SearchScreenTest {
     }
 
     @Test
-    fun aResultShowsItsDayHeadingTimeMoodAndText() {
+    fun aResultShowsItsDateAndTimeOnOneLineThenItsMoodAndText() {
         state = SearchUi("cafe", listOf(result(1, "Café au lait with Sam", level = 4)), loaded = true)
         show()
-        rule.onNodeWithText(fullDate(day)).assertIsDisplayed()
-        // 9:00 whether the device shows 9:00 AM or 09:00.
-        rule.onNodeWithText("9:00", substring = true).assertIsDisplayed()
+        // One line holds the date and the time (9:00 whether the device shows 9:00 AM or 09:00).
+        val line = rule.onNodeWithText(mediumDate(day), substring = true, useUnmergedTree = true)
+        line.assertIsDisplayed()
+        line.assert(hasText("9:00", substring = true))
+        rule.onAllNodesWithText(fullDate(day)).assertCountEquals(0)
         // The mood is a drawn face named after its level, not an emoji.
         rule.onNodeWithContentDescription("Good mood").assertIsDisplayed()
         rule.assertNoEmoji()
@@ -190,8 +193,11 @@ class SearchScreenTest {
     private fun fullDate(date: LocalDate) =
         DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault()).format(date)
 
+    private fun mediumDate(date: LocalDate) =
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()).format(date)
+
     @Test
-    fun resultsAreGroupedUnderOneHeadingPerDayInTheTimelineStyle() {
+    fun eachResultCarriesItsOwnDateWithNoDayHeadings() {
         val earlier = day.minusDays(5)
         state =
             SearchUi(
@@ -205,25 +211,25 @@ class SearchScreenTest {
             )
         show(Modifier.size(360.dp, 640.dp))
         closeKeyboard()
-        rule.onAllNodesWithText(fullDate(day)).assertCountEquals(1)
-        rule.onAllNodesWithText(fullDate(earlier)).assertCountEquals(1)
-        val heading = rule.onNodeWithText(fullDate(day)).getUnclippedBoundsInRoot()
+        // No day headings: each result's line has its own date.
+        rule.onAllNodesWithText(fullDate(day)).assertCountEquals(0)
+        rule.onAllNodesWithText(fullDate(earlier)).assertCountEquals(0)
+        rule.onAllNodesWithText(mediumDate(day), substring = true, useUnmergedTree = true).assertCountEquals(2)
+        rule.onAllNodesWithText(mediumDate(earlier), substring = true, useUnmergedTree = true).assertCountEquals(1)
         val evening = rule.onNodeWithText("Evening note", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val morning = rule.onNodeWithText("Morning note", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val oldHeading = rule.onNodeWithText(fullDate(earlier)).getUnclippedBoundsInRoot()
         val old = rule.onNodeWithText("Old note", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue(heading.bottom <= evening.top && evening.bottom <= morning.top)
-        assertTrue(morning.bottom <= oldHeading.top && oldHeading.bottom <= old.top)
-        // The time sits 4dp above its text.
-        val time = rule.onNodeWithText("9:00", substring = true, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(4f, (morning.top - time.bottom).value, 0.75f)
+        assertTrue(evening.bottom <= morning.top && morning.bottom <= old.top)
+        // The date and time line sits 4dp above its text.
+        val line = rule.onNodeWithText("9:00", substring = true, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(4f, (morning.top - line.bottom).value, 0.75f)
     }
 
     @Test
-    fun theDayHeadingOpensThatDay() {
+    fun tappingAResultOpensItsDay() {
         state = SearchUi("note", listOf(result(1, "A note")), loaded = true)
         show()
-        rule.onNodeWithText(fullDate(day)).performClick()
+        rule.onNodeWithText("A note").performClick()
         assertEquals(listOf(day), opened)
     }
 

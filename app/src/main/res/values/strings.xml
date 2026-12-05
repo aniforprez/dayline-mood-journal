@@ -28,6 +28,8 @@
 
   <string name="search_field_label">Search entries</string>
   <string name="search_clear">Clear</string>
+  <!-- A search result's date and time on one line, e.g. "Dec 5, 2026 · 5:28 PM". -->
+  <string name="search_result_when">%1$s · %2$s</string>
   <string name="search_hint_title">Search your entries</string>
   <string name="search_hint_body">Every word must appear. Use quotes for an exact phrase.</string>
   <string name="search_no_results_title">No entries found</string>
