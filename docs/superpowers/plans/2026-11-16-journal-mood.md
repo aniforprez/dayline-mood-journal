@@ -1027,7 +1027,7 @@ Added 2026-12-05 at the user's request. Replaces Task 14e's crossfade with a rea
 
 ### Task 15: Home screen widgets
 
-Added 2026-11-28 at the user's request. Since 2026-12-05 it comes after the shortcut task (14), whose deep links it reuses, and before the app lock (16). Five widgets, built with Jetpack Glance (`androidx.glance:glance-appwidget`, `glance-material3`; tests with `glance-appwidget-testing`).
+Added 2026-11-28 at the user's request. Since 2026-12-05 it comes after the shortcut task (14), whose deep links it reuses. Since 2026-12-06 it runs after the app lock (16), whose gate and lock setting it uses. Five widgets, built with Jetpack Glance (`androidx.glance:glance-appwidget`, `glance-material3`; tests with `glance-appwidget-testing`).
 
 **Files:**
 - Create: `app/src/main/java/com/dayline/app/widget/{WriteWidget,MoodWidget,WeekWidget,TodayWidget,MoodWriteWidget,WidgetData,WidgetUpdater,WidgetTheme}.kt`, one `GlanceAppWidgetReceiver` per widget
@@ -1036,8 +1036,8 @@ Added 2026-11-28 at the user's request. Since 2026-12-05 it comes after the shor
 - Test: `app/src/test/java/com/dayline/app/widget/*Test.kt`, `app/src/androidTest/java/com/dayline/app/widget/WidgetDeepLinkTest.kt`
 
 **Interfaces:**
-- Consumes: `JournalRepository`, `DayOverviewBuilder` (Task 3), `QuickMoodActivity` (Task 13), `DeepLinks` and its routing in `MainActivity` (Task 14), the Task 9a mood colours.
-- Produces: `WidgetData.load(today): WidgetSnapshot` (pure mapping, unit-tested), and `WidgetUpdater.refreshAll()`, called after every repository write and at midnight. (Task 16 also calls it when the lock setting changes.)
+- Consumes: `JournalRepository`, `DayOverviewBuilder` (Task 3), `QuickMoodActivity` (Task 13), `DeepLinks` and its routing in `MainActivity` (Task 14), the Task 9a mood colours, the lock gate and the `SettingsStore` lock flag (Task 16).
+- Produces: `WidgetData.load(today): WidgetSnapshot` (pure mapping, unit-tested), and `WidgetUpdater.refreshAll()`, called after every repository write, at midnight, and when the lock setting changes.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1047,7 +1047,7 @@ Added 2026-11-28 at the user's request. Since 2026-12-05 it comes after the shor
 - **Week strip (4x1):** the last seven days ending today, with the mood emoji and entry pips, like Home's strip and with the neutral pip colour. Tapping a day opens that Day screen.
 - **Today's entries (4x2, resizable):** today's timeline with times and first lines, plus check-in faces. Tapping an entry opens it in the editor, and tapping the header opens Home. With no entries it shows a calm empty state with a Write button.
 - **Mood + write (1x2: one cell wide, two tall):** the top cell shows today's mood face and opens `QuickMoodActivity`. The bottom cell is a pen that opens the editor for today.
-- **Lock:** none yet. Task 16 makes every widget hide journal and mood data while the app lock is on, and puts its taps behind the gate. Keep the data in `WidgetData` behind one switch so that's a small change.
+- **Lock (Task 16 runs first since 2026-12-06):** while the app lock is on, every widget hides all journal and mood data (no mood, no pips, no text) and keeps only its actions; Today's entries shows "Open Dayline to see today". Turning the lock on or off refreshes every widget. Widget taps that open the app go through Task 16's gate (instrumented: with the lock on, each widget intent shows the gate, then the right screen after unlock). The widget's mood faces still only write, with no app launch, and stay usable with the lock on (Task 13's rules). Tests: `app/src/test/java/com/dayline/app/widget/WidgetLockTest.kt`, plus widget cases in `DeepLinkThroughLockTest`.
 - **Freshness:** writing an entry or check-in in the app, the notification or a widget refreshes every widget. "Today" rolls over at midnight.
 - **Look:** Material 3 colours via Glance, dynamic on API 31+, light and dark. Corners follow the system widget radius. Every widget has a preview in the picker, and every tappable element has a content description.
 
@@ -1069,19 +1069,18 @@ Expected: PASS.
 
 ### Task 16: App lock
 
-Renumbered from 13 on 2026-12-05: the user moved the lock to just before cloud backup. By now every way into the app exists, so this task puts all of them behind the lock at once: the reminder notification's tap (Task 10), the shortcut and the tile (Task 14), the widgets (Task 15), and the import and export pickers (Task 11). The quick-entry drawer (Task 14b), opened by the shortcut and the tile, must also go behind the lock gate.
+Renumbered from 13 on 2026-12-05: the user moved the lock to just before cloud backup. On 2026-12-06 the user moved it ahead of the widgets: **Task 16 runs before Task 15** (numbers kept). The widgets don't exist yet, so their lock handling moved into Task 15. This task puts every way into the app that exists by then behind the lock: the reminder notification's tap (Task 10), the shortcut and the tile (Task 14), and the import and export pickers (Task 11). The quick-entry drawer (Task 14b), opened by the shortcut and the tile, must also go behind the lock gate. Keep the pending-deep-link handling general (any `DeepLinks` intent), so the widgets' taps go through the same gate with no extra lock code.
 
 **Files:**
 - Create: `app/src/main/java/com/dayline/app/lock/{AppLockManager,LockViewModel}.kt`
 - Create: `app/src/main/java/com/dayline/app/ui/lock/LockScreen.kt`
 - Modify: `MainActivity.kt` (show the lock gate before the nav host when enabled; hold a pending deep link while locked)
 - Modify: `ui/settings/{SettingsViewModel,SettingsScreen}.kt` (the "App lock" and "Re-lock after" rows), the import/export picker launches (Settings and onboarding) and the exact-alarm settings launch (call `expectExternalActivity()` first)
-- Modify: `widget/{WidgetData,WidgetUpdater}.kt` and the widgets (hide data while the lock is on; refresh when the lock setting changes)
-- Test: `app/src/test/java/com/dayline/app/lock/AppLockManagerTest.kt`, `app/src/test/java/com/dayline/app/widget/WidgetLockTest.kt`
+- Test: `app/src/test/java/com/dayline/app/lock/AppLockManagerTest.kt`
 - Test: `app/src/androidTest/java/com/dayline/app/ui/lock/LockScreenTest.kt`, `app/src/androidTest/java/com/dayline/app/lock/DeepLinkThroughLockTest.kt`
 
 **Interfaces:**
-- Consumes: `androidx.biometric.BiometricPrompt`, `SettingsStore`, `DeepLinks` and its routing in `MainActivity` (Task 14), `WidgetData`/`WidgetUpdater` (Task 15).
+- Consumes: `androidx.biometric.BiometricPrompt`, `SettingsStore`, `DeepLinks` and its routing in `MainActivity` (Task 14).
 - Produces: `AppLockManager.isLocked(): StateFlow<Boolean>`, `AppLockManager.unlock(activity)`, `AppLockManager.canEnable(context): Boolean`, `AppLockManager.onBackground()`, `AppLockManager.onForeground()`, `AppLockManager.expectExternalActivity()` (called right before the app launches its own picker or system screen); `LockScreen` triggers the device-credential prompt. The enabled flag is read from and written to `SettingsStore` only; `AppLockManager` has no `setEnabled` of its own.
 
 Settings gets an "App lock" row and a "Re-lock after" row: a single-choice dialog, shown only while the lock is on. `SettingsViewModel` gets `setLockEnabled(enabled)` and `setRelockAfter(value)`, round-tripped through `SettingsStore` and tested.
@@ -1099,9 +1098,9 @@ Settings gets an "App lock" row and a "Re-lock after" row: a single-choice dialo
 - After `expectExternalActivity()`, returning from the import/export picker does not lock, even with `IMMEDIATELY`. The exemption covers that one return only.
 - `canEnable` is false when `BiometricManager.canAuthenticate` reports no credential, and the Settings toggle stays off with an explanation.
 - `lockEnabled` restored or transferred onto a device with no screen lock: the user is not locked out. The app opens and explains that the lock is inactive until a screen lock is set.
-- **Every way in goes through the gate** (instrumented, with the lock on): the new-entry intent from the shortcut and the tile, each widget's intents, and the reminder notification's tap each show the gate first, then, after unlock, the right screen. The lock never swallows a deep link. With the lock off, each opens its screen directly.
-- **Widgets while locked:** every widget hides all journal and mood data (no mood, no pips, no text) and keeps only its actions. Today's entries shows "Open Dayline to see today". Turning the lock on or off refreshes every widget.
-- **Outside the lock:** the reminder's Write and mood actions and the widget's mood faces still only write, with no app launch, and stay usable with the lock on (Task 13's rules).
+- **Every way in goes through the gate** (instrumented, with the lock on): the new-entry intent from the shortcut and the tile, the "Check in mood" shortcut's drawer, and the reminder notification's tap each show the gate first, then, after unlock, the right screen. The lock never swallows a deep link. With the lock off, each opens its screen directly.
+- **Outside the lock:** the reminder's Write and mood actions still only write, with no app launch, and stay usable with the lock on (Task 13's rules).
+- **Lock setting is observable:** the enabled flag is a `SettingsStore` flow that Task 15's widgets can watch to hide their data and refresh.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -1110,7 +1109,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement the lock**
 
-`LockScreen` shows a lock icon and calls `BiometricPrompt` with the API-dependent authenticators above (`BIOMETRIC_STRONG or DEVICE_CREDENTIAL` is unsupported on API 28–29). `MainActivity` (a `FragmentActivity`) shows the gate when `lockEnabled` is true and `isLocked` is true. `onBackground`/`onForeground` are driven by `ProcessLifecycleOwner`, so in-app navigation never counts as backgrounding. Opening a SAF picker or the exact-alarm settings screen does stop the app's activity. So every place the app launches one calls `expectExternalActivity()` first, which exempts the next return from re-locking. `onBackground` records the time, and `onForeground` locks when `relockAfter.minutes` is non-null and has elapsed. The prompt is never shown on navigation or settings. `FLAG_SECURE` is set whenever the lock is enabled (not only while locked), so the recents thumbnail never shows entries. A pending deep link (shortcut, tile, widget, notification) is held while locked and opened after unlock.
+`LockScreen` shows a lock icon and calls `BiometricPrompt` with the API-dependent authenticators above (`BIOMETRIC_STRONG or DEVICE_CREDENTIAL` is unsupported on API 28–29). `MainActivity` (a `FragmentActivity`) shows the gate when `lockEnabled` is true and `isLocked` is true. `onBackground`/`onForeground` are driven by `ProcessLifecycleOwner`, so in-app navigation never counts as backgrounding. Opening a SAF picker or the exact-alarm settings screen does stop the app's activity. So every place the app launches one calls `expectExternalActivity()` first, which exempts the next return from re-locking. `onBackground` records the time, and `onForeground` locks when `relockAfter.minutes` is non-null and has elapsed. The prompt is never shown on navigation or settings. `FLAG_SECURE` is set whenever the lock is enabled (not only while locked), so the recents thumbnail never shows entries. A pending deep link (shortcut, tile, notification, and later the widgets) is held while locked and opened after unlock.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
