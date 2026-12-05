@@ -33,7 +33,9 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val settingsFlow = services.settingsStore.settings()
-        deepLink = DeepLinks.parse(intent)
+        // Only for a fresh start: an activity restored after its process was killed gets its original launch intent
+        // again, whose "handled" mark died with the process, and must not repeat the link.
+        if (savedInstanceState == null) deepLink = DeepLinks.parse(intent)
         setContent {
             // Null until the first value is read off the main thread; draw nothing (the window background
             // already matches the system light/dark setting) rather than a wrong-themed frame.

@@ -6,8 +6,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.ui.settings.SettingsStore
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** First-run onboarding: whether to show it, and the end of it. */
 class OnboardingViewModel(
@@ -25,9 +27,12 @@ class OnboardingViewModel(
         return firstRun
     }
 
-    /** Onboarding is over, by importing a backup or starting fresh. */
+    /**
+     * Onboarding is over, by importing a backup or starting fresh. The screen leaves for Home at once, which clears
+     * this view model, so the write must not be cancelled with it.
+     */
     fun finish() {
-        viewModelScope.launch { store.setOnboardingDone() }
+        viewModelScope.launch { withContext(NonCancellable) { store.setOnboardingDone() } }
     }
 
     companion object {

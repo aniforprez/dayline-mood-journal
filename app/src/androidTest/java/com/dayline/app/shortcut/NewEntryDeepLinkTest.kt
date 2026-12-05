@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -95,6 +96,29 @@ class NewEntryDeepLinkTest {
     }
 
     @Test
+    fun aRestoredActivityDoesNotRepeatTheLinkItWasStartedWith() {
+        givenData()
+        launch(DeepLinks.newEntryIntent(context))
+        awaitEditor()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.waitUntil(TIMEOUT_MILLIS) { !editorOpen() }
+        // After process death the restored activity is handed its original, unmarked launch intent.
+        checkNotNull(scenario).onActivity { it.intent = DeepLinks.newEntryIntent(context) }
+        checkNotNull(scenario).recreate()
+        // Between the old window and the new one there is no compose hierarchy, which the rule reports as an error.
+        val until = System.currentTimeMillis() + TIMEOUT_MILLIS
+
+        fun homeShown() =
+            runCatching { rule.onAllNodesWithText("Today").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        while (!homeShown()) {
+            check(System.currentTimeMillis() < until) { "Home never showed after recreate" }
+            Thread.sleep(POLL_MILLIS)
+        }
+        rule.waitForIdle()
+        assertFalse(editorOpen())
+    }
+
+    @Test
     fun aLinkOnFirstRunSkipsOnboardingAndOpensTheEditor() {
         givenFirstRun()
         launch(DeepLinks.newEntryIntent(context))
@@ -127,5 +151,6 @@ class NewEntryDeepLinkTest {
 
     private companion object {
         const val TIMEOUT_MILLIS = 10_000L
+        const val POLL_MILLIS = 100L
     }
 }

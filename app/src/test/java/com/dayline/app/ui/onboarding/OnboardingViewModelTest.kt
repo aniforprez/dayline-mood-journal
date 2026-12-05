@@ -1,6 +1,7 @@
 package com.dayline.app.ui.onboarding
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.JournalRepository
@@ -87,6 +88,16 @@ class OnboardingViewModelTest {
             repo.deleteCheckinById(id)
             assertTrue(repo.isEmpty())
             assertFalse(viewModel.shouldImport())
+        }
+
+    @Test
+    fun finishStillWritesWhenTheViewModelIsClearedAtOnce() =
+        runBlocking {
+            // Leaving onboarding pops its back stack entry, which clears the view model in the same frame.
+            viewModel.finish()
+            viewModel.viewModelScope.cancel()
+            withTimeout(5.seconds) { store.settings().first { it.onboardingDone } }
+            assertTrue(onboardingDone())
         }
 
     @Test
