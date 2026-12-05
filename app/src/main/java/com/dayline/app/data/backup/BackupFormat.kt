@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 const val BACKUP_VERSION = 1
 
 /**
- * The backup file, version 1. This is the contract with the Writeaday converter (`tools/writeaday-converter`):
+ * The backup file, version 1. This is the contract with the Writeaday converter (a script outside this repo):
  * dates, times and instants are ISO-8601 strings, and IDs only tie a check-in to its entry within the file.
  *
  * Everything but [version] may be missing or wrong in a file from outside the app. A row that cannot be used is

@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /** Why an import stopped, which the screen turns into a message. */
 enum class ImportError { NOT_A_BACKUP, NEWER_VERSION, UNREADABLE, IMPORT_FAILED }
@@ -79,6 +78,7 @@ class ImportViewModel(
     private var pending: Backup? = null
 
     /** Reads the file at [uri], does a dry run, and asks to confirm. Does nothing while another import is open. */
+    @Suppress("TooGenericExceptionCaught") // Whatever the file provider throws, the user gets a message.
     fun startImport(uri: Uri) {
         if (_state.value != ImportState.Idle) return
         _state.value = ImportState.Reading
@@ -93,10 +93,13 @@ class ImportViewModel(
                     ImportState.Failed(ImportError.NEWER_VERSION)
                 } catch (_: BackupException.NotABackup) {
                     ImportState.Failed(ImportError.NOT_A_BACKUP)
-                } catch (_: IOException) {
-                    ImportState.Failed(ImportError.UNREADABLE)
                 } catch (_: SQLiteException) {
                     ImportState.Failed(ImportError.IMPORT_FAILED)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // An IOException, or whatever else a file provider throws for a URI it cannot open.
+                    ImportState.Failed(ImportError.UNREADABLE)
                 }
         }
     }
@@ -130,6 +133,7 @@ class ImportViewModel(
     }
 
     /** Writes the whole journal to [uri] and reports how many entries it holds. */
+    @Suppress("TooGenericExceptionCaught") // Whatever the file provider throws, the user gets a message.
     fun export(uri: Uri) {
         viewModelScope.launch {
             val event =
@@ -137,9 +141,10 @@ class ImportViewModel(
                     val backup = JournalExporter.backup(repository)
                     withContext(io) { files.write(uri, JournalExporter.encode(backup)) }
                     BackupEvent.Exported(backup.entries.size)
-                } catch (_: IOException) {
-                    BackupEvent.ExportFailed
-                } catch (_: SQLiteException) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // A full disk, a SQLite error, or whatever else a file provider throws.
                     BackupEvent.ExportFailed
                 }
             eventChannel.trySend(event)

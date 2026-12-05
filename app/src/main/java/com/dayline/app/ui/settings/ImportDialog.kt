@@ -2,22 +2,28 @@ package com.dayline.app.ui.settings
 
 import android.content.res.Resources
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.DialogProperties
 import com.dayline.app.R
 import com.dayline.app.data.backup.ImportResult
+import com.dayline.app.ui.theme.Spacing
 
 private const val PART_SEPARATOR = " · "
 
 /**
- * The dialog for the import in [state]: the counts to confirm, or the error to read. Shows nothing while idle,
- * reading or importing. With nothing new to add it says so and offers only OK.
+ * The dialog for the import in [state]: progress while reading or importing, the counts to confirm, or the error
+ * to read. Shows nothing while idle. With nothing new to add it says so and offers only OK.
  */
 @Composable
 fun ImportDialog(
@@ -50,8 +56,30 @@ fun ImportDialog(
                 OkDialog(importSummary(resources, state.result), onDismiss, modifier)
             }
         is ImportState.Failed -> OkDialog(stringResource(errorMessage(state.error)), onDismiss, modifier)
-        ImportState.Idle, ImportState.Reading, ImportState.Importing -> Unit
+        ImportState.Reading -> ProgressDialog(R.string.backup_reading, modifier)
+        ImportState.Importing -> ProgressDialog(R.string.backup_importing, modifier)
+        ImportState.Idle -> Unit
     }
+}
+
+/** Work in progress: no buttons, and neither Back nor a tap outside closes it. */
+@Composable
+private fun ProgressDialog(
+    @StringRes message: Int,
+    modifier: Modifier = Modifier,
+) {
+    AlertDialog(
+        onDismissRequest = {},
+        confirmButton = {},
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("importProgress")) {
+                CircularProgressIndicator()
+                Text(stringResource(message), Modifier.padding(start = Spacing.Md))
+            }
+        },
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        modifier = modifier,
+    )
 }
 
 @Composable

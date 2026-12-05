@@ -10,6 +10,7 @@ import kotlinx.serialization.json.intOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.OffsetDateTime
 
 private const val MIN_LEVEL = 1
 private const val MAX_LEVEL = 5
@@ -94,13 +95,25 @@ object JsonImporter {
         /** File entry ID to the ID of the same entry here, whether it was added or was already here. */
         private val entryIds = mutableMapOf<Long, Long>()
 
-        /** Each imported check-in's ID here, with the file ID of the entry it is linked to. */
+        /** Each file check-in's ID here, with the file ID of the entry it is linked to. */
         private val links = mutableListOf<Pair<Long, Long>>()
+
+        /** What is already here, loaded once and added to as rows go in, so no row costs a lookup query. */
+        private val knownEntries = mutableMapOf<Triple<LocalDate, LocalTime, String>, Long>()
+        private val knownCheckins = mutableMapOf<Triple<LocalDate, LocalTime, Int>, Long>()
+        private val knownDayMoods = mutableSetOf<LocalDate>()
+
+        /** IDs this import inserted: a link is only made when one of its sides is among them. */
+        private val newEntryIds = mutableSetOf<Long>()
+        private val newCheckinIds = mutableSetOf<Long>()
 
         suspend fun run(
             backup: Backup,
             beforeLinks: suspend () -> Unit,
         ): ImportResult {
+            repository.allEntriesOnce().forEach { knownEntries[Triple(it.date, it.time, it.text)] = it.id }
+            repository.allCheckinsOnce().forEach { knownCheckins[Triple(it.date, it.time, it.level)] = it.id }
+            repository.allDayMoodsOnce().forEach { knownDayMoods += it.date }
             backup.entries.forEach { mergeEntry(it) }
             backup.checkins.forEach { mergeCheckin(it) }
             backup.dayMoods.forEach { mergeDayMood(it) }
@@ -113,20 +126,24 @@ object JsonImporter {
             val date = row.date.toDate()
             val time = row.time.toTime()
             val text = row.text
-            if (date == null || time == null || text == null) {
+            if (date == null || time == null || text.isNullOrBlank()) {
                 skipped++
                 return
             }
-            val existing = repository.findEntry(date, time, text)
+            val key = Triple(date, time, text)
+            val existing = knownEntries[key]
             val id =
                 if (existing != null) {
                     duplicates++
-                    existing.id
+                    existing
                 } else {
                     entries++
                     val createdAt = row.createdAt.toInstant() ?: Instant.now()
                     val updatedAt = row.updatedAt.toInstant() ?: createdAt
-                    repository.insertImportedEntry(EntryEntity(0, date, time, text, createdAt, updatedAt))
+                    repository.insertImportedEntry(EntryEntity(0, date, time, text, createdAt, updatedAt)).also {
+                        knownEntries[key] = it
+                        newEntryIds += it
+                    }
                 }
             row.id?.let { entryIds[it] = id }
         }
@@ -139,14 +156,18 @@ object JsonImporter {
                 skipped++
                 return
             }
-            val existing = repository.findCheckin(date, time, level)
+            val key = Triple(date, time, level)
+            val existing = knownCheckins[key]
             val id =
                 if (existing != null) {
                     duplicates++
-                    existing.id
+                    existing
                 } else {
                     checkins++
-                    repository.insertImportedCheckin(MoodCheckinEntity(date = date, time = time, level = level))
+                    repository.insertImportedCheckin(MoodCheckinEntity(date = date, time = time, level = level)).also {
+                        knownCheckins[key] = it
+                        newCheckinIds += it
+                    }
                 }
             if (row.entryId != null) links += id to row.entryId
         }
@@ -156,23 +177,31 @@ object JsonImporter {
             val level = row.level.takeIf { it in MIN_LEVEL..MAX_LEVEL }
             when {
                 date == null || level == null -> skipped++
-                repository.getDayMood(date) != null -> duplicates++
+                date in knownDayMoods -> duplicates++
                 else -> {
                     repository.setDayMood(date, level)
+                    knownDayMoods += date
                     dayMoods++
                 }
             }
         }
 
-        /** Links the check-in to its entry unless either already has a link: what is here wins over the file. */
+        /**
+         * Links the check-in to its entry when this import added at least one of them (two rows that were already
+         * here keep whatever links they have), they are from the same day, and neither already has a link: what is
+         * here wins over the file.
+         */
         private suspend fun link(
             checkinId: Long,
             fileEntryId: Long,
         ) {
-            val entryId = entryIds[fileEntryId] ?: return // The entry is not in the file: the check-in stays unlinked.
-            val checkin = repository.getCheckin(checkinId) ?: return
-            if (checkin.entryId == null && repository.checkinForEntry(entryId) == null) {
-                repository.link(entryId, checkinId)
+            // An entry that is not in the file leaves the check-in unlinked.
+            val entry = entryIds[fileEntryId]?.let { repository.getEntry(it) }
+            val checkin = repository.getCheckin(checkinId)
+            val oneIsNew = entry?.id in newEntryIds || checkinId in newCheckinIds
+            if (entry == null || checkin == null || !oneIsNew) return
+            if (checkin.date == entry.date && checkin.entryId == null && repository.checkinForEntry(entry.id) == null) {
+                repository.link(entry.id, checkinId)
             }
         }
     }
@@ -182,4 +211,8 @@ private fun String?.toDate(): LocalDate? = this?.let { runCatching { LocalDate.p
 
 private fun String?.toTime(): LocalTime? = this?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
 
-private fun String?.toInstant(): Instant? = this?.let { runCatching { Instant.parse(it) }.getOrNull() }
+/** An instant with a `Z` or an offset such as `+05:30`; null when it is missing or not one. */
+private fun String?.toInstant(): Instant? =
+    this?.let { text ->
+        runCatching { OffsetDateTime.parse(text).toInstant() }.recoverCatching { Instant.parse(text) }.getOrNull()
+    }

@@ -46,14 +46,19 @@ class ImportViewModelTest {
         var content: String = ""
         var readFails = false
         var writeFails = false
+        var failure: Exception? = null // Anything a file provider might throw.
         var written: String? = null
 
-        override suspend fun read(uri: Uri): String = if (readFails) throw IOException("gone") else content
+        override suspend fun read(uri: Uri): String {
+            failure?.let { throw it }
+            return if (readFails) throw IOException("gone") else content
+        }
 
         override suspend fun write(
             uri: Uri,
             text: String,
         ) {
+            failure?.let { throw it }
             if (writeFails) throw IOException("full")
             written = text
         }
@@ -179,6 +184,64 @@ class ImportViewModelTest {
             vm.startImport(uri)
 
             assertEquals(ImportState.Failed(ImportError.UNREADABLE), vm.state.value)
+        }
+
+    @Test
+    fun whateverAFileProviderThrowsOnReadBecomesAMessage() =
+        runBlocking {
+            listOf(IllegalArgumentException("bad uri"), IllegalStateException("provider died")).forEach {
+                files.failure = it
+                val vm = viewModel()
+
+                vm.startImport(uri)
+
+                assertEquals(ImportState.Failed(ImportError.UNREADABLE), vm.settled())
+            }
+        }
+
+    @Test
+    fun whateverAFileProviderThrowsOnWriteBecomesAMessage() =
+        runBlocking {
+            listOf(IllegalArgumentException("bad uri"), IllegalStateException("provider died")).forEach {
+                files.failure = it
+                val vm = viewModel()
+
+                vm.export(uri)
+
+                assertEquals(BackupEvent.ExportFailed, vm.nextEvent())
+            }
+        }
+
+    @Test
+    fun readingShowsUntilTheDryRunIsDoneAndImportingUntilTheWriteIs() =
+        runBlocking {
+            files.content = sample
+            val vm = viewModel()
+            vm.startImport(uri)
+            vm.settled()
+            vm.confirm()
+            vm.nextEvent()
+
+            val kinds = seen.map { it::class.simpleName }
+            assertEquals(listOf("Idle", "Reading", "Confirm", "Importing", "Idle"), kinds)
+        }
+
+    @Test
+    fun aFailureDuringTheRealImportBecomesAMessageAndWritesNothing() =
+        runBlocking {
+            files.content = sample
+            val vm = viewModel()
+            vm.startImport(uri)
+            vm.settled()
+            // The dry run passed; now the write hits a database error, after the entries are in.
+            db.openHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER boom BEFORE INSERT ON mood_checkins BEGIN SELECT RAISE(ABORT, 'boom'); END",
+            )
+
+            vm.confirm()
+
+            assertEquals(ImportState.Failed(ImportError.IMPORT_FAILED), vm.settled())
+            assertEquals(0, repo.entryCount())
         }
 
     @Test

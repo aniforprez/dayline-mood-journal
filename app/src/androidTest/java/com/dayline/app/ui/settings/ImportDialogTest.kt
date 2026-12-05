@@ -82,10 +82,28 @@ class ImportDialogTest {
     }
 
     @Test
-    fun nothingShowsWhileIdleReadingOrImporting() {
+    fun readingShowsAProgressDialogWithNoButtons() {
         show(ImportState.Reading)
 
+        rule.onNodeWithTag("importProgress").assertIsDisplayed()
+        rule.onNodeWithText("Reading backup…").assertIsDisplayed()
         rule.onNodeWithTag("importOk").assertDoesNotExist()
         rule.onNodeWithTag("importConfirm").assertDoesNotExist()
+    }
+
+    @Test
+    fun importingShowsAProgressDialog() {
+        show(ImportState.Importing)
+
+        rule.onNodeWithTag("importProgress").assertIsDisplayed()
+        rule.onNodeWithText("Importing…").assertIsDisplayed()
+    }
+
+    @Test
+    fun nothingShowsWhileIdle() {
+        show(ImportState.Idle)
+
+        rule.onNodeWithTag("importProgress").assertDoesNotExist()
+        rule.onNodeWithTag("importOk").assertDoesNotExist()
     }
 }

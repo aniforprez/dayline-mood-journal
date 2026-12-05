@@ -18,8 +18,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.time.Duration.Companion.minutes
 
 @RunWith(RobolectricTestRunner::class)
 class RoundTripTest {
@@ -193,11 +195,158 @@ class RoundTripTest {
     @Test
     fun aNewerVersionIsRefusedAndNothingIsWritten() =
         runTest {
-            seed(repo)
+            seed(other)
+            val before = JournalExporter.backup(other)
             val newer = """{"version":2,"entries":[{"id":1,"date":"2026-11-20","time":"09:00","text":"x"}]}"""
-            val error = assertThrows(BackupException.NewerVersion::class.java) { JsonImporter.parse(newer) }
-            assertEquals(2, error.version)
-            assertEquals(0, other.entryCount())
+
+            // The app's flow: parse, then import what parsed. Parsing fails, so nothing reaches the import.
+            val failure = runCatching { JsonImporter.import(other, JsonImporter.parse(newer)) }.exceptionOrNull()
+
+            assertEquals(2, (failure as BackupException.NewerVersion).version)
+            assertEquals(before, JournalExporter.backup(other))
+        }
+
+    @Test
+    fun timesKeepTheirFractionAndRoundTripAsDuplicates() =
+        runTest {
+            val precise = LocalTime.of(11, 26, 14, 610_088_000)
+            val entry = repo.addEntry(day1, precise, "precise")
+            repo.addCheckin(day1, precise, 3, entryId = entry)
+
+            val json = JournalExporter.export(repo)
+            val result = JsonImporter.import(repo, JsonImporter.parse(json))
+
+            assertTrue(json.contains("\"time\":\"11:26:14.610088\""))
+            assertEquals(ImportResult(entries = 0, checkins = 0, dayMoods = 0, duplicates = 2, skipped = 0), result)
+        }
+
+    @Test
+    fun aTimeWithOrWithoutSecondsIsTheSameRow() =
+        runTest {
+            val json =
+                """{"version":1,"entries":[
+                    {"id":1,"date":"2026-11-20","time":"09:30","text":"same"},
+                    {"id":2,"date":"2026-11-20","time":"09:30:00","text":"same"}]}"""
+            val first = JsonImporter.import(other, JsonImporter.parse(json))
+            assertEquals(ImportResult(entries = 1, checkins = 0, dayMoods = 0, duplicates = 1, skipped = 0), first)
+
+            val second = JsonImporter.import(other, JsonImporter.parse(json))
+            assertEquals(ImportResult(entries = 0, checkins = 0, dayMoods = 0, duplicates = 2, skipped = 0), second)
+            assertEquals(1, other.entryCount())
+        }
+
+    @Test
+    fun twoIdenticalEntriesInOneFileAreOneRowAndOneDuplicate() =
+        runTest {
+            val row = """{"date":"2026-11-20","time":"09:00:00","text":"twice"}"""
+            val json = """{"version":1,"entries":[$row,$row]}"""
+
+            val result = JsonImporter.import(other, JsonImporter.parse(json))
+
+            assertEquals(ImportResult(entries = 1, checkins = 0, dayMoods = 0, duplicates = 1, skipped = 0), result)
+            assertEquals(1, other.entryCount())
+        }
+
+    @Test
+    fun aLinkBetweenTwoRowsThatAreAlreadyHereIsNeverTouched() =
+        runTest {
+            other.addEntry(day1, nine, "a")
+            other.addCheckin(day1, nine, 4)
+            val json =
+                """{"version":1,
+                   "entries":[{"id":1,"date":"2026-11-20","time":"09:00:00","text":"a"}],
+                   "checkins":[{"id":2,"date":"2026-11-20","time":"09:00:00","level":4,"entryId":1}]}"""
+
+            val result = JsonImporter.import(other, JsonImporter.parse(json))
+
+            assertEquals(ImportResult(entries = 0, checkins = 0, dayMoods = 0, duplicates = 2, skipped = 0), result)
+            assertNull(other.findCheckin(day1, nine, 4)?.entryId)
+        }
+
+    @Test
+    fun aLinkWithOneNewSideIsMade() =
+        runTest {
+            val existing = other.addEntry(day1, nine, "a")
+            val json =
+                """{"version":1,
+                   "entries":[{"id":1,"date":"2026-11-20","time":"09:00:00","text":"a"}],
+                   "checkins":[{"id":2,"date":"2026-11-20","time":"09:00:00","level":4,"entryId":1}]}"""
+
+            JsonImporter.import(other, JsonImporter.parse(json))
+
+            assertEquals(4, other.checkinForEntry(existing)?.level)
+        }
+
+    @Test
+    fun blankTextIsSkipped() =
+        runTest {
+            val json =
+                """{"version":1,"entries":[
+                    {"id":1,"date":"2026-11-20","time":"09:00:00","text":""},
+                    {"id":2,"date":"2026-11-20","time":"10:00:00","text":"   \n "},
+                    {"id":3,"date":"2026-11-20","time":"11:00:00","text":"real"}]}"""
+
+            val result = JsonImporter.import(other, JsonImporter.parse(json))
+
+            assertEquals(ImportResult(entries = 1, checkins = 0, dayMoods = 0, duplicates = 0, skipped = 2), result)
+        }
+
+    @Test
+    fun timestampsWithAnOffsetAreRead() =
+        runTest {
+            val json =
+                """{"version":1,"entries":[
+                    {"id":1,"date":"2026-11-20","time":"09:00:00","text":"offset",
+                     "createdAt":"2026-11-20T15:01:12+05:30","updatedAt":"2026-11-20T15:01:12.5+05:30"},
+                    {"id":2,"date":"2026-11-20","time":"10:00:00","text":"garbled",
+                     "createdAt":"yesterday","updatedAt":null}]}"""
+
+            val result = JsonImporter.import(other, JsonImporter.parse(json))
+
+            assertEquals(ImportResult(entries = 2, checkins = 0, dayMoods = 0, duplicates = 0, skipped = 0), result)
+            val offset = other.findEntry(day1, nine, "offset")!!
+            assertEquals(Instant.parse("2026-11-20T09:31:12Z"), offset.createdAt)
+            assertEquals(Instant.parse("2026-11-20T09:31:12.5Z"), offset.updatedAt)
+            assertNotNull(other.findEntry(day1, ten.withMinute(0), "garbled")) // Kept, with the import time.
+        }
+
+    @Test
+    fun aLinkAcrossDifferentDaysIsDropped() =
+        runTest {
+            val json =
+                """{"version":1,
+                   "entries":[{"id":1,"date":"2026-11-20","time":"09:00:00","text":"a"}],
+                   "checkins":[{"id":2,"date":"2026-11-21","time":"09:00:00","level":4,"entryId":1}]}"""
+
+            val result = JsonImporter.import(other, JsonImporter.parse(json))
+
+            assertEquals(ImportResult(entries = 1, checkins = 1, dayMoods = 0, duplicates = 0, skipped = 0), result)
+            assertNull(other.findCheckin(day2, nine, 4)?.entryId)
+        }
+
+    @Test
+    fun aBigFileImportsWithoutPerRowLookups() =
+        runTest(timeout = 5.minutes) {
+            val start = LocalDate.of(2015, 1, 1)
+            val entries =
+                (0 until 4_000).map {
+                    BackupEntry(
+                        id = it.toLong(),
+                        date = start.plusDays((it / 4).toLong()).toString(),
+                        time = LocalTime.of(it % 4 * 5, 0).toString(),
+                        text = "entry number $it",
+                    )
+                }
+            val dayMoods = (0 until 2_000).map { BackupDayMood(start.plusDays(it.toLong()).toString(), it % 5 + 1) }
+            val backup = Backup(BACKUP_VERSION, entries, emptyList(), dayMoods)
+
+            val startedAt = System.nanoTime()
+            val result = JsonImporter.import(other, backup)
+            println("BIG IMPORT took ${(System.nanoTime() - startedAt) / 1_000_000} ms")
+
+            val expected = ImportResult(entries = 4_000, checkins = 0, dayMoods = 2_000, duplicates = 0, skipped = 0)
+            assertEquals(expected, result)
+            assertEquals(4_000, other.entryCount())
         }
 
     @Test
