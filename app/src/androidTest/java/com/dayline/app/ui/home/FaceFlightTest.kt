@@ -6,8 +6,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -25,6 +27,7 @@ import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.common.LocalAnimationsEnabled
 import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.day.TimelineActions
+import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.settings.TimelineOrder
@@ -189,6 +192,22 @@ class FaceFlightTest {
     }
 
     @Test
+    fun theFlownFaceIsTheDrawnFaceOfTheMoodNotText() {
+        show()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithContentDescription("Check in: Good").performClick()
+        stepUntil { flying().isNotEmpty() }
+        val image = rule.onNodeWithTag("flyingFace").captureToImage().toPixelMap()
+        val face = MoodLevels.of(4)!!.face
+        // 7 of the 24 grid units left of the centre: on the disc, clear of the eyes and the mouth.
+        val unit = image.width / FACE_GRID
+        val disc = image[(FACE_DISC_PROBE_X * unit).toInt(), image.height / 2]
+        val distance =
+            abs(face.disc.red - disc.red) + abs(face.disc.green - disc.green) + abs(face.disc.blue - disc.blue)
+        assertTrue("the flying face's disc is ${face.disc} but was $disc", distance < FACE_COLOUR_TOLERANCE)
+    }
+
+    @Test
     fun theCheckinIsWrittenBeforeTheFlightsFirstFrame() {
         show()
         rule.mainClock.autoAdvance = false
@@ -295,6 +314,9 @@ class FaceFlightTest {
         const val FRAME_MILLIS = 16L
         const val FLIGHT_MIN_MILLIS = 300L
         const val FLIGHT_MAX_MILLIS = 450L + 3 * FRAME_MILLIS
+        const val FACE_GRID = 24f
+        const val FACE_DISC_PROBE_X = 5f
+        const val FACE_COLOUR_TOLERANCE = 0.06f
         const val START_TOLERANCE_PX = 4f
         const val LANDING_TOLERANCE_PX = 1f
         const val AFTER_FRAMES = 40

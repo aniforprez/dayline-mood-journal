@@ -15,6 +15,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.DaylineApp
+import com.dayline.app.ui.assertNoEmoji
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
@@ -41,6 +42,7 @@ class QuickMoodSheetTest {
         listOf("Very low", "Low", "Okay", "Good", "Great").forEach {
             sheetRule.onNodeWithContentDescription(it).assertExists()
         }
+        sheetRule.assertNoEmoji()
     }
 
     @Test

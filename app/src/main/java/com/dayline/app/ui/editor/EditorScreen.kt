@@ -1,6 +1,7 @@
 package com.dayline.app.ui.editor
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -41,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -64,6 +67,7 @@ import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
 import com.dayline.app.ui.mood.MoodLevels
+import com.dayline.app.ui.theme.DaylineType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.time.Clock
@@ -285,19 +289,40 @@ private fun Form(
         ) {
             DateTimeRow(ui, actions, clock, timeFormat)
             MoodSection(ui, actions.onChoiceChange, timeFormat)
-            OutlinedTextField(
+            val label = stringResource(R.string.editor_text_label)
+            // A soft card, no border and no floating label: the label is the placeholder while the field is empty.
+            BasicTextField(
                 value = field,
                 onValueChange = {
                     field = it
                     actions.onTextChange(it.text)
                 },
-                label = { Text(stringResource(R.string.editor_text_label)) },
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 200.dp)
-                        .testTag("entryText"),
+                        .testTag("entryText")
+                        .semantics { contentDescription = label },
+                textStyle = DaylineType.entryText.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                decorationBox = { inner ->
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                    ) {
+                        if (field.text.isEmpty()) {
+                            Text(
+                                text = label,
+                                style = DaylineType.entryText,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        inner()
+                    }
+                },
             )
             if (ui.saveFailed) {
                 Text(
@@ -419,13 +444,13 @@ private fun MoodSection(
                 label = { Text(stringResource(R.string.editor_mood_none)) },
             )
             ui.options.forEach { option ->
-                val emoji = MoodLevels.of(option.level)?.emoji.orEmpty()
+                val mood = MoodLevels.of(option.level)?.let { stringResource(it.nameRes) }.orEmpty()
                 val time = timeFormat.format(option.time)
                 val label =
                     if (option.linkedElsewhere) {
-                        stringResource(R.string.editor_mood_option_moves, emoji, time)
+                        stringResource(R.string.editor_mood_option_moves, mood, time)
                     } else {
-                        stringResource(R.string.editor_mood_option, emoji, time)
+                        stringResource(R.string.editor_mood_option, mood, time)
                     }
                 FilterChip(
                     selected = ui.choice == CheckinChoice.Attach(option.id),

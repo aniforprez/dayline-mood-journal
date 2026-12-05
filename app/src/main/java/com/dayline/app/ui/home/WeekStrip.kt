@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dayline.app.R
 import com.dayline.app.domain.DayOverview
+import com.dayline.app.ui.mood.MoodFace
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.theme.Spacing
 import com.dayline.app.ui.theme.moodPalette
@@ -63,8 +65,12 @@ private val HighlightInset = Spacing.Xs
 /** With the 4dp highlight inset, the painted highlight's edge lines up with the 16dp text margin. */
 private val StripPadding = 12.dp
 
+/** The face is drawn in a slot as tall as the line the emoji had (titleLarge, 28sp). */
+private val FaceSlot = 28.dp
+private val FaceSize = 26.dp
+
 /**
- * The last seven days: weekday letter, mood emoji and entry pips. The last day is today.
+ * The last seven days: weekday letter, mood face and entry pips. The last day is today.
  * The plan fixes the plain List signature; Kotlin 2's strong skipping already treats it as stable.
  */
 @Suppress("UnstableCollections")
@@ -106,7 +112,7 @@ fun WeekStrip(
                     )
                 DayCell(
                     weekday = day.date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale),
-                    emoji = moodLevel?.emoji,
+                    moodLevel = moodLevel?.level,
                     pips = day.entryCount.coerceAtMost(MAX_PIPS),
                     isToday = isToday,
                     moodTint = if (isToday) moodLevel?.let { palette.of(it.level).soft } else null,
@@ -153,7 +159,7 @@ internal fun stripMetrics(
 @Composable
 private fun DayCell(
     weekday: String,
-    emoji: String?,
+    moodLevel: Int?,
     pips: Int,
     isToday: Boolean,
     moodTint: Color?,
@@ -175,7 +181,7 @@ private fun DayCell(
                     onClick = onClick,
                 ).semantics { contentDescription = description },
     ) {
-        DayCellContent(weekday, emoji, pips, isToday, moodTint, interactionSource)
+        DayCellContent(weekday, moodLevel, pips, isToday, moodTint, interactionSource)
     }
 }
 
@@ -186,7 +192,7 @@ private fun DayCell(
 @Composable
 private fun DayCellContent(
     weekday: String,
-    emoji: String?,
+    moodLevel: Int?,
     pips: Int,
     isToday: Boolean,
     moodTint: Color?,
@@ -216,13 +222,10 @@ private fun DayCellContent(
             color = contentColor,
             modifier = Modifier.clearAndSetSemantics {},
         )
-        Text(
-            // A no-break space when there is no mood, so the slot keeps its height and the cells line up.
-            text = emoji ?: " ",
-            style = MaterialTheme.typography.titleLarge,
-            color = contentColor,
-            modifier = Modifier.clearAndSetSemantics {},
-        )
+        // The slot keeps its height without a mood, so the cells line up. The cell's description says the mood.
+        Box(Modifier.height(FaceSlot), contentAlignment = Alignment.Center) {
+            if (moodLevel != null) MoodFace(moodLevel, FaceSize, decorative = true)
+        }
         // Pips use the cell's strongest text colour so they stand out on the highlighted today cell too.
         Pips(pips, if (isToday) todayText else colors.primary)
     }

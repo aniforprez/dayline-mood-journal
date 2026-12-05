@@ -62,6 +62,7 @@ import com.dayline.app.services
 import com.dayline.app.ui.common.CenteredRemainder
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
+import com.dayline.app.ui.mood.MoodFace
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.theme.DaylineType
 import com.dayline.app.ui.theme.Spacing
@@ -71,6 +72,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 private val MinTouchTarget = 48.dp
+private val ResultFaceSize = 16.dp
 private const val RESULT_MAX_LINES = 3
 
 /** Search: wires [SearchViewModel] to [SearchContent]. [onOpenDay] gets the date of the tapped result. */
@@ -255,11 +257,8 @@ private fun ResultRow(
             )
             if (mood != null) {
                 val description = stringResource(R.string.strip_mood, stringResource(mood.nameRes))
-                Text(
-                    text = mood.emoji,
-                    style = DaylineType.time,
-                    modifier = Modifier.padding(start = Spacing.Sm).semantics { contentDescription = description },
-                )
+                // The 13sp time style's emoji, about 1.15 times its size.
+                MoodFace(mood.level, ResultFaceSize, Modifier.padding(start = Spacing.Sm), description = description)
             }
         }
         Text(text, style = DaylineType.entryText, maxLines = RESULT_MAX_LINES, overflow = TextOverflow.Ellipsis)

@@ -59,10 +59,12 @@ import com.dayline.app.ui.common.TimePickerDialog
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
+import com.dayline.app.ui.mood.MoodFace
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.theme.DaylineType
 import com.dayline.app.ui.theme.Spacing
 import com.dayline.app.ui.theme.moodPalette
+import com.dayline.app.ui.theme.mutedOnMoodTint
 import kotlinx.coroutines.flow.Flow
 import java.time.Clock
 import java.time.LocalDate
@@ -71,6 +73,9 @@ import java.time.LocalTime
 
 private val MinTouchTarget = 48.dp
 private val MoodBandCorner = 16.dp
+
+/** The size the 36sp emoji had: its visible glyph was about 1.15 times its font size. */
+private val MoodBandFaceSize = 40.dp
 
 /** Space kept clear at the bottom of the list for the + button. */
 private val FabClearance = 96.dp
@@ -280,10 +285,15 @@ private fun MoodBand(state: DayUi) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.Md),
     ) {
-        Text(text = mood?.emoji ?: "·", fontSize = 36.sp, modifier = Modifier.clearAndSetSemantics {})
+        // The merged row says the mood, so the face is hidden from screen readers.
+        if (mood != null) {
+            MoodFace(mood.level, MoodBandFaceSize, decorative = true)
+        } else {
+            Text(text = "·", fontSize = 36.sp, modifier = Modifier.clearAndSetSemantics {})
+        }
         Column(Modifier.clearAndSetSemantics {}) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(caption, style = DaylineType.time, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(caption, style = DaylineType.time, color = mutedOnMoodTint(MaterialTheme.colorScheme))
         }
     }
 }

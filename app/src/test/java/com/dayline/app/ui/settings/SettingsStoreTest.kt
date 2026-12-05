@@ -50,13 +50,22 @@ class SettingsStoreTest {
         }
 
     @Test
+    fun theDaylineColoursAreTheDefaultAndAStoredWallpaperChoiceIsKept() =
+        runTest {
+            assertEquals(ColorTheme.DAYLINE, AppSettings().colorTheme)
+            assertEquals(ColorTheme.DAYLINE, store.settings().first().colorTheme)
+            store.setColorTheme(ColorTheme.WALLPAPER)
+            assertEquals(ColorTheme.WALLPAPER, store.settings().first().colorTheme)
+        }
+
+    @Test
     fun roundTripsEveryField() =
         runTest {
             store.setReminderMinuteOfDay(8 * 60 + 30)
             store.setLockEnabled(true)
             store.setRelockAfter(RelockAfter.APP_RESTART)
             store.setThemeMode(ThemeMode.DARK)
-            store.setColorTheme(ColorTheme.DAYLINE)
+            store.setColorTheme(ColorTheme.WALLPAPER)
             store.setCloudBackupEnabled(true)
             store.setTimelineOrder(TimelineOrder.NEWEST_FIRST)
             store.setOnboardingDone()
@@ -67,7 +76,7 @@ class SettingsStoreTest {
                     lockEnabled = true,
                     relockAfter = RelockAfter.APP_RESTART,
                     themeMode = ThemeMode.DARK,
-                    colorTheme = ColorTheme.DAYLINE,
+                    colorTheme = ColorTheme.WALLPAPER,
                     timelineOrder = TimelineOrder.NEWEST_FIRST,
                     cloudBackupEnabled = true,
                     onboardingDone = true,
@@ -132,7 +141,7 @@ class SettingsStoreTest {
             assertEquals(TimelineOrder.OLDEST_FIRST, settings.timelineOrder)
             assertEquals(RelockAfter.FIVE_MINUTES, settings.relockAfter)
             assertEquals(ThemeMode.SYSTEM, settings.themeMode)
-            assertEquals(ColorTheme.WALLPAPER, settings.colorTheme)
+            assertEquals(ColorTheme.DAYLINE, settings.colorTheme)
         }
 
     @Test

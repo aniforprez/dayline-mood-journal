@@ -54,6 +54,7 @@ import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.SearchResult
+import com.dayline.app.ui.assertNoEmoji
 import com.dayline.app.ui.navigation.NavGraph
 import com.dayline.app.ui.navigation.Routes
 import com.dayline.app.ui.settings.ColorTheme
@@ -180,8 +181,9 @@ class SearchScreenTest {
         rule.onNodeWithText(fullDate(day)).assertIsDisplayed()
         // 9:00 whether the device shows 9:00 AM or 09:00.
         rule.onNodeWithText("9:00", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("🙂").assertIsDisplayed()
+        // The mood is a drawn face named after its level, not an emoji.
         rule.onNodeWithContentDescription("Good mood").assertIsDisplayed()
+        rule.assertNoEmoji()
         rule.onNodeWithText("Café au lait with Sam").assertIsDisplayed()
     }
 
@@ -275,7 +277,7 @@ class SearchScreenTest {
         state = SearchUi("note", listOf(result(1, "A plain note")), loaded = true)
         show()
         rule.onNodeWithText("A plain note").assertIsDisplayed()
-        MOODS.forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+        MOODS.forEach { rule.onNodeWithContentDescription(it).assertDoesNotExist() }
     }
 
     @Test
@@ -461,6 +463,6 @@ class SearchScreenTest {
         const val KEYBOARD_TIMEOUT_MILLIS = 5_000L
         const val RESULTS_TIMEOUT_MILLIS = 5_000L
         const val AWAY_MILLIS = 6_000L
-        val MOODS = listOf("😞", "😕", "😐", "🙂", "🤩")
+        val MOODS = listOf("Very low mood", "Low mood", "Okay mood", "Good mood", "Great mood")
     }
 }

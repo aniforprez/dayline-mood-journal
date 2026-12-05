@@ -28,12 +28,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dayline.app.data.db.EntryEntity
+import com.dayline.app.ui.assertNoEmoji
 import com.dayline.app.ui.home.rememberTimeFormatter
+import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import com.dayline.app.ui.theme.moodPalette
 import com.dayline.app.ui.theme.moodPaletteFor
+import com.dayline.app.ui.theme.mutedOnMoodTint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -79,7 +82,7 @@ class TimelineTest {
                 DaylineTheme(mode, ColorTheme.DAYLINE) {
                     background = MaterialTheme.colorScheme.background
                     lineColor = MaterialTheme.colorScheme.outline
-                    neutralDot = MaterialTheme.colorScheme.onSurfaceVariant
+                    neutralDot = mutedOnMoodTint(MaterialTheme.colorScheme)
                     neutralCard = MaterialTheme.colorScheme.surfaceContainer
                     palette = moodPalette()
                     val timeFormat = rememberTimeFormatter()
@@ -102,13 +105,20 @@ class TimelineTest {
     }
 
     @Test
-    fun aCheckinNodeIsASoftMoodDiscWithTheFaceInside() {
+    fun aCheckinNodeIsADrawnMoodFaceInItsMoodColours() {
         show(listOf(checkin(1, 4, 8), checkin(2, 1, 9)))
-        // 9.5dp left of the centre: inside the 22dp disc, outside the 13sp face.
+        // 8dp left of the centre: on the 22dp face's disc, clear of its eyes and mouth.
         val (x, y) = nodeCenter(0)
-        assertSame(palette.of(4).soft, pixel(x - 9.5f, y), "level 4 disc")
-        assertSame(palette.of(1).soft, pixel(nodeCenter(1).first - 9.5f, nodeCenter(1).second), "level 1 disc")
-        rule.onAllNodesWithText("🙂", useUnmergedTree = true).assertCountEquals(1)
+        assertSame(MoodLevels.of(4)!!.face.disc, pixel(x - 8f, y), "level 4 disc")
+        assertSame(MoodLevels.of(1)!!.face.disc, pixel(nodeCenter(1).first - 8f, nodeCenter(1).second), "level 1 disc")
+        rule.assertNoEmoji()
+    }
+
+    @Test
+    fun anEntrysMoodIsADrawnFaceNamedAfterItsLevel() {
+        show(listOf(entry(1, "Walked.", 8, mood = 4)))
+        rule.onAllNodesWithContentDescription("Good", useUnmergedTree = true).assertCountEquals(1)
+        rule.assertNoEmoji()
     }
 
     @Test
@@ -165,8 +175,8 @@ class TimelineTest {
     @Test
     fun moodColoursFollowTheThemeAndTheDotStaysNeutralInDark() {
         show(listOf(checkin(1, 2, 8), entry(2, "Walked.", 9, mood = 3)), mode = ThemeMode.DARK)
-        val dark = moodPaletteFor(dark = true)
-        assertSame(dark.of(2).soft, pixel(nodeCenter(0).first - 9.5f, nodeCenter(0).second), "dark disc")
+        // The drawn face is the same in dark as in light.
+        assertSame(MoodLevels.of(2)!!.face.disc, pixel(nodeCenter(0).first - 8f, nodeCenter(0).second), "dark disc")
         assertSame(neutralDot, pixel(nodeCenter(1).first, nodeCenter(1).second), "dark dot")
     }
 
@@ -349,7 +359,7 @@ class TimelineTest {
                                     name,
                                     scheme.background,
                                     scheme.outline,
-                                    scheme.onSurfaceVariant,
+                                    mutedOnMoodTint(scheme),
                                     scheme.outlineVariant,
                                 )
                         }

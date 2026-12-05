@@ -56,6 +56,9 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private val LegendSquare = 10.dp
+
+/** The labelMedium (12sp) emoji's visible size. */
+private val LegendFaceSize = 14.dp
 private val LegendCorner = 2.dp
 private const val MONTH_LABEL_STEP = 7
 
@@ -260,7 +263,8 @@ private fun Legend() {
             ) {
                 val shape = RoundedCornerShape(LegendCorner)
                 Box(Modifier.size(LegendSquare).background(palette.of(mood.level).strong, shape))
-                Text(mood.emoji, style = MaterialTheme.typography.labelMedium)
+                // The legend is hidden from screen readers as a whole, so each face is too.
+                MoodFace(mood.level, LegendFaceSize, decorative = true)
             }
         }
     }

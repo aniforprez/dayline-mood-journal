@@ -25,6 +25,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.domain.DayOverview
+import com.dayline.app.ui.assertNoEmoji
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.TimelineActions
@@ -495,7 +497,7 @@ class HomeScreenTest {
         assertTrue("the list opens at the bottom: $scrolled", scrolled > 0f)
 
         rule.onNodeWithContentDescription("Check in: Great").performClick()
-        rule.onNodeWithText("Checked in 🤩 at", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Checked in: Great, at", substring = true).assertIsDisplayed()
         rule.waitForIdle()
 
         val heightAfter = rule.onNodeWithTag("homeList").getUnclippedBoundsInRoot().height
@@ -511,7 +513,39 @@ class HomeScreenTest {
             onCheckIn = { confirmations.tryEmit(CheckInConfirmation(1, it, LocalTime.of(20, 0), explicitDayMood = 3)) },
         )
         rule.onNodeWithContentDescription("Check in: Great").performClick()
-        rule.onNodeWithText("today stays 😐", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Checked in: Great, at", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("today stays Okay", substring = true).assertIsDisplayed()
+        rule.assertNoEmoji()
+    }
+
+    @Test
+    fun noEmojiIsLeftAnywhereOnHome() {
+        val confirmations = MutableSharedFlow<CheckInConfirmation>(extraBufferCapacity = 4)
+        show(
+            ui(
+                week = week(counts = List(7) { 1 }, moods = listOf(1, 2, 3, 4, 5, 4, 3)),
+                items = listOf(entry(1, "Walked.", mood = 4), checkinRow(2, 2, LocalTime.of(13, 5))),
+            ),
+            confirmations = confirmations,
+            onCheckIn = { confirmations.tryEmit(CheckInConfirmation(9, it, LocalTime.of(20, 0))) },
+        )
+        rule.onNodeWithContentDescription("Check in: Good").performClick()
+        rule.onNodeWithText("Checked in: Good, at", substring = true).assertIsDisplayed()
+        rule.assertNoEmoji()
+    }
+
+    @Test
+    fun anEntrysFaceIsNamedAndTheFacesOfRowsThatSayTheMoodAreHidden() {
+        show(
+            ui(
+                week = week(counts = List(7) { 1 }, moods = listOf(null, null, null, null, null, 2, 4)),
+                items = listOf(entry(1, "Walked.", mood = 4), checkinRow(2, 2, LocalTime.of(13, 5))),
+            ),
+            modifier = Modifier.size(360.dp, 640.dp),
+        )
+        // The entry's own face is named; the strip's cells and the check-in row already say their mood.
+        rule.onAllNodesWithContentDescription("Good", useUnmergedTree = true).assertCountEquals(1)
+        rule.onAllNodesWithContentDescription("Low", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
@@ -538,7 +572,7 @@ class HomeScreenTest {
 
         rule.onNodeWithContentDescription("Check in: Great").performClick()
 
-        rule.onNodeWithText("Checked in 🤩 at", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Checked in: Great, at", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Undo").assertIsDisplayed()
         moodNames.forEach {
             rule
@@ -565,7 +599,7 @@ class HomeScreenTest {
 
         rule.onNodeWithContentDescription("Check in: Okay").performClick()
         rule.onNodeWithContentDescription("Check in: Good").performClick()
-        rule.onNodeWithText("Checked in 🙂 at", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Checked in: Good, at", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Undo").performClick()
         rule.waitForIdle()
 

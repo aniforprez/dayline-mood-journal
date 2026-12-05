@@ -19,6 +19,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.dayline.app.data.DeletedEntry
 import com.dayline.app.data.db.EntryEntity
+import com.dayline.app.ui.assertNoEmoji
+import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
@@ -214,6 +217,26 @@ class DayScreenTest {
         val distance =
             abs(expected.red - actual.red) + abs(expected.green - actual.green) + abs(expected.blue - actual.blue)
         assertTrue("expected $expected but was $actual", distance < 0.06f)
+    }
+
+    @Test
+    fun theMoodRowShowsTheDayMoodAsADrawnFaceTheRowAlreadyNames() {
+        show(ui(mood = 4), modifier = Modifier.size(360.dp, 640.dp))
+        // The merged row says "Mood for the day: Good, ..."; its face adds no second "Good".
+        rule.onAllNodesWithContentDescription("Good", useUnmergedTree = true).assertCountEquals(0)
+        rule.onNodeWithTag("dayMoodCard").assertContentDescriptionContains("Good", substring = true)
+        rule.assertNoEmoji()
+        val band = rule.onNodeWithTag("dayMoodCard").getUnclippedBoundsInRoot()
+        val image = rule.onRoot().captureToImage().toPixelMap()
+        val density = rule.density.density
+        // The face sits after the band's 16dp padding; 7 of its 24 grid units left of centre is disc.
+        val face = MoodLevels.of(4)!!.face
+        val x = ((band.left.value + 16f + 5f / 24f * 40f) * density).toInt()
+        val y = ((band.top.value + band.height.value / 2) * density).toInt()
+        val actual = image[x, y]
+        val distance =
+            abs(face.disc.red - actual.red) + abs(face.disc.green - actual.green) + abs(face.disc.blue - actual.blue)
+        assertTrue("expected ${face.disc} but was $actual", distance < 0.06f)
     }
 
     /** The header is one merged heading; its parts are looked up in the unmerged tree. */

@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 data class SettingsUi(
     val reminderMinuteOfDay: Int? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val colorTheme: ColorTheme = ColorTheme.WALLPAPER,
+    val colorTheme: ColorTheme = ColorTheme.DAYLINE,
     val timelineOrder: TimelineOrder = TimelineOrder.OLDEST_FIRST,
     val colorThemes: List<ColorTheme> = ColorTheme.entries,
 )
@@ -47,7 +47,7 @@ class SettingsViewModel(
         store
             .settings()
             .map {
-                // The stored default is WALLPAPER, which API 26-30 cannot show: select what is applied.
+                // A stored WALLPAPER choice, which API 26-30 cannot show: select what is applied.
                 SettingsUi(
                     it.reminderMinuteOfDay,
                     it.themeMode,
@@ -58,7 +58,7 @@ class SettingsViewModel(
             }.stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                SettingsUi(colorTheme = effectiveColorTheme(ColorTheme.WALLPAPER, sdkInt), colorThemes = colorThemes),
+                SettingsUi(colorThemes = colorThemes),
             )
 
     private val eventChannel = Channel<SettingsEvent>(Channel.BUFFERED)

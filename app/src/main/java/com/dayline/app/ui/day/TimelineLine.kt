@@ -11,10 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.dayline.app.ui.theme.Spacing
 
@@ -71,9 +68,5 @@ internal fun NodeSlot(
     }
 }
 
-/** A text size that does not grow with the font setting: for glyphs that must fit a fixed-size slot. */
-@Composable
-internal fun fixedSp(size: Dp): TextUnit = with(LocalDensity.current) { size.toSp() }
-
-/** The back-filled disc behind a node, so the line never strikes through an emoji or a ring. */
+/** The back-filled disc behind a node, so the line never strikes through a face or a ring. */
 internal fun Modifier.nodeBackdrop(color: Color): Modifier = background(color, CircleShape)

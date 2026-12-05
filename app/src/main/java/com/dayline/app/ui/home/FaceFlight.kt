@@ -1,12 +1,9 @@
 package com.dayline.app.ui.home
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -39,15 +36,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.util.lerp
 import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.common.rememberAnimationsEnabled
-import com.dayline.app.ui.mood.MoodLevels
-import com.dayline.app.ui.theme.moodPalette
+import com.dayline.app.ui.mood.MoodFace
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
-
-/** Share of a face's disc that its emoji takes, the same on the prompt's disc and on the timeline's node. */
-private const val EMOJI_SHARE = 0.59f
 
 /** Taps that never got their check-in (a failed write) are dropped, oldest first, past this many. */
 private const val MAX_PENDING_TAPS = 8
@@ -202,7 +195,6 @@ private fun FlyingFace(
     }
     val to = flights.nodeBounds(flight.id)?.also { lastTo = it } ?: lastTo ?: return
     val rect = flightRect(flight.from, to, progress.value)
-    val mood = MoodLevels.of(flight.level)
     val density = LocalDensity.current
     Box(
         Modifier
@@ -213,10 +205,11 @@ private fun FlyingFace(
                 val placeable =
                     measurable.measure(Constraints.fixed(rect.width.roundToInt(), rect.height.roundToInt()))
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-            }.background(moodPalette().of(flight.level).soft, CircleShape),
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = mood?.emoji.orEmpty(), fontSize = with(density) { (rect.width * EMOJI_SHARE).toSp() })
+        // The same drawn face that was tapped, scaled to the flight's size.
+        MoodFace(flight.level, with(density) { rect.width.toDp() }, decorative = true)
     }
 }
 

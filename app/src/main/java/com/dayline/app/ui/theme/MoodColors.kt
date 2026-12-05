@@ -1,10 +1,12 @@
 package com.dayline.app.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 
 /**
@@ -32,10 +34,10 @@ private const val MOOD_LEVELS = 5
 private val LightMoodPalette =
     MoodPalette(
         listOf(
-            MoodColor(strong = Color(0xFFA8321F), soft = Color(0xFFF6DCD6)),
+            MoodColor(strong = Color(0xFFA8321F), soft = Color(0xFFF3D6CF)),
             MoodColor(strong = Color(0xFFC26A12), soft = Color(0xFFF3D9BA)),
-            MoodColor(strong = Color(0xFF8F7A12), soft = Color(0xFFEDE0A8)),
-            MoodColor(strong = Color(0xFF5E8A1F), soft = Color(0xFFD5E8C0)),
+            MoodColor(strong = Color(0xFF8F7A12), soft = Color(0xFFEADDA0)),
+            MoodColor(strong = Color(0xFF5E8A1F), soft = Color(0xFFD0E5BA)),
             MoodColor(strong = Color(0xFF1E8449), soft = Color(0xFFC4E6D8)),
         ),
     )
@@ -52,6 +54,16 @@ private val DarkMoodPalette =
     )
 
 fun moodPaletteFor(dark: Boolean): MoodPalette = if (dark) DarkMoodPalette else LightMoodPalette
+
+/** How far [mutedOnMoodTint] moves from the muted text colour toward the full text colour. */
+private const val MUTED_ON_TINT_SHARE = 0.25f
+
+/**
+ * The muted text colour (times, captions) on a mood's soft tint: the scheme's `onSurfaceVariant` nudged toward
+ * `onSurface`, so it keeps 4.5:1 on every tint. The Dayline `onSurfaceVariant` alone reaches only about 4:1 there.
+ * The timeline's neutral entry dot uses it too, so it stays 1.5:1 apart from the line (`outline`) it sits on.
+ */
+fun mutedOnMoodTint(scheme: ColorScheme): Color = lerp(scheme.onSurfaceVariant, scheme.onSurface, MUTED_ON_TINT_SHARE)
 
 /** A background darker than this is a dark theme. */
 private const val DARK_BACKGROUND_LUMINANCE = 0.5f

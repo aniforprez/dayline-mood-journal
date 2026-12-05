@@ -60,8 +60,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -72,11 +70,13 @@ import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.home.LocalFaceFlights
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.nodeHiddenForFlight
+import com.dayline.app.ui.mood.MoodFace
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.settings.TimelineOrder
 import com.dayline.app.ui.theme.DaylineType
 import com.dayline.app.ui.theme.Spacing
 import com.dayline.app.ui.theme.moodPalette
+import com.dayline.app.ui.theme.mutedOnMoodTint
 import java.time.LocalTime
 import kotlin.math.roundToInt
 
@@ -141,20 +141,18 @@ class TimelineActions(
 private val RowMinHeight = 48.dp
 private val EntryDotSize = 12.dp
 private val CardCorner = 16.dp
-private val CheckinFaceSize = 13.dp
-private val CheckinNeutralFaceSize = 18.dp
-private val FaceLineHeight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+private val EntryFaceSize = 16.dp
 private const val ENTRY_PREVIEW_LINES = 8
 private const val NOW_KEY = "now"
 private const val DELETE_BODY_LINES = 3
 
 /**
  * The timeline of a day, as rows of a lazy list. A line in the left gutter joins the nodes (a check-in's face on
- * a soft disc, or an entry's dot) and runs only from the first to the last; a lone node has none. An entry sits
- * in a borderless tinted card beside its dot, which is always the neutral `onSurfaceVariant` (on every screen, light
- * and dark, with or without a linked mood); a check-in stays a small row. With [moodColors], a linked mood tints an
- * entry's card (soft) and shows its face, and a check-in's disc is its mood's soft colour; without, Calendar's
- * neutral look: no face on the entry, a plain check-in face and a neutral card. [items] are already in the order
+ * drawn as a mood face, or an entry's dot) and runs only from the first to the last; a lone node has none. An entry
+ * sits in a borderless tinted card beside its dot, which is always the neutral `onSurfaceVariant` (on every screen,
+ * light and dark, with or without a linked mood); a check-in stays a small row. With [moodColors], a linked mood
+ * tints an entry's card (soft) and shows its face; without, Calendar's neutral look: no face on the entry and a
+ * neutral card. A check-in's face is the same drawn face either way. [items] are already in the order
  * to show. [now], for Home, is one more node, drawn by the caller: it goes after the items, or before them when
  * [nowFirst]; it is given its [TimelinePosition] and [modifier]. Long-press (or the accessibility action)
  * deletes; an entry opens on tap. [modifier] goes on every row.
@@ -276,7 +274,7 @@ private fun TimelineRow(
 ) {
     when (item) {
         is DayItem.MoodCheckinItem ->
-            CheckinRow(item, timeFormat, position, moodColors, { actions.onDelete(item) }, modifier)
+            CheckinRow(item, timeFormat, position, { actions.onDelete(item) }, modifier)
         is DayItem.EntryItem ->
             EntryRow(
                 item = item,
@@ -324,13 +322,12 @@ private fun DeleteConfirmDialog(
     )
 }
 
-/** A check-in: its face on a soft disc of its mood's colour is the node, then "time · mood name". */
+/** A check-in: its drawn face is the node, then "time · mood name". */
 @Composable
 private fun CheckinRow(
     item: DayItem.MoodCheckinItem,
     timeFormat: TimeOfDayFormatter,
     position: TimelinePosition,
-    moodColors: Boolean,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -338,8 +335,6 @@ private fun CheckinRow(
     var confirmOpen by rememberSaveable { mutableStateOf(false) }
     var nodeCenterY by remember { mutableFloatStateOf(0f) }
     val mood = MoodLevels.of(item.level)
-    val palette = moodPalette()
-    val disc = if (moodColors) mood?.let { palette.of(it.level).soft } else null
     val moodName = mood?.let { stringResource(it.nameRes) }.orEmpty()
     val time = timeFormat.format(item.time)
     val description = stringResource(R.string.timeline_checkin_description, moodName, time)
@@ -388,22 +383,13 @@ private fun CheckinRow(
                                 Modifier
                             },
                         ).alpha(if (flying) 0f else 1f)
-                        .nodeBackdrop(disc ?: MaterialTheme.colorScheme.background)
+                        .nodeBackdrop(MaterialTheme.colorScheme.background)
                         .clearAndSetSemantics { nodeHiddenForFlight = flying },
                     contentAlignment = Alignment.Center,
                 ) {
-                    // A fixed line height as well as a fixed size, so a large font setting cannot push the face
-                    // out of its disc.
-                    val faceSize = fixedSp(if (disc != null) CheckinFaceSize else CheckinNeutralFaceSize)
-                    Text(
-                        text = mood?.emoji.orEmpty(),
-                        style =
-                            TextStyle(
-                                fontSize = faceSize,
-                                lineHeight = faceSize,
-                                lineHeightStyle = FaceLineHeight,
-                            ),
-                    )
+                    // The row says the mood, so the face is hidden from screen readers. A fixed size, whatever the
+                    // font setting.
+                    if (mood != null) MoodFace(mood.level, TimelineNodeSlot, decorative = true)
                 }
             }
             Text(
@@ -415,7 +401,7 @@ private fun CheckinRow(
         if (confirmOpen) {
             DeleteConfirmDialog(
                 title = stringResource(R.string.timeline_delete_checkin_title),
-                body = stringResource(R.string.timeline_delete_checkin_body, mood?.emoji.orEmpty(), moodName, time),
+                body = stringResource(R.string.timeline_delete_checkin_body, moodName, time),
                 onConfirm = onDelete,
                 onDismiss = { confirmOpen = false },
             )
@@ -448,7 +434,7 @@ private fun EntryRow(
     val mood = if (moodColors) item.moodLevel?.let { MoodLevels.of(it) } else null
     val palette = moodPalette()
     val moodColor = mood?.let { palette.of(it.level) }
-    val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val dotColor = mutedOnMoodTint(MaterialTheme.colorScheme)
     // A late-arriving mood tints the card gradually, so it never flashes.
     val cardColor by animateColorAsState(
         moodColor?.soft ?: MaterialTheme.colorScheme.surfaceContainer,
@@ -487,18 +473,14 @@ private fun EntryRow(
                 Text(
                     text = timeFormat.format(item.entry.time),
                     style = DaylineType.time,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = mutedOnMoodTint(MaterialTheme.colorScheme),
                 )
                 if (mood != null) {
-                    val moodName = stringResource(mood.nameRes)
-                    Text(
-                        text = mood.emoji,
-                        style = DaylineType.time,
-                        modifier =
-                            Modifier
-                                .padding(start = Spacing.Sm)
-                                .testTag("entryMood")
-                                .semantics { contentDescription = moodName },
+                    // The face's own name is the level's (Good), which is what the tests and screen readers find.
+                    MoodFace(
+                        mood.level,
+                        EntryFaceSize,
+                        Modifier.padding(start = Spacing.Sm).testTag("entryMood"),
                     )
                 }
             }

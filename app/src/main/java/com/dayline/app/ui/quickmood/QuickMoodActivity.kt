@@ -46,8 +46,8 @@ class QuickMoodActivity : ComponentActivity() {
             services.repository.addCheckin(now.toLocalDate(), now.toLocalTime(), level)
             val is24Hour = DateFormat.is24HourFormat(this@QuickMoodActivity)
             val time = TimeOfDayFormatter(resources.configuration.locales[0], is24Hour).format(now.toLocalTime())
-            val emoji = MoodLevels.of(level)?.emoji.orEmpty()
-            val message = getString(R.string.home_checked_in, emoji, time)
+            val mood = MoodLevels.of(level)?.let { getString(it.nameRes) }.orEmpty()
+            val message = getString(R.string.home_checked_in, mood, time)
             Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
             finish()
         }

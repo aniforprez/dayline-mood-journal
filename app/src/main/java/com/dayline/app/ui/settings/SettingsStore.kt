@@ -24,7 +24,7 @@ data class AppSettings(
     val lockEnabled: Boolean = false,
     val relockAfter: RelockAfter = RelockAfter.FIVE_MINUTES,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val colorTheme: ColorTheme = ColorTheme.WALLPAPER,
+    val colorTheme: ColorTheme = ColorTheme.DAYLINE,
     val timelineOrder: TimelineOrder = TimelineOrder.OLDEST_FIRST,
     val cloudBackupEnabled: Boolean = false, // no effect until Task 17
     val onboardingDone: Boolean = false,

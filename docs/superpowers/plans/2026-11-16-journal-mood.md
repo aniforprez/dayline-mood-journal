@@ -886,6 +886,48 @@ git commit -m "feat: app shortcut, quick-settings tile and onboarding"
 
 ---
 
+### Task 14a: Mood faces and the Dayline palette
+
+Added 2026-12-05 at the user's request, after the new app icon (b71f985). It comes before the widgets, so they're built with the new faces. Mockups: `.superpowers/mockups/faces-and-palette.html` (style A, "brighter" discs) and `app-icon.html`.
+
+**Files:**
+- Create: `app/src/main/java/com/dayline/app/ui/mood/MoodFace.kt` (the face composable, drawn on a `Canvas`; no image assets)
+- Modify: `ui/mood/MoodLevels.kt` (drop `emoji`; add the face colours), every user of `.emoji` (WeekStrip, NowPrompt, FaceFlight, HomeScreen, Timeline, DayScreen, SearchScreen, MoodScreen, MoodMix, MoodChoiceRow, EditorScreen, QuickMoodActivity), `ui/theme/{Color,Theme}.kt`, `ui/settings/SettingsStore.kt` (default `ColorTheme.DAYLINE`), `strings.xml`
+- Test: `app/src/test/java/com/dayline/app/ui/mood/MoodFaceTest.kt` (shape data per level), `app/src/androidTest/java/com/dayline/app/ui/mood/MoodFaceTest.kt`, and the existing tests that look for emoji text
+
+**Faces (one set for light and dark):**
+- A filled disc with two eyes and a mouth, in the level's colours. Levels 1–5 are a frown, a slight frown, flat, a smile, and a wide smile with happy (arc) eyes. Drawn on a 24-unit grid: disc r 10.3; eyes r 1.15 at (9.1, 10.2) and (14.9, 10.2); stroke 1.5, round caps. Mouths:
+  - 1: `M8.2 16.4 q3.8 -3.6 7.6 0`
+  - 2: `M8.6 15.8 q3.4 -1.8 6.8 0`
+  - 3: `M8.6 15.2 h6.8`
+  - 4: `M8.4 14.4 q3.6 3 7.2 0`
+  - 5: `M7.8 13.6 q4.2 5.2 8.4 0 z`, filled. Its eyes are `M7.9 10.4 q1.2 -1.4 2.4 0` and `M13.7 10.4 q1.2 -1.4 2.4 0`, stroked.
+- Disc colours 1–5: `#FBCFC5 #FBD3A3 #F6E38A #CDEBA8 #B2EBD3`. Feature colours: `#B02E1A #C2610A #8A7300 #4F8A14 #13804A`. The same in both themes.
+- `MoodFace(level, size, modifier)` has no text. Its accessible name is the level's name (`nameRes`), unless the caller hides it because a merged row already says the mood.
+- Wherever the app drew an emoji as a picture (timeline nodes, the now prompt, the faces flight, the week strip, Day's mood, search results, the Mood screen's mix and its detail, the mood choice rows, the editor's mood row, the quick-mood sheet), it draws a `MoodFace` instead, at the size the emoji had. The Mood screen's charts and grid keep `MoodColors`.
+- Wherever an emoji sat inside text (the check-in snackbar and toast, "the day mood stays", the delete-check-in question, the editor's mood option labels), the mood's **name** takes its place: "Checked in: Good, at 8:10 PM". No emoji is left anywhere in the app.
+
+**Palette (`ColorTheme.DAYLINE`):**
+- Light: primary `#2F5D62`, primaryContainer `#D3E6E4`, onPrimaryContainer `#0F3236`, secondary (sand) `#7A5C2E` with secondaryContainer `#F1DEBE`, tertiary (amber accent) `#A0661F` with tertiaryContainer `#F6DDB8`, background/surface `#F7F3EA`, surfaceContainerLowest `#FFFFFF`, surfaceContainerLow `#FBF8F1`, surfaceContainer `#FFFCF6`, surfaceContainerHigh `#F1EBDF`, surfaceContainerHighest `#EAE3D5`, onSurface `#1F1E1A`, onSurfaceVariant `#6E6A60`, outline `#8A8476`, outlineVariant `#DCD4C3`.
+- Dark: primary `#A7D3D8`, onPrimary `#0C2F33`, primaryContainer `#1F4549`, onPrimaryContainer `#CFE8EB`, secondary `#D9B884` with secondaryContainer `#4E3E22`, tertiary `#F0B46A` with tertiaryContainer `#5A3E17`, background/surface `#121817`, surfaceContainerLowest `#0D1211`, surfaceContainerLow `#161D1C`, surfaceContainer `#1C2423`, surfaceContainerHigh `#222B2A`, surfaceContainerHighest `#2A3433`, onSurface `#ECE7DC`, onSurfaceVariant `#A2ABA8`, outline `#7C8784`, outlineVariant `#34403E`.
+- Every other role (error, inverse, scrim) keeps its current value unless a contrast test fails, in which case adjust it and say so.
+- `ColorTheme.DAYLINE` becomes the default. Wallpaper colours stay in Settings.
+- Text box: a soft card, no border (mockup `text-input.html` B). The editor's `OutlinedTextField` becomes a `BasicTextField` on `surfaceContainer`, 14 dp corners, 12 dp padding, no label; "What's going on?" (was "What happened?") is the placeholder in `onSurfaceVariant` and the field's accessible label; cursor `primary`, text in the entry text style; the `entryText` tag, 200 dp minimum height and keyboard options stay.
+
+- [ ] **Step 1: Write the failing tests**
+- Each level's face has its disc and feature colours, mouth and eyes. Level 5 has arc eyes and a filled mouth, and the other levels have dot eyes.
+- Every former emoji spot shows a `MoodFace` with the level's accessible name, and no node anywhere contains an emoji (sweep the screens' semantics text for emoji code points).
+- Text messages use the mood's name ("Checked in: Good, at …").
+- A fresh `AppSettings` has `colorTheme == DAYLINE`.
+- The existing contrast tests pass with the new palette. Add pairs for the new containers and for each face's features on its disc (≥ 3:1, as graphics).
+
+- [ ] **Step 2: Run tests to verify they fail**
+- [ ] **Step 3: Implement**
+- [ ] **Step 4: Run tests to verify they pass** (focused instrumented runs for now, user 2026-12-05)
+- [ ] **Step 5: Commit** `feat: drawn mood faces and the Dayline palette`
+
+---
+
 ### Task 15: Home screen widgets
 
 Added 2026-11-28 at the user's request. Since 2026-12-05 it comes after the shortcut task (14), whose deep links it reuses, and before the app lock (16). Five widgets, built with Jetpack Glance (`androidx.glance:glance-appwidget`, `glance-material3`; tests with `glance-appwidget-testing`).

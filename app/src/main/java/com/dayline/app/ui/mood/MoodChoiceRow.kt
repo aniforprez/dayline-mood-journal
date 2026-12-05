@@ -9,24 +9,23 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 private val MinTouchTarget = 48.dp
 
+/** The 26sp emoji's visible size, about 1.15 times its font size. */
+private val ChoiceFaceSize = 30.dp
+
 /**
- * The five moods as a radio group of emoji, each at least 48dp. [selected] is the highlighted level, if any.
+ * The five moods as a radio group of faces, each at least 48dp. [selected] is the highlighted level, if any.
  * [descriptionFor] turns a mood name into the accessibility label, for example "New check-in: Good".
  */
 @Composable
@@ -51,12 +50,8 @@ fun MoodChoiceRow(
                         .semantics { contentDescription = description },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = mood.emoji,
-                    fontSize = 26.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
+                // The option's own description names the mood, so the face is hidden from screen readers.
+                MoodFace(mood.level, ChoiceFaceSize, decorative = true)
             }
         }
     }

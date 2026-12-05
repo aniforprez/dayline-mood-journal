@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import com.dayline.app.ui.assertNoEmoji
 import com.dayline.app.ui.common.Granularity
 import com.dayline.app.ui.common.Periods
 import com.dayline.app.ui.common.yearRows
@@ -211,6 +212,8 @@ class MoodScreenTest {
         assertEquals(listOf("Good, 2 days"), description(4))
         assertEquals(listOf("Low, 1 day"), description(2))
         assertEquals(listOf("Great, 0 days"), description(5))
+        // The mix and the legend draw faces, not emoji.
+        rule.assertNoEmoji()
         val tops = (5 downTo 1).map { rule.onNodeWithTag("moodMix_$it").getUnclippedBoundsInRoot().top }
         assertEquals(tops.sorted(), tops)
     }

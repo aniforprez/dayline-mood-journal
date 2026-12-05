@@ -31,6 +31,9 @@ import com.dayline.app.ui.theme.moodPalette
 private val BarHeight = 14.dp
 private val BarCorner = 7.dp
 private val FaceWidth = 32.dp
+
+/** The bodyLarge (16sp) emoji's visible size. */
+private val MixFaceSize = 24.dp
 private val CountWidth = 32.dp
 
 /**
@@ -60,11 +63,10 @@ fun MoodMix(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = mood.emoji,
-                    modifier = Modifier.width(FaceWidth).clearAndSetSemantics {},
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                // The row's merged description names the mood.
+                Box(Modifier.width(FaceWidth), contentAlignment = Alignment.CenterStart) {
+                    MoodFace(mood.level, MixFaceSize, decorative = true)
+                }
                 Box(
                     Modifier
                         .weight(1f)

@@ -29,23 +29,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dayline.app.R
 import com.dayline.app.ui.day.TimelineGutter
 import com.dayline.app.ui.day.TimelineLineCenter
 import com.dayline.app.ui.day.TimelinePosition
-import com.dayline.app.ui.day.fixedSp
 import com.dayline.app.ui.day.timelineLine
 import com.dayline.app.ui.day.timelineLineColor
+import com.dayline.app.ui.mood.MoodFace
 import com.dayline.app.ui.mood.MoodLevel
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.theme.DaylineType
 import com.dayline.app.ui.theme.Spacing
-import com.dayline.app.ui.theme.moodPalette
 
 private val MinTouchTarget = 48.dp
 private val RingSize = 14.dp
@@ -57,12 +54,11 @@ private val PromptBorder = 1.dp
 private val PromptTopPadding = Spacing.Sm
 private val PromptSidePadding = Spacing.Xs
 private val LabelSidePadding = Spacing.Sm
-private val FaceSize = 26.dp
-private val FaceDiscSize = 44.dp
+private val FaceSize = 36.dp
 
 /**
  * Home's "now" node on the timeline: a ring on the line, level with the question, and beside it a light
- * rounded border around "How are you feeling now?" and the five faces, each on a soft disc of its mood's
+ * rounded border around "How are you feeling now?" and the five faces, each a drawn disc in its mood's
  * colour. The border is as wide as an entry card: it starts where a card starts, after the gutter, and ends
  * where a card ends. A face adds a check-in for now; it never shows a selection. [position] says whether the
  * line continues above or below the ring.
@@ -139,21 +135,13 @@ private fun MoodButton(
                 }.semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .size(FaceDiscSize)
-                .testTag("nowFace${mood.level}")
-                .onGloballyPositioned { disc = it }
-                .background(moodPalette().of(mood.level).soft, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = mood.emoji,
-                // Fixed size: a larger font setting must not push five faces past the width of the border.
-                fontSize = fixedSp(FaceSize),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
-        }
+        // Fixed size: a larger font setting must not push five faces past the width of the border. The row already
+        // says the mood, so the face is hidden from screen readers.
+        MoodFace(
+            mood.level,
+            FaceSize,
+            Modifier.testTag("nowFace${mood.level}").onGloballyPositioned { disc = it },
+            decorative = true,
+        )
     }
 }

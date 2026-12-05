@@ -62,23 +62,31 @@ class SettingsViewModelTest {
             val vm = viewModel()
             vm.setReminder(8 * 60 + 30)
             vm.setThemeMode(ThemeMode.DARK)
-            vm.setColorTheme(ColorTheme.DAYLINE)
+            vm.setColorTheme(ColorTheme.WALLPAPER)
             vm.setTimelineOrder(TimelineOrder.NEWEST_FIRST)
             val ui = vm.await { it.timelineOrder == TimelineOrder.NEWEST_FIRST && it.reminderMinuteOfDay != null }
             assertEquals(8 * 60 + 30, ui.reminderMinuteOfDay)
             assertEquals(ThemeMode.DARK, ui.themeMode)
-            assertEquals(ColorTheme.DAYLINE, ui.colorTheme)
+            assertEquals(ColorTheme.WALLPAPER, ui.colorTheme)
             vm.setReminder(null)
             assertEquals(null, vm.await { it.reminderMinuteOfDay == null }.reminderMinuteOfDay)
         }
 
     @Test
-    fun wallpaperIsOfferedOnlyFromApi31() {
-        assertEquals(listOf(ColorTheme.DAYLINE), viewModel(sdk = 30).state.value.colorThemes)
-        // The stored default is WALLPAPER; where it is not offered the selection shows DAYLINE.
-        assertEquals(ColorTheme.DAYLINE, viewModel(sdk = 30).state.value.colorTheme)
-        assertEquals(listOf(ColorTheme.WALLPAPER, ColorTheme.DAYLINE), viewModel(sdk = 31).state.value.colorThemes)
-    }
+    fun wallpaperIsOfferedOnlyFromApi31() =
+        runBlocking {
+            assertEquals(listOf(ColorTheme.DAYLINE), viewModel(sdk = 30).state.value.colorThemes)
+            // The default is DAYLINE everywhere.
+            assertEquals(ColorTheme.DAYLINE, viewModel(sdk = 30).state.value.colorTheme)
+            assertEquals(ColorTheme.DAYLINE, viewModel(sdk = 31).state.value.colorTheme)
+            assertEquals(listOf(ColorTheme.WALLPAPER, ColorTheme.DAYLINE), viewModel(sdk = 31).state.value.colorThemes)
+            // A stored WALLPAPER choice is kept where it is offered and shows as DAYLINE where it is not.
+            store.setColorTheme(ColorTheme.WALLPAPER)
+            store.setTimelineOrder(TimelineOrder.NEWEST_FIRST)
+            val loaded = { ui: SettingsUi -> ui.timelineOrder == TimelineOrder.NEWEST_FIRST }
+            assertEquals(ColorTheme.WALLPAPER, viewModel(sdk = 31).await(loaded).colorTheme)
+            assertEquals(ColorTheme.DAYLINE, viewModel(sdk = 30).await(loaded).colorTheme)
+        }
 
     @Test
     fun theNotificationsOffHintShowsOnlyForAnActiveReminder() {

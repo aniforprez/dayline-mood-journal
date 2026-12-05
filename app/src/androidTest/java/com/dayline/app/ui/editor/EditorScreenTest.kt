@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -12,6 +14,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,12 +23,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.dayline.app.data.CheckinChoice
+import com.dayline.app.ui.assertNoEmoji
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Clock
@@ -33,6 +41,7 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.math.abs
 
 class EditorScreenTest {
     @get:Rule
@@ -102,6 +111,29 @@ class EditorScreenTest {
         save.assertIsEnabled().assertHeightIsAtLeast(48.dp)
         save.performClick()
         assertEquals(1, saved)
+    }
+
+    @Test
+    fun theTextBoxIsASoftCardWhosePlaceholderAndLabelAskWhatsGoingOn() {
+        show()
+        val field = rule.onNodeWithTag("entryText")
+        field.assertHeightIsAtLeast(200.dp)
+        // The accessible label stays; the visible hint is a placeholder that goes once there is text.
+        rule.onNodeWithContentDescription("What's going on?", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("What's going on?", useUnmergedTree = true).assertIsDisplayed()
+        // The card is the surfaceContainer colour, with no border at its edge.
+        val bounds = field.getUnclippedBoundsInRoot()
+        val image = field.captureToImage().toPixelMap()
+        val density = rule.density.density
+        val card = Color(0xFFFFFCF6)
+        listOf(bounds.width.value / 2 to bounds.height.value / 2, 3f to bounds.height.value / 2).forEach { (x, y) ->
+            val px = image[(x * density).toInt(), (y * density).toInt()]
+            val distance = abs(card.red - px.red) + abs(card.green - px.green) + abs(card.blue - px.blue)
+            assertTrue("card colour at $x,$y was $px", distance < 0.03f)
+        }
+        field.performTextInput("Hello")
+        rule.onNodeWithText("What's going on?", useUnmergedTree = true).assertDoesNotExist()
+        field.assertTextEquals("Hello")
     }
 
     @Test
@@ -215,7 +247,7 @@ class EditorScreenTest {
     @Test
     fun theTextLabelAsksWhatHappenedBecauseTheDayCanBeInThePast() {
         show()
-        rule.onNodeWithText("What happened?").assertIsDisplayed()
+        rule.onNodeWithText("What's going on?").assertIsDisplayed()
     }
 
     @Test
@@ -252,7 +284,11 @@ class EditorScreenTest {
         show()
         rule.onNodeWithText("No mood").assertIsDisplayed()
         rule.onNodeWithText("moves from another entry", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("🙂", substring = true).assertIsSelected()
+        // The options name their mood: "Good at 9:00 AM", where an emoji used to be.
+        rule.onNodeWithText("Good at ", substring = true).assertIsSelected()
+        rule.onNodeWithText("Low at ", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("New check-in: Good").assertIsDisplayed()
+        rule.assertNoEmoji()
 
         rule.onNodeWithText("moves from another entry", substring = true).performClick()
         assertEquals(CheckinChoice.Attach(2), choice)

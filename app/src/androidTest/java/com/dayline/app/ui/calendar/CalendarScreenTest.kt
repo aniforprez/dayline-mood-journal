@@ -28,6 +28,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
+import com.dayline.app.ui.assertNoEmoji
 import com.dayline.app.ui.common.Granularity
 import com.dayline.app.ui.common.LocalAnimationsEnabled
 import com.dayline.app.ui.common.Motion
@@ -270,9 +272,11 @@ class CalendarScreenTest {
         pips(emptyDay).assertCountEquals(0)
         assertTrue(description(busyDay), description(busyDay).contains("2 entries"))
         assertFalse(description(busyDay), description(busyDay).contains("mood"))
-        listOf("😞", "😕", "😐", "🙂", "🤩").forEach {
-            rule.onAllNodesWithText(it, useUnmergedTree = true).assertCountEquals(0)
+        // No mood face either: a face's name is its mood's name.
+        listOf("Very low", "Low", "Okay", "Good", "Great").forEach {
+            rule.onAllNodesWithContentDescription(it, useUnmergedTree = true).assertCountEquals(0)
         }
+        rule.assertNoEmoji()
     }
 
     @Test
@@ -372,7 +376,8 @@ class CalendarScreenTest {
             y: Float,
         ) = image[(x * density).toInt(), (y * density).toInt()]
 
-        // The disc is read 1.5dp inside its left edge, where a soft disc would show its colour.
+        // The node is read at its left edge, where a soft backdrop would show its colour (the face's own disc,
+        // drawn inside the node, starts a little further in).
         fun isMood(color: Color) =
             (1..5).any { level ->
                 listOf(palette.of(level).soft, palette.of(level).strong).any {
@@ -380,7 +385,7 @@ class CalendarScreenTest {
                 }
             }
         val discMiddle = (disc.top.value + disc.bottom.value) / 2
-        assertFalse("check-in node is tinted", isMood(at(disc.left.value + 1.5f, discMiddle)))
+        assertFalse("check-in node is tinted", isMood(at(disc.left.value + 0.5f, discMiddle)))
         val dotMiddle = (dot.top.value + dot.bottom.value) / 2
         assertFalse("entry dot is mood coloured", isMood(at((dot.left.value + dot.right.value) / 2, dotMiddle)))
         val card = rule.onNodeWithTag("entryCard").getUnclippedBoundsInRoot()

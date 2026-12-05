@@ -19,8 +19,8 @@
 
   <string name="home_feeling_now">How are you feeling now?</string>
   <string name="home_check_in_as">Check in: %1$s</string>
-  <string name="home_checked_in">Checked in %1$s at %2$s</string>
-  <string name="home_checked_in_stays">Checked in %1$s at %2$s · today stays %3$s</string>
+  <string name="home_checked_in">Checked in: %1$s, at %2$s</string>
+  <string name="home_checked_in_stays">Checked in: %1$s, at %2$s · today stays %3$s</string>
   <string name="home_empty_title">Nothing yet today</string>
   <string name="home_empty_hint">Tap a face above to check in, or tap + to write your first entry.</string>
 
@@ -88,7 +88,7 @@
   <string name="timeline_delete_entry_title">Delete this entry?</string>
   <string name="timeline_delete_entry_body">%1$s · %2$s</string>
   <string name="timeline_delete_checkin_title">Delete this check-in?</string>
-  <string name="timeline_delete_checkin_body">%1$s %2$s at %3$s</string>
+  <string name="timeline_delete_checkin_body">%1$s check-in at %2$s</string>
   <string name="timeline_open_entry">Open entry</string>
   <string name="timeline_checkin_description">%1$s check-in at %2$s</string>
   <string name="timeline_checkin_summary">%1$s · %2$s</string>
@@ -122,7 +122,7 @@
   <string name="editor_date">Date: %1$s</string>
   <string name="editor_time">Time: %1$s</string>
   <string name="editor_change_time">Change time</string>
-  <string name="editor_text_label">What happened?</string>
+  <string name="editor_text_label">What\'s going on?</string>
   <string name="editor_save">Save</string>
   <string name="editor_save_error">Couldn\'t save. Your text is still here, try again.</string>
   <string name="editor_save_future">That date and time is in the future. Pick an earlier time to save.</string>
@@ -130,8 +130,8 @@
   <string name="editor_mood_none">No mood</string>
   <string name="editor_mood_new_heading">New check-in at %1$s</string>
   <string name="editor_mood_new_option">New check-in: %1$s</string>
-  <string name="editor_mood_option">%1$s %2$s</string>
-  <string name="editor_mood_option_moves">%1$s %2$s · moves from another entry</string>
+  <string name="editor_mood_option">%1$s at %2$s</string>
+  <string name="editor_mood_option_moves">%1$s at %2$s · moves from another entry</string>
   <string name="editor_not_found_title">Entry not found</string>
   <string name="editor_not_found_hint">It may have been deleted.</string>
   <string name="editor_discard_title">Discard changes?</string>

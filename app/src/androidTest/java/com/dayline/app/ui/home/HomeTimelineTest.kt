@@ -43,12 +43,12 @@ import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.domain.DayOverview
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.TimelineActions
+import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.navigation.BottomBarMetrics
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.settings.TimelineOrder
 import com.dayline.app.ui.theme.DaylineTheme
-import com.dayline.app.ui.theme.moodPaletteFor
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -193,17 +193,16 @@ class HomeTimelineTest {
     fun theNowPromptIsExactlyAsWideAsTheEntryCardsAt320dp() = assertPromptMatchesCardsAt(320.dp)
 
     @Test
-    fun theFacesSitOnSoftMoodDiscs() {
+    fun theFacesAreDrawnDiscsInTheirMoodColours() {
         show(ui(listOf(entry(1, "First"))))
-        val palette = moodPaletteFor(dark = false)
         val image = rule.onRoot().captureToImage().toPixelMap()
         val density = rule.density.density
         moodNames.forEachIndexed { index, name ->
             val face = rule.onNodeWithContentDescription("Check in: $name").getUnclippedBoundsInRoot()
-            // 18dp left of the face's centre: inside the 44dp disc, clear of the 26sp face.
-            val x = ((face.left.value + face.width.value / 2 - 18f) * density).toInt()
+            // 7dp left of the face's centre: inside the disc, clear of the eyes and the mouth.
+            val x = ((face.left.value + face.width.value / 2 - 7f) * density).toInt()
             val y = ((face.top.value + face.height.value / 2) * density).toInt()
-            val expected = palette.of(index + 1).soft
+            val expected = MoodLevels.of(index + 1)!!.face.disc
             val actual = image[x, y]
             val distance =
                 abs(expected.red - actual.red) + abs(expected.green - actual.green) + abs(expected.blue - actual.blue)

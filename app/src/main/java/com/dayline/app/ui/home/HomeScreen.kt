@@ -348,14 +348,14 @@ private fun ConfirmationSnackbars(
     LaunchedEffect(confirmations, timeFormat) {
         // A newer check-in replaces the older snackbar; each Undo only ever deletes its own check-in.
         confirmations.collectLatest { confirmation ->
-            val emoji = MoodLevels.of(confirmation.level)?.emoji.orEmpty()
+            val mood = MoodLevels.of(confirmation.level)?.let { resources.getString(it.nameRes) }.orEmpty()
             val time = timeFormat.format(confirmation.time)
-            val stays = confirmation.explicitDayMood?.let { MoodLevels.of(it)?.emoji }
+            val stays = confirmation.explicitDayMood?.let { MoodLevels.of(it) }?.let { resources.getString(it.nameRes) }
             val message =
                 if (stays == null) {
-                    resources.getString(R.string.home_checked_in, emoji, time)
+                    resources.getString(R.string.home_checked_in, mood, time)
                 } else {
-                    resources.getString(R.string.home_checked_in_stays, emoji, time, stays)
+                    resources.getString(R.string.home_checked_in_stays, mood, time, stays)
                 }
             val result =
                 snackbarHostState.showSnackbar(message, undoLabel, duration = SnackbarDuration.Short)
