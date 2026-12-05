@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.NavHostController
@@ -30,6 +31,7 @@ import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.Clock
@@ -435,25 +437,96 @@ class NavGraphUiTest {
         assertEquals(Routes.HOME, route())
     }
 
-    @Test
-    fun aDayAndBackFadeInPlace() {
-        start()
-        rule.waitForIdle()
+    private fun rootWidth(): Int =
+        rule
+            .onRoot()
+            .fetchSemanticsNode()
+            .size.width
+
+    /** Where the Day page rests, found by opening it with animations running to the end and coming back. */
+    private fun dayRestLeft(): Float {
         rule.onNodeWithText("open day").performClick()
         rule.waitForIdle()
-        val dayRest = restLeft("day $otherDay")
+        val rest = restLeft("day $otherDay")
         rule.onNodeWithText("up").performClick()
         rule.waitForIdle()
+        return rest
+    }
+
+    @Test
+    fun aDayFadesAndSlidesInFromTheEndAndBackOutTowardsIt() {
+        start()
+        rule.waitForIdle()
+        val dayRest = dayRestLeft()
         val homeRest = restLeft("open day")
-        assertCrossfadesInPlace("day $otherDay", "open day", dayRest) {
-            rule.onNodeWithText("open day").performClick()
+        val tenth = rootWidth() / SLIDE_FRACTION
+
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("open day").performClick()
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeBy(Motion.DETAIL_MILLIS / 4L)
+        val opening = restLeft("day $otherDay")
+        assertTrue("the Day page is to the end side of its rest: $opening vs $dayRest", opening > dayRest)
+        assertTrue("by at most a tenth of the width: $opening", opening - dayRest <= tenth + 0.5f)
+        assertEquals("the page underneath does not slide", homeRest, restLeft("open day"), 0.5f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(dayRest, restLeft("day $otherDay"), 0.5f)
+
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("up").performClick()
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeBy(Motion.DETAIL_MILLIS * 3 / 4L)
+        val leaving = restLeft("day $otherDay")
+        assertTrue("the Day page has moved towards the end: $leaving vs $dayRest", leaving > dayRest)
+        assertTrue("by at most a tenth of the width: $leaving", leaving - dayRest <= tenth + 0.5f)
+        assertEquals("the page underneath does not slide", homeRest, restLeft("open day"), 0.5f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onNodeWithText("day $otherDay").assertDoesNotExist()
+    }
+
+    @Test
+    fun searchSlidesInTheSameWay() {
+        start()
+        rule.waitForIdle()
+        rule.onNodeWithText("open search").performClick()
+        rule.waitForIdle()
+        val searchRest = restLeft("search screen")
+        rule.onNodeWithText("search up").performClick()
+        rule.waitForIdle()
+
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("open search").performClick()
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeBy(Motion.DETAIL_MILLIS / 4L)
+        val opening = restLeft("search screen")
+        assertTrue("Search is to the end side of its rest: $opening vs $searchRest", opening > searchRest)
+        assertTrue("by at most a tenth of the width", opening - searchRest <= rootWidth() / SLIDE_FRACTION + 0.5f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(searchRest, restLeft("search screen"), 0.5f)
+    }
+
+    @Test
+    fun withAnimationsOffTheDayIsAtRestOnTheFirstFrame() {
+        start(animations = false)
+        rule.waitForIdle()
+        val dayRest = dayRestLeft()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("open day").performClick()
+        // The graph takes a frame or two to compose the new page; from the frame it exists it is at rest.
+        var frames = 0
+        while (rule.onAllNodesWithText("day $otherDay").fetchSemanticsNodes().isEmpty() && frames++ < MAX_FRAMES) {
+            rule.mainClock.advanceTimeByFrame()
         }
-        assertCrossfadesInPlace("open day", "day $otherDay", homeRest) {
-            rule.onNodeWithText("up").performClick()
-        }
+        assertEquals(dayRest, restLeft("day $otherDay"), 0.5f)
+        rule.mainClock.autoAdvance = true
     }
 
     private companion object {
+        const val SLIDE_FRACTION = 10f
+        const val MAX_FRAMES = 5
         const val DOUBLE_TAP_GAP_MILLIS = 40L
         const val BACKS_TO_CLOSE_SHEET = 3
         const val BACK_SETTLE_MILLIS = 500L

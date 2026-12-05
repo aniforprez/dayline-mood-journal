@@ -1,9 +1,5 @@
 package com.dayline.app.ui.navigation
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -50,7 +46,7 @@ import com.dayline.app.DeviceClock
 import com.dayline.app.R
 import com.dayline.app.shortcut.DeepLinkRequest
 import com.dayline.app.ui.calendar.CalendarRoute
-import com.dayline.app.ui.common.Motion
+import com.dayline.app.ui.common.rememberAnimationsEnabled
 import com.dayline.app.ui.day.DayRoute
 import com.dayline.app.ui.day.parseDateArgument
 import com.dayline.app.ui.editor.EditorDrawerState
@@ -220,6 +216,7 @@ fun NavGraph(
                 },
             ) { innerPadding ->
                 val layoutDirection = LocalLayoutDirection.current
+                val animationsEnabled = rememberAnimationsEnabled()
                 // On a tab the content draws under the bar, so the notch around the + button shows it and not the
                 // plain page: the host takes everything but the bottom padding, which each tab screen gets through
                 // LocalBottomBarPadding and adds to its own bottom content padding. Elsewhere the content stops
@@ -232,13 +229,13 @@ fun NavGraph(
                         startDestination = if (startOnboarding) Routes.ONBOARDING else Routes.HOME,
                         // consumeWindowInsets: the padding above already covers the system bars, so the Day screen
                         // (which handles the keyboard with imePadding) must not add it again.
-                        enterTransition = { pageEnter() },
-                        exitTransition = { pageExit() },
-                        popEnterTransition = { pageEnter() },
-                        popExitTransition = { pageExit() },
-                        // A Back swipe fades like a Back press; the defaults would scale.
-                        predictivePopEnterTransition = { pageEnter() },
-                        predictivePopExitTransition = { pageExit() },
+                        enterTransition = { pageEnter(pop = false, animate = animationsEnabled()) },
+                        exitTransition = { pageExit(pop = false, animate = animationsEnabled()) },
+                        popEnterTransition = { pageEnter(pop = true, animate = animationsEnabled()) },
+                        popExitTransition = { pageExit(pop = true, animate = animationsEnabled()) },
+                        // A Back swipe moves like a Back press; the defaults would scale.
+                        predictivePopEnterTransition = { pageEnter(pop = true, animate = animationsEnabled()) },
+                        predictivePopExitTransition = { pageExit(pop = true, animate = animationsEnabled()) },
                         modifier =
                             Modifier
                                 .padding(hostPadding)
@@ -296,12 +293,6 @@ fun NavGraph(
         }
     }
 }
-
-/** A page coming in: a plain fade, with no slide. */
-private fun pageEnter(): EnterTransition = fadeIn(Motion.spec(Motion.PAGE_MILLIS))
-
-/** A page going out: a plain fade, with no slide. */
-private fun pageExit(): ExitTransition = fadeOut(Motion.spec(Motion.PAGE_MILLIS))
 
 private fun NavBackStackEntry.isResumed(): Boolean = lifecycle.currentState == Lifecycle.State.RESUMED
 

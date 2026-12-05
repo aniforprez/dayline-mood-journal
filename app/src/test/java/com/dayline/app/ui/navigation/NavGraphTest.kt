@@ -33,6 +33,35 @@ class NavGraphTest {
     }
 
     @Test
+    fun tabsFadeIntoEachOther() {
+        assertEquals(PageMotion.FADE, pageMotion(Routes.HOME, Routes.CALENDAR, pop = false))
+        assertEquals(PageMotion.FADE, pageMotion(Routes.CALENDAR, Routes.HOME, pop = true))
+        assertEquals(PageMotion.FADE, pageMotion(Routes.MOOD, Routes.SETTINGS, pop = false))
+    }
+
+    @Test
+    fun aDetailPageSlidesInFromAnyPage() {
+        assertEquals(PageMotion.PUSH, pageMotion(Routes.HOME, Routes.DAY_PATTERN, pop = false))
+        assertEquals(PageMotion.PUSH, pageMotion(Routes.CALENDAR, Routes.DAY_PATTERN, pop = false))
+        assertEquals(PageMotion.PUSH, pageMotion(Routes.SEARCH, Routes.DAY_PATTERN, pop = false))
+        assertEquals(PageMotion.PUSH, pageMotion(Routes.HOME, Routes.SEARCH, pop = false))
+    }
+
+    @Test
+    fun goingBackFromADetailPageSlidesItOut() {
+        assertEquals(PageMotion.POP, pageMotion(Routes.DAY_PATTERN, Routes.HOME, pop = true))
+        assertEquals(PageMotion.POP, pageMotion(Routes.DAY_PATTERN, Routes.SEARCH, pop = true))
+        assertEquals(PageMotion.POP, pageMotion(Routes.SEARCH, Routes.HOME, pop = true))
+    }
+
+    @Test
+    fun onboardingAndUnknownRoutesFade() {
+        assertEquals(PageMotion.FADE, pageMotion(Routes.ONBOARDING, Routes.HOME, pop = false))
+        assertEquals(PageMotion.FADE, pageMotion(null, null, pop = false))
+        assertEquals(PageMotion.FADE, pageMotion(null, Routes.HOME, pop = true))
+    }
+
+    @Test
     fun parameterisedRoutesOfOtherDestinationsStayHidden() {
         assertFalse(showsBottomBar(Routes.DAY_PATTERN))
         assertFalse(showsBottomBar("${Routes.DAY}/{date}"))

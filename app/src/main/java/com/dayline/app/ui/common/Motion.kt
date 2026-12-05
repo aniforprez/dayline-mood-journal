@@ -24,6 +24,9 @@ object Motion {
     /** A page fading in or out when the screen changes, and the Calendar's selected day when it changes. */
     const val PAGE_MILLIS = 150
 
+    /** A detail page (a day, Search) fading and sliding in from the end side, or back out. */
+    const val DETAIL_MILLIS = 200
+
     /** The selected tab's indicator moving to the new tab. */
     const val TAB_MILLIS = 150
 

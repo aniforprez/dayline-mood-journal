@@ -928,6 +928,19 @@ Added 2026-12-05 at the user's request, after the new app icon (b71f985). It com
 
 ---
 
+### Task 14c: Nested pages slide in
+
+Added 2026-12-05 at the user's request. It follows 14a (14b isn't written yet) and refines Task 9f's plain page fade.
+
+- **Detail pages** are `Routes.DAY_PATTERN` and `Routes.SEARCH`. Opening one (from a tab, or Search to Day), the page fades in and slides in from the end side by a tenth of the container width (`slideIntoContainer(Start)`, so right-to-left mirrors); the page underneath only fades out.
+- Going back from one (Back, Up, or a Back swipe), the detail page fades out sliding a tenth of the width towards the end, and the page underneath fades in.
+- Every other change (tab switches, onboarding to Home) stays the plain `Motion.PAGE_MILLIS` fade.
+- Detail transitions use `Motion.DETAIL_MILLIS` (200 ms) for the fade and the slide, with `Motion.spec` easing. `pageMotion(initialRoute, targetRoute, pop)` in `NavGraph.kt` picks `FADE`, `PUSH` or `POP`. With animations off the page is just there.
+- Tests: `NavGraphTest` (`pageMotion`), `NavGraphUiTest` (the slide by hand-stepped clock, in and out, for Day and Search; at rest on the first frame with animations off).
+- Commit `feat: day and search slide in a little as they fade`
+
+---
+
 ### Task 15: Home screen widgets
 
 Added 2026-11-28 at the user's request. Since 2026-12-05 it comes after the shortcut task (14), whose deep links it reuses, and before the app lock (16). Five widgets, built with Jetpack Glance (`androidx.glance:glance-appwidget`, `glance-material3`; tests with `glance-appwidget-testing`).
