@@ -50,6 +50,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -89,6 +91,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.abs
 
@@ -493,6 +497,16 @@ private fun DaySwipe(
     val dragState = rememberDraggableState { dragged += it }
     val previousLabel = stringResource(R.string.home_previous_day)
     val nextLabel = stringResource(R.string.home_next_day)
+    // A region with actions but no label is never a TalkBack focus stop, so its actions could not be reached. The
+    // label is not a merge: each card inside stays a focus stop of its own.
+    val locale = LocalConfiguration.current.locales[0]
+    val dayLabel =
+        stringResource(
+            R.string.home_day_timeline,
+            remember(state.selectedDate, locale) {
+                DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(state.selectedDate)
+            },
+        )
     Box(
         modifier
             .testTag("homeDay")
@@ -513,6 +527,7 @@ private fun DaySwipe(
                     }
                 },
             ).semantics {
+                contentDescription = dayLabel
                 customActions =
                     listOfNotNull(
                         state.previousDay?.let { day ->

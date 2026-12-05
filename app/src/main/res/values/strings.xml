@@ -28,6 +28,8 @@
   <!-- Accessibility actions on Home's timeline: show the day before or after the one shown. -->
   <string name="home_previous_day">Previous day</string>
   <string name="home_next_day">Next day</string>
+  <!-- The label TalkBack reads for the day's timeline region, which carries those actions; %1$s is the full date. -->
+  <string name="home_day_timeline">%1$s timeline</string>
 
   <string name="search_field_label">Search entries</string>
   <string name="search_clear">Clear</string>

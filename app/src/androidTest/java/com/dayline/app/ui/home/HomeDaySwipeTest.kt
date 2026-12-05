@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -44,6 +45,9 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 /** Home shows one day of the week at a time: swipes, strip taps and the accessibility actions change it in place. */
 class HomeDaySwipeTest {
@@ -240,6 +244,27 @@ class HomeDaySwipeTest {
         performDayAction("Next day")
         assertEquals(listOf(tuesday, monday, tuesday, today), selections)
         rule.onNodeWithText(prompt).assertIsDisplayed()
+    }
+
+    /** "Tuesday, November 24, 2026 timeline": what TalkBack reads when it lands on the day's region. */
+    private fun timelineLabel(date: LocalDate) =
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault()).format(date) + " timeline"
+
+    @Test
+    fun theTimelineRegionHasADayLabelSoTalkBackCanFocusItAndItsChildrenStaySeparate() {
+        show(start = tuesday)
+        val region = rule.onNodeWithTag("homeDay")
+        region.assertContentDescriptionEquals(timelineLabel(tuesday))
+        assertEquals(listOf("Previous day", "Next day"), dayActions().map { it.label })
+        // Not merged: each card stays its own focus stop.
+        assertFalse(region.fetchSemanticsNode().config.isMergingSemanticsOfDescendants)
+        rule.onNodeWithText("Tuesday lunch").assertIsDisplayed()
+
+        performDayAction("Previous day")
+        region.assertContentDescriptionEquals(timelineLabel(monday))
+        performDayAction("Next day")
+        region.assertContentDescriptionEquals(timelineLabel(tuesday))
+        assertEquals(listOf(monday, tuesday), selections)
     }
 
     @Test
