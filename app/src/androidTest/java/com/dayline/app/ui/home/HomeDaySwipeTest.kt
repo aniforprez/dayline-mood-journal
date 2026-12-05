@@ -6,11 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -30,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.domain.DayOverview
 import com.dayline.app.ui.common.LocalAnimationsEnabled
-import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.TimelineActions
 import com.dayline.app.ui.settings.ColorTheme
@@ -49,7 +50,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-/** Home shows one day of the week at a time: swipes, strip taps and the accessibility actions change it in place. */
+/**
+ * Home pages through the week's days up to today: a drag slides the neighbouring day in beside it, strip taps and
+ * the accessibility actions move the pager, and the header follows the day it settles on.
+ */
 class HomeDaySwipeTest {
     @get:Rule
     val rule = createComposeRule()
@@ -89,6 +93,7 @@ class HomeDaySwipeTest {
             items = days[selected].orEmpty(),
             todayDate = today,
             selectedDate = selected,
+            itemsByDate = (0..2L).associate { monday.plusDays(it) to days[monday.plusDays(it)].orEmpty() },
         )
 
     private fun show(
@@ -133,7 +138,7 @@ class HomeDaySwipeTest {
     }
 
     @Test
-    fun aSwipeRightShowsYesterdayInPlace() {
+    fun aSwipeRightSlidesToYesterday() {
         show()
         headerText("Wednesday").assertIsDisplayed()
         rule.onNodeWithText("Morning walk").assertIsDisplayed()
@@ -285,34 +290,138 @@ class HomeDaySwipeTest {
         headerText("Tuesday").assertIsDisplayed()
     }
 
-    @Test
-    fun theDayCrossfadesInPlace() {
-        show()
-        rule.mainClock.autoAdvance = false
-        rule.onAllNodesWithTag("weekDay")[1].performClick()
-        rule.mainClock.advanceTimeByFrame()
-        rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS / 2L)
-        // Half way, both days are there, one fading out and the other in, in the same place.
-        assertEquals(1, rule.onAllNodesWithText("Morning walk").fetchSemanticsNodes().size)
-        assertEquals(1, rule.onAllNodesWithText("Tuesday lunch").fetchSemanticsNodes().size)
-        val outgoing = rule.onNodeWithText("Morning walk").fetchSemanticsNode().boundsInRoot
-        val incoming = rule.onNodeWithText("Tuesday lunch").fetchSemanticsNode().boundsInRoot
-        assertEquals(outgoing.left, incoming.left, 1f)
-        rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS.toLong())
-        rule.mainClock.autoAdvance = true
+    private fun bounds(text: String) = rule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+
+    private fun exists(text: String) =
+        rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * Drags the day sideways by [share] of its width, slowly, and holds still before letting go, so the release has
+     * no speed and only the distance counts. With [release] false the finger stays down.
+     */
+    private fun slowDrag(
+        share: Float,
+        release: Boolean = true,
+    ) {
+        rule.onNodeWithTag("homeDay").performTouchInput {
+            down(center)
+            repeat(DRAG_STEPS) {
+                advanceEventTime(DRAG_STEP_MILLIS)
+                moveBy(Offset(width * share / DRAG_STEPS, 0f))
+            }
+            if (release) {
+                advanceEventTime(HOLD_MILLIS)
+                up()
+            }
+        }
         rule.waitForIdle()
+    }
+
+    @Test
+    fun aPartialDragShowsBothDaysSideBySideAndAShortOneSnapsBack() {
+        show()
+        slowDrag(0.3f, release = false)
+
+        // Yesterday slides in from the left, beside today, with its content already there.
+        rule.onNodeWithText("Tuesday lunch").assertIsDisplayed()
+        rule.onNodeWithText("Morning walk").assertIsDisplayed()
+        val yesterday = bounds("Tuesday lunch")
+        val today = bounds("Morning walk")
+        assertTrue("$yesterday is left of $today", yesterday.right <= today.left)
+        // Only today's page asks how you feel.
+        assertEquals(1, rule.onAllNodesWithText(prompt).fetchSemanticsNodes().size)
+        assertTrue(bounds(prompt).left >= yesterday.right)
+        // The header and the strip wait for the pager to settle.
+        assertTrue(selections.isEmpty())
+        headerText("Wednesday").assertIsDisplayed()
+        rule.onAllNodesWithTag("weekDay")[2].assertIsSelected()
+
+        rule.onNodeWithTag("homeDay").performTouchInput {
+            advanceEventTime(HOLD_MILLIS)
+            up()
+        }
+        rule.waitForIdle()
+
+        assertTrue(selections.isEmpty())
+        // The pager may keep the page it just showed, off screen.
+        rule.onNodeWithText("Tuesday lunch").assertIsNotDisplayed()
+        rule.onNodeWithText("Morning walk").assertIsDisplayed()
+        headerText("Wednesday").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSlowDragPastHalfSnapsToTheNeighbour() {
+        show()
+        slowDrag(0.6f)
+        assertEquals(listOf(tuesday), selections)
+        rule.onNodeWithText("Tuesday lunch").assertIsDisplayed()
         rule.onNodeWithText("Morning walk").assertDoesNotExist()
+        headerText("Tuesday").assertIsDisplayed()
+        rule.onAllNodesWithTag("weekDay")[1].assertIsSelected()
+    }
+
+    @Test
+    fun aShortFlingSnapsToTheNeighbour() {
+        show()
+        rule.onNodeWithTag("homeDay").performTouchInput {
+            swipe(center, center.copy(x = center.x + width * 0.2f), FLING_MILLIS)
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(tuesday), selections)
         rule.onNodeWithText("Tuesday lunch").assertIsDisplayed()
     }
 
     @Test
-    fun withAnimationsOffTheDayChangesAtOnce() {
+    fun aStripTapSeveralDaysAwaySlidesPastTheDaysBetweenAndTheHeaderChangesOnceSettled() {
+        show()
+        rule.mainClock.autoAdvance = false
+        rule.onAllNodesWithTag("weekDay")[0].performClick()
+        var sawTuesday = false
+        var headerChangedEarly = false
+        repeat(SLIDE_FRAMES) {
+            rule.mainClock.advanceTimeByFrame()
+            sawTuesday = sawTuesday || exists("Tuesday lunch")
+            // Until Monday's page is the only one left, the header still shows Wednesday.
+            val settled = !exists("Tuesday lunch") && !exists("Morning walk")
+            if (!settled && !exists("Wednesday")) headerChangedEarly = true
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+
+        assertEquals(listOf(monday), selections)
+        assertTrue("Tuesday's page slides past on the way", sawTuesday)
+        assertFalse("the header waits for the pager to settle", headerChangedEarly)
+        headerText("Monday").assertIsDisplayed()
+        rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
+        rule.onAllNodesWithTag("weekDay")[0].assertIsSelected()
+    }
+
+    @Test
+    fun withAnimationsOffAStripTapJumpsToTheDay() {
         show(animations = false)
         rule.mainClock.autoAdvance = false
-        rule.onAllNodesWithTag("weekDay")[1].performClick()
-        rule.mainClock.advanceTimeByFrame()
-        assertFalse(rule.onAllNodesWithText("Morning walk").fetchSemanticsNodes().isNotEmpty())
-        rule.onNodeWithText("Tuesday lunch").assertIsDisplayed()
-        headerText("Tuesday").assertIsDisplayed()
+        rule.onAllNodesWithTag("weekDay")[0].performClick()
+        var sawTuesday = false
+        repeat(JUMP_FRAMES) {
+            rule.mainClock.advanceTimeByFrame()
+            sawTuesday = sawTuesday || exists("Tuesday lunch")
+        }
+        assertFalse("nothing slides past", sawTuesday)
+        rule.onNodeWithText("Morning walk").assertDoesNotExist()
+        rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
+        headerText("Monday").assertIsDisplayed()
+    }
+
+    private companion object {
+        const val DRAG_STEPS = 10
+        const val DRAG_STEP_MILLIS = 50L
+        const val HOLD_MILLIS = 300L
+        const val FLING_MILLIS = 60L
+
+        /** Frames enough to see a slide over two pages begin and end. */
+        const val SLIDE_FRAMES = 60
+
+        /** Frames for a jump: the tap's recomposition, the scroll, and its layout. */
+        const val JUMP_FRAMES = 3
     }
 }

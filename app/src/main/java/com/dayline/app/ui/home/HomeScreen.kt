@@ -1,15 +1,5 @@
 package com.dayline.app.ui.home
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -37,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +44,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -62,7 +52,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -74,7 +63,6 @@ import com.dayline.app.services
 import com.dayline.app.ui.calendar.firstDay
 import com.dayline.app.ui.common.CenteredRemainder
 import com.dayline.app.ui.common.DateHeader
-import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.common.rememberAnimationsEnabled
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
@@ -89,12 +77,12 @@ import com.dayline.app.ui.settings.TimelineOrder
 import com.dayline.app.ui.theme.Spacing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import kotlin.math.abs
 
 private val ScreenPadding = Spacing.Md
 
@@ -173,10 +161,11 @@ private fun rememberHomeViewModelFactory(): ViewModelProvider.Factory {
  * screen (a short screen, landscape, a large font): then they are the first item of the list. Oldest first, the
  * list opens at the bottom, on the now node; newest first, at the top.
  *
- * Home shows the [HomeUi.selectedDate], a day of the strip's week up to today. A tap on a strip day, a horizontal
- * swipe on the timeline (towards the end side goes back a day) or the "Previous day" / "Next day" accessibility
- * actions call [onSelectDay], only ever with a day that can be selected. The day's header and timeline cross-fade in
- * place; only today asks "How are you feeling now?".
+ * Home pages through the strip's week up to today and shows the [HomeUi.selectedDate]. A drag slides the
+ * neighbouring day in beside it (towards the end side goes back a day) and reports the day the pager settles on; a
+ * tap on a strip day or the "Previous day" / "Next day" accessibility actions call [onSelectDay], only ever with a
+ * day that can be selected, and the pager slides to the new selection. Only today's page asks "How are you feeling
+ * now?".
  */
 @Suppress("LongParameterList", "UnstableCollections") // Stateless content; the pending list holds a few items.
 @Composable
@@ -201,19 +190,16 @@ fun HomeContent(
     BoxWithConstraints(modifier.fillMaxSize()) {
         var headerHeight by remember { mutableIntStateOf(0) }
         val pinHeader = headerHeight <= with(LocalDensity.current) { (maxHeight * FIXED_HEADER_MAX_SHARE).roundToPx() }
-        // Given the day it is drawn for: in the list, a day that is fading out keeps its own header.
+        // Given the day it is drawn for: in the list, each day's page has its own header.
         val header: @Composable (HomeUi) -> Unit = { day ->
             HomeHeader(day, onSelectDay, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
         }
-        Column(Modifier.fillMaxSize()) {
-            if (pinHeader) header(state)
-            DaySwipe(state, onSelectDay, Modifier.weight(1f).fillMaxWidth()) {
-                if (state.loaded) {
-                    DayFade(state, Modifier.fillMaxSize(), contentKey = { it.selectedDate }) { day ->
-                        HomeDay(day, pinHeader, header, timeFormat, actions, onCheckIn)
-                    }
-                }
+        if (state.loaded) {
+            DayPager(state, onSelectDay, pinHeader, header, Modifier.fillMaxSize()) { day ->
+                HomeDay(day, pinHeader, header, timeFormat, actions, onCheckIn)
             }
+        } else if (pinHeader) {
+            header(state)
         }
         // Floats over the list, so a bar never changes the list's size or scroll; the gap starts at the bar's top.
         SnackbarHost(
@@ -318,7 +304,7 @@ private fun EmptyHome(
     }
 }
 
-/** The selected day's date, which cross-fades when the day changes, beside the search button, and the week strip. */
+/** The selected day's date beside the search button, and the week strip. */
 @Composable
 private fun HomeHeader(
     state: HomeUi,
@@ -333,9 +319,11 @@ private fun HomeHeader(
             horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DayFade(state.selectedDate, Modifier.weight(1f)) { date ->
-                DateHeader(date = date, isToday = date == state.todayDate)
-            }
+            DateHeader(
+                date = state.selectedDate,
+                isToday = state.showsNowPrompt,
+                modifier = Modifier.weight(1f),
+            )
             IconButton(onClick = onSearch, Modifier.size(SearchButtonSize)) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.home_search))
             }
@@ -472,29 +460,71 @@ private fun EmptyState(
     }
 }
 
-/** How far a swipe must go, or how fast it must be let go, to change the day. */
-private val SwipeDistance = 56.dp
-private val SwipeVelocity = 600.dp // per second
-
 /**
- * The day's area. A horizontal swipe changes the day: towards the end side (right, in left-to-right) goes back a
- * day, towards the start side forward; past the first day of the week or today it does nothing. It only starts once
- * the finger has moved sideways past the touch slop, so the timeline's vertical scroll keeps everything else. The
- * same moves are the "Previous day" and "Next day" accessibility actions; the strip's days are TalkBack's other way.
+ * The week's days up to today as pages, in date order (mirrored right-to-left): a drag slides the neighbouring day in
+ * beside the current one, with its content, and the pager snaps to a day when let go; there is no page before the
+ * first day of the week or after today. [HomeUi.selectedDate] stays the one selection: the day the pager settles on
+ * is reported through [onSelectDay], and when the selection changes elsewhere (the strip, an accessibility action,
+ * midnight, restored state) the pager slides to it, or jumps with animations off. The pinned [header] shows the
+ * settled day, so it changes when the pager settles, not mid-drag. Each page is [page] for its day, with its own
+ * scroll state.
  */
 @Composable
-private fun DaySwipe(
+private fun DayPager(
+    state: HomeUi,
+    onSelectDay: (LocalDate) -> Unit,
+    pinHeader: Boolean,
+    header: @Composable (HomeUi) -> Unit,
+    modifier: Modifier = Modifier,
+    page: @Composable (HomeUi) -> Unit,
+) {
+    val days = state.selectableDays
+    val selectedPage = days.indexOf(state.selectedDate).coerceAtLeast(0)
+    val pagerState = rememberPagerState(initialPage = selectedPage) { days.size }
+    val animationsEnabled = rememberAnimationsEnabled()
+    LaunchedEffect(pagerState, selectedPage) {
+        // Already there: the pager itself settled on it.
+        if (pagerState.currentPage == selectedPage) return@LaunchedEffect
+        if (animationsEnabled()) pagerState.animateScrollToPage(selectedPage) else pagerState.scrollToPage(selectedPage)
+    }
+    val current by rememberUpdatedState(state)
+    val select by rememberUpdatedState(onSelectDay)
+    LaunchedEffect(pagerState) {
+        // Only at rest: a drag and the fling after it are two scrolls, and the page between them is not settled yet.
+        // A move towards the selection ends on the selected day, so it reports nothing.
+        snapshotFlow { pagerState.settledPage.takeUnless { pagerState.isScrollInProgress } }
+            .filterNotNull()
+            .collect { settled ->
+                val day = current.selectableDays.getOrNull(settled)
+                if (day != null && day != current.selectedDate) select(day)
+            }
+    }
+    val settledDay = days.getOrElse(pagerState.settledPage) { state.selectedDate }
+    Column(modifier) {
+        if (pinHeader) header(state.forDay(settledDay))
+        DayRegion(state, onSelectDay, Modifier.weight(1f).fillMaxWidth()) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                key = { days[it].toEpochDay() },
+            ) { index ->
+                page(state.forDay(days[index]))
+            }
+        }
+    }
+}
+
+/**
+ * The day's area, labelled with the selected day so TalkBack can stop on it and reach its "Previous day" and "Next
+ * day" actions, which call [onSelectDay]; the strip's days are TalkBack's other way.
+ */
+@Composable
+private fun DayRegion(
     state: HomeUi,
     onSelectDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val density = LocalDensity.current
-    val current by rememberUpdatedState(state)
-    val select by rememberUpdatedState(onSelectDay)
-    var dragged by remember { mutableFloatStateOf(0f) }
-    val dragState = rememberDraggableState { dragged += it }
     val previousLabel = stringResource(R.string.home_previous_day)
     val nextLabel = stringResource(R.string.home_next_day)
     // A region with actions but no label is never a TalkBack focus stop, so its actions could not be reached. The
@@ -508,73 +538,25 @@ private fun DaySwipe(
             },
         )
     Box(
-        modifier
-            .testTag("homeDay")
-            .draggable(
-                state = dragState,
-                orientation = Orientation.Horizontal,
-                onDragStarted = { dragged = 0f },
-                onDragStopped = { velocity ->
-                    val distance = dragged
-                    val far =
-                        with(density) {
-                            abs(distance) >= SwipeDistance.toPx() ||
-                                (abs(velocity) >= SwipeVelocity.toPx() && distance * velocity > 0)
+        modifier.testTag("homeDay").semantics {
+            contentDescription = dayLabel
+            customActions =
+                listOfNotNull(
+                    state.previousDay?.let { day ->
+                        CustomAccessibilityAction(previousLabel) {
+                            onSelectDay(day)
+                            true
                         }
-                    if (far) {
-                        val back = (distance > 0) != rtl
-                        (if (back) current.previousDay else current.nextDay)?.let(select)
-                    }
-                },
-            ).semantics {
-                contentDescription = dayLabel
-                customActions =
-                    listOfNotNull(
-                        state.previousDay?.let { day ->
-                            CustomAccessibilityAction(previousLabel) {
-                                onSelectDay(day)
-                                true
-                            }
-                        },
-                        state.nextDay?.let { day ->
-                            CustomAccessibilityAction(nextLabel) {
-                                onSelectDay(day)
-                                true
-                            }
-                        },
-                    )
-            },
+                    },
+                    state.nextDay?.let { day ->
+                        CustomAccessibilityAction(nextLabel) {
+                            onSelectDay(day)
+                            true
+                        }
+                    },
+                )
+        },
     ) {
         content()
-    }
-}
-
-/**
- * Shows [target], cross-fading in place ([Motion.PAGE_MILLIS], like the Calendar's selected day) when its
- * [contentKey] changes; a change with the same key stays in place. With animations off it changes at once.
- */
-@Composable
-private fun <T> DayFade(
-    target: T,
-    modifier: Modifier = Modifier,
-    contentKey: (T) -> Any? = { it },
-    content: @Composable (T) -> Unit,
-) {
-    val animationsEnabled = rememberAnimationsEnabled()
-    AnimatedContent(
-        targetState = target,
-        modifier = modifier,
-        transitionSpec = {
-            if (animationsEnabled()) {
-                fadeIn(Motion.spec(Motion.PAGE_MILLIS)) togetherWith fadeOut(Motion.spec(Motion.PAGE_MILLIS))
-            } else {
-                EnterTransition.None togetherWith ExitTransition.None
-            }
-        },
-        contentKey = contentKey,
-        label = "homeDay",
-    ) { shown ->
-        // With animations off the day that is leaving is not drawn at all, not even for the frame it takes to go.
-        if (animationsEnabled() || transition.targetState == EnterExitState.Visible) content(shown)
     }
 }

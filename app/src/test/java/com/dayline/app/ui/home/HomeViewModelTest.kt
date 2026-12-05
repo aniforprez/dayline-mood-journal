@@ -341,6 +341,69 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun itemsByDateHoldsEachSelectableDaysTimelineAndNothingForTheFuture() =
+        runBlocking {
+            val wednesday = monday.plusDays(2)
+            val t = LocalTime.of(8, 0)
+            repo.addEntry(monday, t, "first day")
+            repo.addCheckin(monday, LocalTime.of(9, 0), 4)
+            repo.addEntry(wednesday, t, "today")
+            repo.addEntry(wednesday.plusDays(1), t, "future")
+            repo.addCheckin(wednesday.plusDays(2), t, 5)
+            val vm = main.track(HomeViewModel(repo, clock(day = wednesday)))
+            collect(vm)
+
+            val ui = vm.awaitState { it.loaded && it.itemsByDate[monday]?.size == 2 }
+
+            assertEquals(listOf(monday, monday.plusDays(1), wednesday), ui.itemsByDate.keys.sorted())
+            assertEquals(listOf("e1", "c1"), ui.itemsByDate.getValue(monday).map { it.key })
+            assertTrue(ui.itemsByDate.getValue(monday.plusDays(1)).isEmpty())
+            assertEquals(listOf("e2"), ui.itemsByDate.getValue(wednesday).map { it.key })
+            // The selected day's timeline is the same as its entry in the map.
+            assertEquals(ui.itemsByDate.getValue(wednesday), ui.items)
+        }
+
+    @Test
+    fun itemsByDateFollowsAnEntryOrCheckInOnADayThatIsNotSelected() =
+        runBlocking {
+            val wednesday = monday.plusDays(2)
+            val vm = main.track(HomeViewModel(repo, clock(day = wednesday)))
+            collect(vm)
+            vm.awaitState { it.loaded }
+
+            repo.addEntry(monday, LocalTime.of(8, 0), "first day")
+            val withEntry = vm.awaitState { it.itemsByDate[monday]?.size == 1 }
+            assertEquals(wednesday, withEntry.selectedDate)
+
+            repo.addCheckin(monday.plusDays(1), LocalTime.of(9, 0), 3)
+            val ui = vm.awaitState { it.itemsByDate[monday.plusDays(1)]?.size == 1 }
+            assertEquals(listOf("c1"), ui.itemsByDate.getValue(monday.plusDays(1)).map { it.key })
+            assertTrue(ui.items.isEmpty())
+        }
+
+    @Test
+    fun itemsByDateFollowsTheWeekAcrossMidnight() =
+        runBlocking {
+            val saturday = monday.plusDays(5)
+            val sunday = monday.plusDays(6)
+            val nextMonday = sunday.plusDays(1)
+            repo.addEntry(monday, LocalTime.of(8, 0), "first day")
+            repo.addEntry(nextMonday, LocalTime.of(1, 0), "after midnight")
+            val vm = main.track(HomeViewModel(repo, clock(day = saturday), firstDay = flowOf(DayOfWeek.MONDAY)))
+            collect(vm)
+            val before = vm.awaitState { it.loaded && it.itemsByDate[monday]?.size == 1 }
+            assertEquals((0..5L).map { monday.plusDays(it) }, before.itemsByDate.keys.sorted())
+
+            advance(4.hours + 1.seconds) // Sunday: the same week, one more day
+            val onSunday = vm.awaitState { it.todayDate == sunday }
+            assertEquals((0..6L).map { monday.plusDays(it) }, onSunday.itemsByDate.keys.sorted())
+
+            advance(24.hours) // the next Monday: a new week, only today
+            val ui = vm.awaitState { it.todayDate == nextMonday && it.itemsByDate[nextMonday]?.size == 1 }
+            assertEquals(listOf(nextMonday), ui.itemsByDate.keys.toList())
+        }
+
+    @Test
     fun selectingAFutureDayOrADayOutsideTheWeekIsIgnored() =
         runBlocking {
             val wednesday = monday.plusDays(2)

@@ -55,6 +55,11 @@ data class HomeUi(
     val loaded: Boolean = true,
     /** The day Home shows: a day of [week], never after [todayDate]. */
     val selectedDate: LocalDate = todayDate,
+    /**
+     * Each day of [week] up to [todayDate] and its timeline, in [order], so a day's page shows its content as soon as
+     * it slides in. No future day is in it.
+     */
+    val itemsByDate: Map<LocalDate, List<DayItem>> = mapOf(selectedDate to items),
 ) {
     /** "How are you feeling now?" is only asked on today. */
     val showsNowPrompt: Boolean get() = selectedDate == todayDate
@@ -65,8 +70,15 @@ data class HomeUi(
     /** The day after [selectedDate], when it is not after today; null on today. */
     val nextDay: LocalDate? get() = selectedDate.plusDays(1).takeIf { selectable(it) }
 
+    /** The days of [week] up to today, in order: Home's pages. */
+    val selectableDays: List<LocalDate> get() = week.map { it.date }.filter { !it.isAfter(todayDate) }
+
     /** A day of [week] up to today. */
     fun selectable(date: LocalDate): Boolean = !date.isAfter(todayDate) && week.any { it.date == date }
+
+    /** This state as it is for [date]'s page: that day selected, with its own timeline from [itemsByDate]. */
+    fun forDay(date: LocalDate): HomeUi =
+        if (date == selectedDate) this else copy(selectedDate = date, items = itemsByDate[date].orEmpty())
 }
 
 /**
@@ -224,17 +236,22 @@ class HomeViewModel(
                     )
                 }
             }
+        val itemsByDate =
+            week.filterNot { it.isFuture }.associate { day ->
+                day.date to
+                    TimelineBuilder.build(
+                        entriesByDate[day.date].orEmpty(),
+                        checkinsByDate[day.date].orEmpty(),
+                        data.order,
+                    )
+            }
         return HomeUi(
             week = week,
-            items =
-                TimelineBuilder.build(
-                    entriesByDate[selected].orEmpty(),
-                    checkinsByDate[selected].orEmpty(),
-                    data.order,
-                ),
+            items = itemsByDate[selected].orEmpty(),
             todayDate = today,
             order = data.order,
             selectedDate = selected,
+            itemsByDate = itemsByDate,
         )
     }
 
