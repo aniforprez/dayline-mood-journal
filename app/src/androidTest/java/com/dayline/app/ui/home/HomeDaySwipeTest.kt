@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.domain.DayOverview
 import com.dayline.app.ui.common.LocalAnimationsEnabled
+import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.TimelineActions
 import com.dayline.app.ui.settings.ColorTheme
@@ -407,28 +408,117 @@ class HomeDaySwipeTest {
     }
 
     @Test
-    fun aStripTapSeveralDaysAwaySlidesPastTheDaysBetweenAndTheHeaderChangesOnceSettled() {
+    fun aStripTapSeveralDaysAwaySlidesPastTheDaysBetweenAndTheHeaderSwitchesAtTheStart() {
         show()
         rule.mainClock.autoAdvance = false
         rule.onAllNodesWithTag("weekDay")[0].performClick()
+        repeat(START_FRAMES) { rule.mainClock.advanceTimeByFrame() }
+        // The slide has only just begun: today is still on screen, but the header and strip are on Monday.
+        rule.onNodeWithText("Morning walk").assertIsDisplayed()
+        assertTrue("the header shows the target day", exists("Monday"))
+        rule.onAllNodesWithTag("weekDay")[0].assertIsSelected()
         var sawTuesday = false
-        var headerChangedEarly = false
         repeat(SLIDE_FRAMES) {
             rule.mainClock.advanceTimeByFrame()
             sawTuesday = sawTuesday || exists("Tuesday lunch")
-            // Until Monday's page is the only one left, the header still shows Wednesday.
-            val settled = !exists("Tuesday lunch") && !exists("Morning walk")
-            if (!settled && !exists("Wednesday")) headerChangedEarly = true
+            // Tuesday's page slides past, but the header never shows it.
+            assertFalse("the header stays on the target", exists("Tuesday"))
         }
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
 
         assertEquals(listOf(monday), selections)
         assertTrue("Tuesday's page slides past on the way", sawTuesday)
-        assertFalse("the header waits for the pager to settle", headerChangedEarly)
         headerText("Monday").assertIsDisplayed()
         rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
         rule.onAllNodesWithTag("weekDay")[0].assertIsSelected()
+    }
+
+    @Test
+    fun afterADragPastHalfTheHeaderSwitchesAsTheFingerLiftsBeforeTheSnapEnds() {
+        show()
+        rule.mainClock.autoAdvance = false
+        slowDrag(0.6f, release = false)
+        repeat(START_FRAMES) { rule.mainClock.advanceTimeByFrame() }
+        // Past half, but the finger is still down: nothing changes yet.
+        headerText("Wednesday").assertIsDisplayed()
+        rule.onAllNodesWithTag("weekDay")[2].assertIsSelected()
+
+        rule.onNodeWithTag("homeDay").performTouchInput {
+            advanceEventTime(HOLD_MILLIS)
+            up()
+        }
+        repeat(START_FRAMES) { rule.mainClock.advanceTimeByFrame() }
+        // The pager is still on its way (today's page is still in view, nothing reported), the header is not.
+        rule.onNodeWithText("Morning walk").assertIsDisplayed()
+        assertTrue(selections.isEmpty())
+        assertTrue("the header shows the day the pager heads for", exists("Tuesday"))
+        rule.onAllNodesWithTag("weekDay")[1].assertIsSelected()
+
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf(tuesday), selections)
+        headerText("Tuesday").assertIsDisplayed()
+        assertFalse(exists("Wednesday"))
+    }
+
+    @Test
+    fun afterAShortFlingTheHeaderSwitchesAsTheFingerLiftsWhileTheFlingCarriesTheDayIn() {
+        show()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("homeDay").performTouchInput {
+            down(center)
+            repeat(FLING_STEPS) {
+                advanceEventTime(FLING_MILLIS / FLING_STEPS)
+                moveBy(Offset(width * 0.2f / FLING_STEPS, 0f))
+            }
+            // Let go while moving: a fling. (A pause before lifting would leave no speed, and it would snap back.)
+            up()
+        }
+        var frames = 0
+        advanceUntil { exists("Tuesday").also { if (!it) frames++ } }
+        // Today's page is still in view and nothing is reported yet, but the header and strip are already on Tuesday.
+        rule.onNodeWithText("Morning walk").assertIsDisplayed()
+        assertTrue(selections.isEmpty())
+        assertTrue("switched $frames frames after the lift", frames <= START_FRAMES)
+        rule.onAllNodesWithTag("weekDay")[1].assertIsSelected()
+
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf(tuesday), selections)
+        headerText("Tuesday").assertIsDisplayed()
+    }
+
+    @Test
+    fun aShortDragThatSnapsBackKeepsTheDayInTheHeaderThroughout() {
+        show()
+        rule.mainClock.autoAdvance = false
+        slowDrag(0.3f)
+        repeat(SLIDE_FRAMES) {
+            rule.mainClock.advanceTimeByFrame()
+            assertFalse("the header never shows Tuesday", exists("Tuesday"))
+            rule.onAllNodesWithTag("weekDay")[2].assertIsSelected()
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue(selections.isEmpty())
+        headerText("Wednesday").assertIsDisplayed()
+    }
+
+    @Test
+    fun theHeaderDateCrossfades() {
+        show()
+        rule.mainClock.autoAdvance = false
+        rule.onAllNodesWithTag("weekDay")[1].performClick()
+        advanceUntil { exists("Tuesday") }
+        rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS / 2L)
+        // Half way through the fade, both dates are there.
+        assertTrue(exists("Tuesday") && exists("Wednesday"))
+        rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS.toLong())
+        assertFalse(exists("Wednesday"))
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        headerText("Tuesday").assertIsDisplayed()
     }
 
     @Test
@@ -445,6 +535,7 @@ class HomeDaySwipeTest {
         rule.onNodeWithText("Morning walk").assertDoesNotExist()
         rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
         headerText("Monday").assertIsDisplayed()
+        assertFalse("no fade: the old date is gone at once", exists("Wednesday"))
     }
 
     /** Advances frames until [condition] holds; fails after [SLIDE_FRAMES]. */
@@ -586,11 +677,15 @@ class HomeDaySwipeTest {
         const val DRAG_STEP_MILLIS = 50L
         const val HOLD_MILLIS = 300L
         const val FLING_MILLIS = 60L
+        const val FLING_STEPS = 4
 
         /** Frames enough to see a slide over two pages begin and end. */
         const val SLIDE_FRAMES = 60
 
         /** Frames for a jump: the tap's recomposition, the scroll, and its layout. */
         const val JUMP_FRAMES = 3
+
+        /** Frames for a tap or a lift to reach the header: the recomposition, the slide's start, and its layout. */
+        const val START_FRAMES = 3
     }
 }

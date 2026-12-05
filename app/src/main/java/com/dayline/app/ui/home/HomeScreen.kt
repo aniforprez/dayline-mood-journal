@@ -1,5 +1,7 @@
 package com.dayline.app.ui.home
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +66,7 @@ import com.dayline.app.services
 import com.dayline.app.ui.calendar.firstDay
 import com.dayline.app.ui.common.CenteredRemainder
 import com.dayline.app.ui.common.DateHeader
+import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.common.rememberAnimationsEnabled
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
@@ -306,7 +309,10 @@ private fun EmptyHome(
     }
 }
 
-/** The selected day's date beside the search button, and the week strip. */
+/**
+ * The selected day's date beside the search button, and the week strip. The date cross-fades when it changes
+ * ([Motion.PAGE_MILLIS]); with animations off it changes at once.
+ */
 @Composable
 private fun HomeHeader(
     state: HomeUi,
@@ -321,11 +327,17 @@ private fun HomeHeader(
             horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DateHeader(
-                date = state.selectedDate,
-                isToday = state.showsNowPrompt,
-                modifier = Modifier.weight(1f),
-            )
+            val animationsEnabled = rememberAnimationsEnabled()
+            if (animationsEnabled()) {
+                Crossfade(
+                    targetState = state.selectedDate,
+                    modifier = Modifier.weight(1f),
+                    animationSpec = Motion.spec(Motion.PAGE_MILLIS),
+                    label = "homeDate",
+                ) { date -> DateHeader(date = date, isToday = date == state.todayDate) }
+            } else {
+                DateHeader(date = state.selectedDate, isToday = state.showsNowPrompt, modifier = Modifier.weight(1f))
+            }
             IconButton(onClick = onSearch, Modifier.size(SearchButtonSize)) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.home_search))
             }
@@ -467,9 +479,9 @@ private fun EmptyState(
  * beside the current one, with its content, and the pager snaps to a day when let go; there is no page before the
  * first day of the week or after today. [HomeUi.selectedDate] stays the one selection: the day the pager settles on
  * is reported through [onSelectDay], and when the selection changes elsewhere (the strip, an accessibility action,
- * midnight, restored state) the pager slides to it, or jumps with animations off. The pinned [header] shows the
- * settled day, so it changes when the pager settles, not mid-drag. Each page is [page] for its day, with its own
- * scroll state.
+ * midnight, restored state) the pager slides to it, or jumps with animations off. The pinned [header] shows the day
+ * the pager is heading for: never changed mid-drag, it switches as the finger lifts or a slide starts. Each page is
+ * [page] for its day, with its own scroll state.
  */
 @Composable
 private fun DayPager(
@@ -503,9 +515,17 @@ private fun DayPager(
                 if (day != null && day != current.selectedDate) select(day)
             }
     }
-    val settledDay = days.getOrElse(pagerState.settledPage) { state.selectedDate }
+    // The day the header and strip show: never changed mid-drag; once the finger lifts, the day the pager heads for
+    // (a fling's target, a strip tap's or a retargeted slide's), well before the snap ends.
+    var shownDay by remember { mutableStateOf(state.selectedDate) }
+    val dragged = pagerState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.targetPage.takeUnless { dragged.value } }
+            .filterNotNull()
+            .collect { target -> current.selectableDays.getOrNull(target)?.let { shownDay = it } }
+    }
     Column(modifier) {
-        if (pinHeader) header(state.forDay(settledDay))
+        if (pinHeader) header(state.forDay(shownDay))
         DayRegion(state, onSelectDay, Modifier.weight(1f).fillMaxWidth()) {
             HorizontalPager(
                 state = pagerState,
