@@ -6,7 +6,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.ktlint)
-    alias(libs.plugins.detekt)
 }
 
 android {
@@ -82,21 +81,11 @@ ktlint {
     android.set(true)
 }
 
-detekt {
-    buildUponDefaultConfig = true
-    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-    source.setFrom("src/main/java", "src/test/java", "src/androidTest/java")
-}
-
 // detekt 1.23 embeds a Kotlin 2.0 compiler that throws when running on JDK 25+ (it cannot parse the
-// "25.0.x" version string). So the plugin's in-daemon detekt tasks are disabled and `detekt` instead runs the
-// detekt CLI in a separate JVM on an already-installed JDK 22 (found via toolchain detection; never downloaded).
+// "25.0.x" version string). So there is no detekt Gradle plugin: `detekt` runs the detekt CLI in a separate JVM
+// on an already-installed JDK 22 (found via toolchain detection; never downloaded).
 // Remove this once detekt supports JDK 25.
 val detektCli = configurations.create("detektCli")
-
-tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
-    enabled = false
-}
 
 val detektCliRun =
     tasks.register<JavaExec>("detektCli") {
@@ -123,8 +112,15 @@ val detektCliRun =
         )
     }
 
-tasks.named("detekt") {
+tasks.register("detekt") {
+    group = "verification"
+    description = "Runs detekt."
     dependsOn(detektCliRun)
+}
+
+// The detekt plugin used to hook itself into `check`.
+tasks.named("check") {
+    dependsOn("detekt")
 }
 
 dependencies {
