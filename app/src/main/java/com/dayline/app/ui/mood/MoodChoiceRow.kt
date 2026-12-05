@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private val MinTouchTarget = 48.dp
@@ -26,13 +27,15 @@ private val ChoiceFaceSize = 30.dp
 
 /**
  * The five moods as a radio group of faces, each at least 48dp. [selected] is the highlighted level, if any.
- * [descriptionFor] turns a mood name into the accessibility label, for example "New check-in: Good".
+ * [descriptionFor] turns a mood name into the accessibility label, for example "New check-in: Good". [faceSize] is
+ * the faces' size; the mood drawer uses larger faces than the editor.
  */
 @Composable
 fun MoodChoiceRow(
     selected: Int?,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    faceSize: Dp = ChoiceFaceSize,
     descriptionFor: @Composable (String) -> String = { it },
 ) {
     val selectedColor = MaterialTheme.colorScheme.primaryContainer
@@ -51,7 +54,7 @@ fun MoodChoiceRow(
                 contentAlignment = Alignment.Center,
             ) {
                 // The option's own description names the mood, so the face is hidden from screen readers.
-                MoodFace(mood.level, ChoiceFaceSize, decorative = true)
+                MoodFace(mood.level, faceSize, decorative = true)
             }
         }
     }

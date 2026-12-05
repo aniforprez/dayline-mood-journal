@@ -128,7 +128,7 @@ class EditorDrawerTest {
         // to hide the sheet. A few tries, as a Back can land while a window is still settling.
         dismissKeyboard()
         repeat(BACKS_TO_HIDE) {
-            val asked = rule.onAllNodesWithText("Discard changes?").fetchSemanticsNodes().isNotEmpty()
+            val asked = rule.onAllNodesWithText("Discard these changes?").fetchSemanticsNodes().isNotEmpty()
             if (state.open != null && !asked) pressBack()
         }
     }
@@ -162,9 +162,9 @@ class EditorDrawerTest {
 
     private fun assertDiscardAsked() {
         rule.waitUntil(CLOSE_TIMEOUT_MILLIS) {
-            rule.onAllNodesWithText("Discard changes?").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("Discard these changes?").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        rule.onNodeWithText("Discard these changes?").assertIsDisplayed()
     }
 
     /** The sheet is fully up, and a moment later the text field still has no focus and there is no keyboard. */
@@ -211,7 +211,7 @@ class EditorDrawerTest {
         systemBack()
         rule.waitForIdle()
         assertDrawerClosed()
-        rule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        rule.onNodeWithText("Discard these changes?").assertDoesNotExist()
     }
 
     @Test
@@ -338,7 +338,7 @@ class EditorDrawerTest {
             state.openNew(today)
         }
         rule.waitForIdle()
-        rule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        rule.onNodeWithText("Discard these changes?").assertDoesNotExist()
     }
 
     @Test

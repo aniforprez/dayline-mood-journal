@@ -36,12 +36,15 @@ fun QuickMoodSheet(
     onMood: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.testTag("quickMoodSheet").padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+    Column(modifier.testTag("quickMoodSheet").padding(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
         Text(
             text = stringResource(R.string.quick_mood_title),
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(start = 8.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = 8.dp, bottom = 16.dp),
         )
-        MoodChoiceRow(selected = null, onSelect = onMood)
+        // Bigger than the editor's faces: tapped quickly, from anywhere, often one-handed.
+        MoodChoiceRow(selected = null, onSelect = onMood, faceSize = DrawerFaceSize)
     }
 }
+
+private val DrawerFaceSize = 44.dp

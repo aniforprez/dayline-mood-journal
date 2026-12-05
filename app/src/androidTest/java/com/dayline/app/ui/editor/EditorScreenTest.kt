@@ -148,7 +148,7 @@ class EditorScreenTest {
         show()
         rule.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, closed)
-        rule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        rule.onNodeWithText("Discard these changes?").assertDoesNotExist()
     }
 
     @Test
@@ -156,10 +156,10 @@ class EditorScreenTest {
         ui = newUi(text = "x", hasChanges = true)
         show()
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        rule.onNodeWithText("Discard these changes?").assertIsDisplayed()
         assertEquals(0, closed)
         rule.onNodeWithText("Keep editing").performClick()
-        rule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        rule.onNodeWithText("Discard these changes?").assertDoesNotExist()
         assertEquals(0, closed)
     }
 
@@ -168,7 +168,7 @@ class EditorScreenTest {
         ui = newUi(text = "x", hasChanges = true)
         show()
         systemBack()
-        rule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        rule.onNodeWithText("Discard these changes?").assertIsDisplayed()
         assertEquals(0, closed)
     }
 
@@ -189,7 +189,7 @@ class EditorScreenTest {
         ui = ui.copy(saved = true, hasChanges = false)
         rule.waitForIdle()
         assertEquals(1, closed)
-        rule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        rule.onNodeWithText("Discard these changes?").assertDoesNotExist()
     }
 
     @Test
@@ -227,7 +227,7 @@ class EditorScreenTest {
         rule.onNodeWithContentDescription("Back").performClick()
         systemBack()
         rule.waitForIdle()
-        rule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        rule.onNodeWithText("Discard these changes?").assertDoesNotExist()
         assertEquals(0, closed)
     }
 

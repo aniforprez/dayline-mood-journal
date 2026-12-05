@@ -134,7 +134,7 @@
   <string name="editor_mood_option_moves">%1$s at %2$s · moves from another entry</string>
   <string name="editor_not_found_title">Entry not found</string>
   <string name="editor_not_found_hint">It may have been deleted.</string>
-  <string name="editor_discard_title">Discard changes?</string>
+  <string name="editor_discard_title">Discard these changes?</string>
   <string name="editor_discard_message">Your unsaved changes will be lost.</string>
   <string name="editor_discard_confirm">Discard</string>
   <string name="editor_keep_editing">Keep editing</string>

@@ -93,7 +93,7 @@ class QuickEntryTest {
         runCatching {
             rule
                 .onAllNodesWithText(
-                    "Discard changes?",
+                    "Discard these changes?",
                 ).fetchSemanticsNodes()
                 .isNotEmpty()
         }.getOrDefault(false)
