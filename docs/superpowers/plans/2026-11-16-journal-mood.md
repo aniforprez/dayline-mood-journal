@@ -651,6 +651,17 @@ Added 2026-12-05, at the user's request.
 
 ---
 
+### Task 9g: Editor drawer polish
+
+Added 2026-12-05, at the user's request.
+
+- **Date and time:** the two buttons show just the value (no "Date:" or "Time:"), in 16 sp `titleMedium` on one line (ellipsis, never wrapped). Each button keeps "Date: …" / "Time: …" as its accessible name for TalkBack.
+- **No autofocus:** the drawer opens with no field focused and no keyboard; the user taps the text field to type. This replaces any earlier behavior where the drawer focused the text field once settled (2026-12-05). The keyboard-first close still applies once the user has tapped into the field. Search's autofocus is unchanged.
+- **Settings dropdowns:** the menu opens 16 dp in, so its left edge lines up with the row's text, just below the row. The row shows a ▾ arrow at its end.
+- **Commit** `fix: bare editor date and time, no editor autofocus, inset settings menus`
+
+---
+
 ### Task 10: Settings, theme and reminder
 
 **Files:**

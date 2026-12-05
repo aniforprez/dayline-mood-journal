@@ -40,19 +40,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
@@ -109,7 +109,6 @@ fun EditorRoute(
         clock = LocalContext.current.services.clock,
         modifier = modifier,
         closeRequests = session.closeRequests,
-        chrome = session.chrome,
     )
 }
 
@@ -147,7 +146,7 @@ private fun rememberSessionViewModel(
  * the drawer's scrim and a drag down) all ask before dropping unsaved changes. The text area scrolls and Save stays
  * pinned above the keyboard. While a save is running, leaving waits for it (the editor closes by itself when it is
  * done) and nothing is asked. The pickers read [clock] when they open and when they check a choice, never an
- * earlier reading. In a drawer ([chrome]) the content is as tall as it needs to be, until the drawer is expanded.
+ * earlier reading. Nothing takes the focus by itself: the user taps the text field to type.
  */
 @Suppress("CyclomaticComplexMethod") // One screen's close rules (save, back, requests, saving); see the KDoc.
 @Composable
@@ -157,7 +156,6 @@ fun EditorContent(
     clock: Clock,
     modifier: Modifier = Modifier,
     closeRequests: Flow<Unit> = emptyFlow(),
-    chrome: DrawerChrome? = null,
 ) {
     var askDiscard by rememberSaveable { mutableStateOf(false) }
     val unsaved = ui.hasChanges && !ui.saved && !ui.saving
@@ -188,7 +186,7 @@ fun EditorContent(
         when (ui.status) {
             EditorStatus.LOADING -> Box(body)
             EditorStatus.NOT_FOUND -> NotFound(actions.onClose, body)
-            EditorStatus.READY -> Form(ui, actions, clock, chrome, body)
+            EditorStatus.READY -> Form(ui, actions, clock, body)
         }
     }
     if (askDiscard && !ui.saving) {
@@ -271,26 +269,12 @@ private fun Form(
     ui: EditorUi,
     actions: EditorActions,
     clock: Clock,
-    chrome: DrawerChrome?,
     modifier: Modifier = Modifier,
 ) {
     val timeFormat = rememberTimeFormatter()
     // The cursor starts at the end of the text (an entry being edited), and the user's own edits keep it.
     var field by remember { mutableStateOf(TextFieldValue(ui.text, TextRange(ui.text.length))) }
     if (field.text != ui.text) field = TextFieldValue(ui.text, TextRange(ui.text.length))
-    // In a drawer, focus goes to the text field once the drawer has settled, once per opening: a rotation does not
-    // take it back from where the user moved it.
-    val focusRequester = remember { FocusRequester() }
-    val currentChrome by rememberUpdatedState(chrome)
-    val settled = chrome?.settled == true
-    LaunchedEffect(settled) {
-        currentChrome?.let {
-            if (settled && !it.focusAsked) {
-                it.onFocusAsked()
-                focusRequester.requestFocus()
-            }
-        }
-    }
     Column(modifier.fillMaxWidth()) {
         Column(
             Modifier
@@ -312,7 +296,6 @@ private fun Form(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 200.dp)
-                        .focusRequester(focusRequester)
                         .testTag("entryText"),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
@@ -343,6 +326,12 @@ private fun Form(
     }
 }
 
+/** A date or time on its button, in the larger 16 sp title style, on one line (cut with an ellipsis, never wrapped). */
+@Composable
+private fun ButtonValue(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
 @Composable
 private fun DateTimeRow(
     ui: EditorUi,
@@ -357,15 +346,29 @@ private fun DateTimeRow(
         }
     var pickDate by rememberSaveable { mutableStateOf(false) }
     var pickTime by rememberSaveable { mutableStateOf(false) }
+    val timeText = timeFormat.format(ui.time)
+    // The buttons show just the value; screen readers still hear which is which.
+    val dateName = stringResource(R.string.editor_date, dateText)
+    val timeName = stringResource(R.string.editor_time, timeText)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(
             onClick = { pickDate = true },
-            modifier = Modifier.weight(1f).heightIn(min = MinTouchTarget).testTag("dateButton"),
-        ) { Text(stringResource(R.string.editor_date, dateText)) }
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = MinTouchTarget)
+                    .semantics { contentDescription = dateName }
+                    .testTag("dateButton"),
+        ) { ButtonValue(dateText) }
         OutlinedButton(
             onClick = { pickTime = true },
-            modifier = Modifier.weight(1f).heightIn(min = MinTouchTarget).testTag("timeButton"),
-        ) { Text(stringResource(R.string.editor_time, timeFormat.format(ui.time))) }
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = MinTouchTarget)
+                    .semantics { contentDescription = timeName }
+                    .testTag("timeButton"),
+        ) { ButtonValue(timeText) }
     }
     if (pickDate) {
         DatePickerDialog(

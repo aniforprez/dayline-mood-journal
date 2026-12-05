@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,6 +38,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -314,9 +317,17 @@ private fun <T> DropdownRow(
         ListItem(
             headlineContent = { Text(stringResource(title)) },
             supportingContent = { Text(label(selected)) },
+            trailingContent = {
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.testTag("${tag}Arrow"))
+            },
             modifier = Modifier.testTag(tag).clickable(role = Role.DropdownList) { open = true },
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        // In line with the row's text (the ListItem's own start padding is 16 dp), just below the row.
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            offset = DpOffset(Spacing.Md, 0.dp),
+        ) {
             options.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(label(option)) },

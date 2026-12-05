@@ -8,6 +8,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
 /** What the editor drawer is open for. */
@@ -53,6 +54,18 @@ data class OpenEditor(
 )
 
 /**
+ * One opening of the editor in the sheet. [closeRequests] carries every way of asking to close (back, the scrim, a
+ * drag down); the editor answers each like its own back button: close, or ask first when there is unsaved text.
+ * [onClose] hides the keyboard and then the sheet.
+ */
+class EditorSession(
+    val id: Long,
+    val target: EditorTarget,
+    val closeRequests: Flow<Unit>,
+    val onClose: () -> Unit,
+)
+
+/**
  * The one place that holds whether the editor drawer is closed, or open for a new entry or an existing one. It is
  * saved with the screen (rotation, process death); the text itself survives through the editor's own draft.
  */
@@ -65,14 +78,6 @@ class EditorDrawerState(
     var open: OpenEditor? by mutableStateOf(initial)
         private set
 
-    /** Whether the editor has taken the focus for this opening already (it does so once; a rotation keeps this). */
-    var focusAsked: Boolean by mutableStateOf(false)
-        private set
-
-    fun markFocusAsked() {
-        focusAsked = true
-    }
-
     fun openNew(date: LocalDate) = open(EditorTarget.New(date))
 
     fun openEntry(id: Long) = open(EditorTarget.Entry(id))
@@ -82,13 +87,11 @@ class EditorDrawerState(
     }
 
     private fun open(target: EditorTarget) {
-        focusAsked = false
         open = OpenEditor(target, nextSession++)
     }
 
     companion object {
-        private const val FOCUS_ASKED_INDEX = 3
-
+        // Read by index: an older version saved a fourth entry (the focus flag), which is ignored.
         val Saver: Saver<EditorDrawerState, Any> =
             listSaver<EditorDrawerState, String>(
                 save = {
@@ -97,7 +100,6 @@ class EditorDrawerState(
                         open?.target?.encode().orEmpty(),
                         open?.session.toString(),
                         it.nextSession.toString(),
-                        it.focusAsked.toString(),
                     )
                 },
                 restore = { saved ->
@@ -107,7 +109,7 @@ class EditorDrawerState(
                     EditorDrawerState(
                         initial = if (target != null && session != null) OpenEditor(target, session) else null,
                         nextSession = next,
-                    ).also { state -> if (saved.getOrNull(FOCUS_ASKED_INDEX) == "true") state.markFocusAsked() }
+                    )
                 },
             )
     }

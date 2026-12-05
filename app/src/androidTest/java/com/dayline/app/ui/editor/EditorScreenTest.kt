@@ -4,11 +4,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,12 +24,15 @@ import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 class EditorScreenTest {
     @get:Rule
@@ -191,6 +197,19 @@ class EditorScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("Discard changes?").assertDoesNotExist()
         assertEquals(0, closed)
+    }
+
+    @Test
+    fun theDateAndTimeButtonsShowJustTheValueAndStillNameThemselvesForScreenReaders() {
+        show()
+        val locale = rule.activity.resources.configuration.locales[0]
+        val dateText = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(today)
+        rule.onNodeWithTag("dateButton").assertTextEquals(dateText)
+        rule.onNodeWithTag("dateButton").assertContentDescriptionEquals("Date: $dateText")
+        val timeTexts = rule.onNodeWithTag("timeButton").fetchSemanticsNode().config[SemanticsProperties.Text]
+        assertEquals(1, timeTexts.size)
+        assertFalse("the time alone: ${timeTexts[0]}", timeTexts[0].text.contains("Time"))
+        rule.onNodeWithTag("timeButton").assertContentDescriptionEquals("Time: ${timeTexts[0].text}")
     }
 
     @Test

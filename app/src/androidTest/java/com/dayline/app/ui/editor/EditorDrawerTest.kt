@@ -20,7 +20,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -32,7 +32,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -94,7 +93,6 @@ class EditorDrawerTest {
                         actions = EditorActions(onDiscard = { discarded++ }, onClose = session.onClose),
                         clock = clock,
                         closeRequests = session.closeRequests,
-                        chrome = session.chrome,
                     )
                 }
             }
@@ -106,7 +104,7 @@ class EditorDrawerTest {
         rule.waitForIdle()
     }
 
-    /** Opening focuses the text field and so raises the keyboard, which fills the screen; size tests want it away. */
+    /** A keyboard raised by a tap in the field fills the screen; size and gesture tests want it away. */
     private fun dismissKeyboard() {
         rule.runOnUiThread {
             focusManager?.clearFocus()
@@ -169,10 +167,13 @@ class EditorDrawerTest {
         rule.onNodeWithText("Discard changes?").assertIsDisplayed()
     }
 
-    private fun assertFocused() {
-        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) {
-            runCatching { rule.onNodeWithTag("entryText").assertIsFocused() }.isSuccess
-        }
+    /** The sheet is fully up, and a moment later the text field still has no focus and there is no keyboard. */
+    private fun assertSettledWithNoKeyboard() {
+        rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { sheetTop() < FULL_HEIGHT_TOP_PX }
+        Thread.sleep(KEYBOARD_SETTLE_MILLIS)
+        rule.waitForIdle()
+        rule.onNodeWithTag("entryText").assertIsNotFocused()
+        assertEquals("no keyboard", false, keyboardShown())
     }
 
     /** One drag down: the sheet has a single height, so this already asks to hide it. */
@@ -281,7 +282,7 @@ class EditorDrawerTest {
         tester.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
         assertEquals(EditorTarget.Entry(5), state.open?.target)
-        // Restored without taking focus again, so no keyboard: the header is where it was.
+        // Nothing takes focus, so no keyboard: the header is where it was.
         rule.onNodeWithText("Edit entry").assertIsDisplayed()
     }
 
@@ -350,48 +351,26 @@ class EditorDrawerTest {
     }
 
     @Test
-    fun openingFromPlusFocusesTheTextField() {
+    fun openingFromPlusLeavesTheTextFieldUnfocusedAndNoKeyboard() {
         show()
         open()
-        assertFocused()
+        assertSettledWithNoKeyboard()
     }
 
     @Test
-    fun openingAnEntryFocusesTheTextFieldWithTheCursorAtTheEnd() {
+    fun openingAnEntryLeavesTheTextFieldUnfocusedAndNoKeyboard() {
         ui = editorUi(changed = true)
         show()
         open { state.openEntry(5) }
-        val field = rule.onNodeWithTag("entryText")
-        assertFocused()
-        field.assert(
-            SemanticsMatcher.expectValue(
-                SemanticsProperties.TextSelectionRange,
-                TextRange(editorUi(changed = true).text.length),
-            ),
-        )
-    }
-
-    @Test
-    fun aRotationRemembersThatTheEditorHasTakenTheFocusAlready() {
-        val tester = StateRestorationTester(rule)
-        tester.setContent {
-            state = rememberEditorDrawerState()
-            DrawerHost(state)
-        }
-        open()
-        assertFocused()
-        assertTrue("the editor took the focus once", state.focusAsked)
-
-        tester.emulateSavedInstanceStateRestore()
-        rule.waitForIdle()
-
-        assertTrue("a rotation does not ask for the focus again", state.focusAsked)
+        assertSettledWithNoKeyboard()
     }
 
     @Test
     fun theKeyboardIsGoneBeforeTheDrawerStartsToLeave() {
         show()
         open()
+        // Nothing takes the focus by itself: tap the field to raise the keyboard.
+        rule.onNodeWithTag("entryText").performClick()
         rule.waitUntil(CLOSE_TIMEOUT_MILLIS) { keyboardShown() }
         rule.onNodeWithContentDescription("Close sheet").performSemanticsAction(SemanticsActions.OnClick)
         // The state flips to closed (and the slide starts) only after the keyboard has gone.

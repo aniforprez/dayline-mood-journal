@@ -36,40 +36,17 @@ import androidx.compose.ui.semantics.semantics
 import com.dayline.app.R
 import com.dayline.app.ui.common.Motion
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** What the sheet adds around the editor. */
-class DrawerChrome(
-    /** True once the sheet has finished opening to full height (and is not on its way anywhere else). */
-    val settled: Boolean,
-    /** Whether the editor has taken the focus for this opening already (kept across a rotation). */
-    val focusAsked: Boolean,
-    val onFocusAsked: () -> Unit,
-)
-
-/**
- * One opening of the editor in the sheet. [closeRequests] carries every way of asking to close (back, the scrim, a
- * drag down); the editor answers each like its own back button: close, or ask first when there is unsaved text.
- * [onClose] hides the keyboard and then the sheet.
- */
-class EditorSession(
-    val id: Long,
-    val target: EditorTarget,
-    val closeRequests: Flow<Unit>,
-    val chrome: DrawerChrome,
-    val onClose: () -> Unit,
-)
-
 /**
  * The editor in Material 3's [ModalBottomSheet]: its scrim, slide, handle, drag and Back, as designed. It has one
- * height: it slides straight up to full height, and the editor takes the focus (and the keyboard) once it has
- * settled there. The sheet never hides by itself: every way of hiding it (a drag down, the handle, the scrim, Back)
- * is vetoed and asked of [content] instead (see [EditorSession.closeRequests]), which closes at once or asks about
- * unsaved text first. [onSessionEnd] says that an opening is over.
+ * height: it slides straight up to full height. Nothing takes the focus when it opens (no keyboard until the user
+ * taps the text field). The sheet never hides by itself: every way of hiding it (a drag down, the handle, the
+ * scrim, Back) is vetoed and asked of [content] instead (see [EditorSession.closeRequests]), which closes at once
+ * or asks about unsaved text first. [onSessionEnd] says that an opening is over.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,13 +112,11 @@ private fun Sheet(
                 }
             }
         }
-    val settled = sheetState.currentValue == SheetValue.Expanded && sheetState.targetValue == SheetValue.Expanded
     val session =
         EditorSession(
             id = open.session,
             target = open.target,
             closeRequests = closeRequests,
-            chrome = DrawerChrome(settled, state.focusAsked, state::markFocusAsked),
             onClose = close,
         )
     ModalBottomSheet(

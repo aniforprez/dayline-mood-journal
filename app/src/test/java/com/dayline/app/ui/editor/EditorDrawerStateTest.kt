@@ -50,6 +50,17 @@ class EditorDrawerStateTest {
     }
 
     @Test
+    fun aStateSavedByAnOlderVersionWithAnExtraEntryStillRestores() {
+        // Older versions saved a fourth entry (whether the editor had asked for the focus).
+        val restored = EditorDrawerState.Saver.restore(listOf("entry:7", "3", "4", "true"))!!
+        assertEquals(EditorTarget.Entry(7), restored.open?.target)
+        assertEquals(3L, restored.open?.session)
+        restored.close()
+        restored.openNew(date)
+        assertEquals(4L, restored.open?.session)
+    }
+
+    @Test
     fun aClosedDrawerStaysClosedAndKeepsCountingSessions() {
         val state = EditorDrawerState()
         state.openNew(date)

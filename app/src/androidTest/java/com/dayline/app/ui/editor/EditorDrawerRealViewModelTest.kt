@@ -78,7 +78,6 @@ class EditorDrawerRealViewModelTest {
                         actions = editorActions(vm, session),
                         clock = clock,
                         closeRequests = session.closeRequests,
-                        chrome = session.chrome,
                     )
                 }
             }

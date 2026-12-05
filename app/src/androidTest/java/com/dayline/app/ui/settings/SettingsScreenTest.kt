@@ -4,15 +4,19 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -73,6 +77,20 @@ class SettingsScreenTest {
         rule.onNodeWithTag("timelineOrder").performClick()
         rule.onNodeWithText("Newest first").performClick()
         assertEquals(TimelineOrder.NEWEST_FIRST, timelineOrder)
+    }
+
+    @Test
+    fun aDropdownMenuOpensInsetFromTheScreenEdgeAndTheRowShowsAnArrow() {
+        show(SettingsUi(themeMode = ThemeMode.LIGHT, colorThemes = listOf(ColorTheme.DAYLINE)))
+        // The row merges its children into one node, so the arrow is only in the unmerged tree.
+        rule.onNodeWithTag("themeModeArrow", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("themeMode").performClick()
+        // A popup is a window of its own, so its place is read on the screen, not in the root's coordinates.
+        val firstItem = rule.onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).onFirst()
+        val left = firstItem.fetchSemanticsNode().positionOnScreen.x
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val minLeft = 16 * context.resources.displayMetrics.density
+        assertTrue("the menu starts $left px in, wanted at least $minLeft", left >= minLeft - 1f)
     }
 
     @Test
