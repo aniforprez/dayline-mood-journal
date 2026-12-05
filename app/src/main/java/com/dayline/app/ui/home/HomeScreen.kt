@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -83,6 +84,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.abs
 
 private val ScreenPadding = Spacing.Md
 
@@ -483,16 +485,18 @@ private fun DayPager(
     val pagerState = rememberPagerState(initialPage = selectedPage) { days.size }
     val animationsEnabled = rememberAnimationsEnabled()
     LaunchedEffect(pagerState, selectedPage) {
-        // Already there: the pager itself settled on it.
-        if (pagerState.currentPage == selectedPage) return@LaunchedEffect
+        // Already at rest on it: the pager itself settled there. Anywhere else, even part way to it (a slide that
+        // this change cut short stops where it is), it goes all the way.
+        if (pagerState.restsOn(selectedPage)) return@LaunchedEffect
         if (animationsEnabled()) pagerState.animateScrollToPage(selectedPage) else pagerState.scrollToPage(selectedPage)
     }
     val current by rememberUpdatedState(state)
     val select by rememberUpdatedState(onSelectDay)
     LaunchedEffect(pagerState) {
-        // Only at rest: a drag and the fling after it are two scrolls, and the page between them is not settled yet.
-        // A move towards the selection ends on the selected day, so it reports nothing.
-        snapshotFlow { pagerState.settledPage.takeUnless { pagerState.isScrollInProgress } }
+        // Only at rest on a whole page: a drag and the fling after it are two scrolls, and the page between them is
+        // not settled yet; a slide cut short by a new selection stops part way, and the next slide takes it on. A
+        // move towards the selection ends on the selected day, so it reports nothing.
+        snapshotFlow { pagerState.settledPage.takeIf { pagerState.restsOn(pagerState.currentPage) } }
             .filterNotNull()
             .collect { settled ->
                 val day = current.selectableDays.getOrNull(settled)
@@ -513,6 +517,13 @@ private fun DayPager(
         }
     }
 }
+
+/** Not scrolling, and showing exactly [page], not part of a neighbour. */
+private fun PagerState.restsOn(page: Int): Boolean =
+    !isScrollInProgress && currentPage == page && abs(currentPageOffsetFraction) < PAGE_AT_REST_FRACTION
+
+/** A page offset this small is a whole page: the snap ends on the page, give or take rounding. */
+private const val PAGE_AT_REST_FRACTION = 0.001f
 
 /**
  * The day's area, labelled with the selected day so TalkBack can stop on it and reach its "Previous day" and "Next

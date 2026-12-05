@@ -1,6 +1,7 @@
 package com.dayline.app.ui.home
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -49,6 +51,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Home pages through the week's days up to today: a drag slides the neighbouring day in beside it, strip taps and
@@ -83,18 +86,55 @@ class HomeDaySwipeTest {
     private var selected by mutableStateOf(today)
     private val selections = mutableListOf<LocalDate>()
 
-    private fun state(): HomeUi =
-        HomeUi(
+    /** The view model's week: today, the first day of the week, and whether the first read is done. */
+    private var todayDate by mutableStateOf(today)
+    private var weekStart by mutableStateOf(monday)
+    private var loaded by mutableStateOf(true)
+
+    private fun state(): HomeUi {
+        val week = (0..6L).map { weekStart.plusDays(it) }
+        return HomeUi(
             week =
-                (0..6L).map { i ->
-                    val date = monday.plusDays(i)
-                    DayOverview(date, days[date].orEmpty().size, null, isExplicit = false, isFuture = date > today)
+                week.map { date ->
+                    DayOverview(date, days[date].orEmpty().size, null, isExplicit = false, isFuture = date > todayDate)
                 },
             items = days[selected].orEmpty(),
-            todayDate = today,
+            todayDate = todayDate,
+            loaded = loaded,
             selectedDate = selected,
-            itemsByDate = (0..2L).associate { monday.plusDays(it) to days[monday.plusDays(it)].orEmpty() },
+            itemsByDate = week.filter { it <= todayDate }.associateWith { days[it].orEmpty() },
         )
+    }
+
+    @Composable
+    private fun Home(
+        animations: Boolean = true,
+        direction: LayoutDirection = LayoutDirection.Ltr,
+    ) {
+        DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+            CompositionLocalProvider(
+                LocalAnimationsEnabled provides { animations },
+                LocalLayoutDirection provides direction,
+            ) {
+                HomeContent(
+                    state = state(),
+                    confirmations = emptyFlow(),
+                    pendingDeletions = emptyList(),
+                    onSelectDay = {
+                        selections += it
+                        selected = it
+                    },
+                    onCheckIn = {},
+                    onUndo = {},
+                    actions = TimelineActions(),
+                    onUndoDelete = {},
+                    onDismissDelete = {},
+                    onSearch = {},
+                    modifier = Modifier.size(360.dp, 640.dp),
+                )
+            }
+        }
+    }
 
     private fun show(
         start: LocalDate = today,
@@ -102,30 +142,25 @@ class HomeDaySwipeTest {
         direction: LayoutDirection = LayoutDirection.Ltr,
     ) {
         selected = start
-        rule.setContent {
-            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
-                CompositionLocalProvider(
-                    LocalAnimationsEnabled provides { animations },
-                    LocalLayoutDirection provides direction,
-                ) {
-                    HomeContent(
-                        state = state(),
-                        confirmations = emptyFlow(),
-                        pendingDeletions = emptyList(),
-                        onSelectDay = {
-                            selections += it
-                            selected = it
-                        },
-                        onCheckIn = {},
-                        onUndo = {},
-                        actions = TimelineActions(),
-                        onUndoDelete = {},
-                        onDismissDelete = {},
-                        onSearch = {},
-                        modifier = Modifier.size(360.dp, 640.dp),
-                    )
-                }
-            }
+        rule.setContent { Home(animations, direction) }
+    }
+
+    /**
+     * The pager is at rest on a page: every placed day's list is either exactly in the day's area or wholly outside
+     * it, never part way. (A page the pager keeps but no longer places still reports where it last was.)
+     */
+    private fun assertPagerAtRest() {
+        val area = rule.onNodeWithTag("homeDay").fetchSemanticsNode().boundsInRoot
+        val lists =
+            rule
+                .onAllNodesWithTag("homeList")
+                .fetchSemanticsNodes()
+                .filter { it.layoutInfo.isPlaced }
+                .map { it.boundsInRoot }
+        assertTrue("no page shown", lists.any { abs(it.left - area.left) < 1f })
+        lists.forEach { page ->
+            val offset = abs(page.left - area.left)
+            assertTrue("a page is $offset px off: $page in $area", offset < 1f || offset >= area.width - 1f)
         }
     }
 
@@ -410,6 +445,140 @@ class HomeDaySwipeTest {
         rule.onNodeWithText("Morning walk").assertDoesNotExist()
         rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
         headerText("Monday").assertIsDisplayed()
+    }
+
+    /** Advances frames until [condition] holds; fails after [SLIDE_FRAMES]. */
+    private fun advanceUntil(condition: () -> Boolean) {
+        repeat(SLIDE_FRAMES) {
+            if (condition()) return
+            rule.mainClock.advanceTimeByFrame()
+        }
+        error("condition not met in $SLIDE_FRAMES frames")
+    }
+
+    /**
+     * Taps the strip's Monday from today and stops the slide where Tuesday's page is more than half way in: the
+     * pager's current page, but not at rest. (The card sits less than a quarter of the width into its page.)
+     */
+    private fun slideTowardsMondayUntilTuesdayIsCurrent() {
+        val area = rule.onNodeWithTag("homeDay").fetchSemanticsNode().boundsInRoot
+        rule.mainClock.autoAdvance = false
+        rule.onAllNodesWithTag("weekDay")[0].performClick()
+        advanceUntil { exists("Tuesday lunch") && bounds("Tuesday lunch").left > area.left - area.width / 4 }
+    }
+
+    @Test
+    fun aStripTapDuringASlideRetargetsItAndThePagerComesToRestOnTheNewDay() {
+        show()
+        slideTowardsMondayUntilTuesdayIsCurrent()
+        rule.onAllNodesWithTag("weekDay")[1].performClick()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+
+        assertPagerAtRest()
+        rule.onNodeWithText("Tuesday lunch").assertIsDisplayed()
+        headerText("Tuesday").assertIsDisplayed()
+        assertEquals(tuesday, selected)
+    }
+
+    @Test
+    fun aStripTapBackDuringASlideIsNotOverwrittenByTheDayThePagerWasPassing() {
+        show()
+        slideTowardsMondayUntilTuesdayIsCurrent()
+        // Back to today: the slide turns round, and Tuesday, where it turned, is never reported as settled.
+        rule.onAllNodesWithTag("weekDay")[2].performClick()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+
+        assertPagerAtRest()
+        assertEquals(listOf(monday, today), selections)
+        rule.onNodeWithText("Morning walk").assertIsDisplayed()
+        headerText("Wednesday").assertIsDisplayed()
+    }
+
+    @Test
+    fun thePagerFollowsTheWeekWhenItChangesUnderIt() {
+        val thursday = today.plusDays(1)
+        days = days + (thursday to listOf(entry(3, thursday, "Thursday swim")))
+        show()
+
+        // Midnight: today is Thursday, in the same week, and the selection follows it.
+        rule.runOnUiThread {
+            todayDate = thursday
+            selected = thursday
+        }
+        rule.waitForIdle()
+        assertPagerAtRest()
+        rule.onNodeWithText("Thursday swim").assertIsDisplayed()
+        rule.onNodeWithText(prompt).assertIsDisplayed()
+        headerText("Thursday").assertIsDisplayed()
+        rule.onAllNodesWithTag("weekDay")[3].assertIsSelected()
+
+        // A past day picked, then the week starts on Sunday instead: every page moves one place on.
+        rule.onAllNodesWithTag("weekDay")[1].performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { weekStart = monday.minusDays(1) }
+        rule.waitForIdle()
+        assertPagerAtRest()
+        rule.onNodeWithText("Tuesday lunch").assertIsDisplayed()
+        headerText("Tuesday").assertIsDisplayed()
+        rule.onAllNodesWithTag("weekDay")[2].assertIsSelected()
+        assertEquals(tuesday, selected)
+
+        // Midnight into a new week: only its first day, today, is left.
+        val nextMonday = monday.plusDays(7)
+        rule.runOnUiThread {
+            weekStart = nextMonday
+            todayDate = nextMonday
+            selected = nextMonday
+        }
+        rule.waitForIdle()
+        assertPagerAtRest()
+        rule.onNodeWithText(prompt).assertIsDisplayed()
+        headerText("Monday").assertIsDisplayed()
+        assertEquals(nextMonday, selected)
+    }
+
+    @Test
+    fun afterRotationThePagerShowsTheRestoredDayAndTheHeaderMatches() {
+        val restoration = StateRestorationTester(rule)
+        selected = today
+        restoration.setContent { Home() }
+        rule.onAllNodesWithTag("weekDay")[0].performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
+
+        // The view model comes back with the saved selection, but its first state is not loaded yet.
+        rule.runOnUiThread { loaded = false }
+        restoration.emulateSavedInstanceStateRestore()
+        rule.runOnUiThread { loaded = true }
+        rule.waitForIdle()
+
+        assertPagerAtRest()
+        rule.onNodeWithText("Nothing on this day").assertIsDisplayed()
+        headerText("Monday").assertIsDisplayed()
+        rule.onAllNodesWithTag("weekDay")[0].assertIsSelected()
+        assertEquals(listOf(monday), selections)
+    }
+
+    @Test
+    fun afterRotationAPagerSavedOnAnotherDayFollowsTheRestoredSelection() {
+        val restoration = StateRestorationTester(rule)
+        selected = today
+        restoration.setContent { Home() }
+        // The pager saves today's page, but the view model comes back with another day: the selection wins.
+        rule.runOnUiThread { loaded = false }
+        restoration.emulateSavedInstanceStateRestore()
+        rule.runOnUiThread {
+            selected = tuesday
+            loaded = true
+        }
+        rule.waitForIdle()
+
+        assertPagerAtRest()
+        rule.onNodeWithText("Tuesday lunch").assertIsDisplayed()
+        headerText("Tuesday").assertIsDisplayed()
+        assertEquals(tuesday, selected)
     }
 
     private companion object {
