@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The themed icon (Android 13+ tints it): the front page as an outline with its sun and line of writing, and the
+  The themed icon (Android 13+ tints it): the front page as an outline with its sun and lines of writing, and the
   page behind as a fainter outline, drawn only where it sticks out past the front page (to its right and above it).
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -48,17 +48,11 @@
     <path
       android:fillColor="#FFFFFF"
       android:pathData="M58,41a5,5 0,1 0,10 0a5,5 0,1 0,-10 0z" />
-    <group
-      android:scaleX="0.82"
-      android:scaleY="0.82"
-      android:translateX="6.6"
-      android:translateY="14.6">
-      <path
-        android:pathData="M37,64c3,-8 6,-8 7,-2c1,5 -3,6 -2,1c1,-6 6,-8 9,-2s5,6 8,-1s6,-5 8,1c1.5,4 -2,5 -1.5,1c0.5,-5 5,-6 8,-2"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="3.9" />
-    </group>
+    <path
+      android:pathData="M37,41q3,-2 6,0t6,0M37,52q3,-2 6,0t6,0t6,0t6,0t6,0M37,62q3,-2 6,0t6,0t6,0t6,0t6,0M37,72q3,-2 6,0t6,0t6,0"
+      android:strokeColor="#FFFFFF"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:strokeWidth="2.4" />
   </group>
 </vector>
