@@ -232,10 +232,10 @@ private fun LazyListScope.monthItems(
 }
 
 /**
- * The selected day's heading and timeline as one block, which fades like a page when the day changes (100 ms, no
- * slide, so the heading stays where it is); with animations off it changes at once. The block is at
- * least [minHeight] (the list's height) tall, so a day with fewer rows, or none, never shortens the list enough to
- * move what is on screen.
+ * The selected day's heading and timeline as one block, which fades like a page when the day changes
+ * ([Motion.PAGE_MILLIS], no slide, so the heading stays where it is); with animations off it changes at once. The
+ * block is at least [minHeight] (the list's height) tall, so a day with fewer rows, or none, never shortens the list
+ * enough to move what is on screen.
  */
 @Composable
 private fun SelectedDayBlock(

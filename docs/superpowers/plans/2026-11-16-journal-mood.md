@@ -634,7 +634,7 @@ Added 2026-12-02, at the user's request. It replaces 9c's entry morph.
 
 Added 2026-12-02, at the user's request.
 
-- Page and tab slides are 150 ms (replaced by 100 ms fades in Task 9f).
+- Page and tab slides are 150 ms (replaced by 150 ms fades in Task 9f).
 - A Back swipe uses the same motion as a Back press (no scale).
 - Theme, color theme and timeline order are dropdowns.
 - The Calendar's selected day slides by date direction (a fade since Task 9f), and its block is at least one viewport tall so the scroll never jumps.
@@ -647,7 +647,7 @@ Added 2026-12-05, at the user's request.
 
 - The undo and confirmation bars on Home and Calendar float over the content, above the + button and the bar; they never change the list's size or scroll.
 - A new delete replaces the bar on screen at once and commits the older deletion, so only the newest can be undone. The bar is Short.
-- Every page change is a plain 100 ms fade, with no slide (a Back swipe too). The Calendar's selected day fades at 100 ms the same way.
+- Every page change is a plain 150 ms fade, with no slide (a Back swipe too). The Calendar's selected day fades at 150 ms the same way. (100 ms read as an instant change on the user's phone, 2026-12-05.)
 
 ---
 

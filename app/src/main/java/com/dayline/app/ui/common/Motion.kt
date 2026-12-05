@@ -10,7 +10,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
-/** Every duration of the app's own motion, in one place: 100 to 400 ms with the standard easing. */
+/** Every duration of the app's own motion, in one place: 150 to 400 ms with the standard easing. */
 object Motion {
     /** A face flying from the mood prompt into its node on the timeline. */
     const val FLIGHT_MILLIS = 400
@@ -22,10 +22,10 @@ object Motion {
     const val ITEM_MILLIS = 300
 
     /** A page fading in or out when the screen changes, and the Calendar's selected day when it changes. */
-    const val PAGE_MILLIS = 100
+    const val PAGE_MILLIS = 150
 
     /** The selected tab's indicator moving to the new tab. */
-    const val TAB_MILLIS = 100
+    const val TAB_MILLIS = 150
 
     /** How long the drawer waits for the keyboard to go away before it leaves. */
     const val KEYBOARD_WAIT_MILLIS = 600L
