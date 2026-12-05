@@ -36,16 +36,6 @@ data class CheckinOption(
     val linkedElsewhere: Boolean,
 )
 
-/**
- * The entry a save wrote: its [id] and the [date] it was saved on (which may differ from the date it opened on).
- * [created] is true for a new entry, whose card may not be on the screen below yet.
- */
-data class SavedEntry(
-    val id: Long,
-    val date: LocalDate,
-    val created: Boolean = false,
-)
-
 data class EditorUi(
     val status: EditorStatus,
     val isNew: Boolean,
@@ -61,8 +51,6 @@ data class EditorUi(
     /** The chosen date and time is later than now; saving was refused and nothing was written. */
     val saveInFuture: Boolean = false,
     val saved: Boolean = false,
-    /** What was written, once [saved]; the screen it returns to uses it to show that entry. */
-    val savedEntry: SavedEntry? = null,
 ) {
     val canSave: Boolean get() = status == EditorStatus.READY && hasChanges && !saving && !saved && text.isNotBlank()
 }
@@ -304,17 +292,9 @@ class EditorViewModel(
         return viewModelScope.launch {
             try {
                 val date = at.toLocalDate()
-                val id = repository.saveEntry(entryId, date, at.toLocalTime(), snapshot.text, snapshot.choice)
+                repository.saveEntry(entryId, date, at.toLocalTime(), snapshot.text, snapshot.choice)
                 close()
-                synchronized(lock) {
-                    ui =
-                        ui.copy(
-                            saving = false,
-                            saved = true,
-                            hasChanges = false,
-                            savedEntry = SavedEntry(id, date, created = entryId == null),
-                        )
-                }
+                synchronized(lock) { ui = ui.copy(saving = false, saved = true, hasChanges = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

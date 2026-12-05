@@ -78,8 +78,6 @@ class EditorActions(
     val onChoiceChange: (CheckinChoice) -> Unit = {},
     val onSave: () -> Unit = {},
     val onDiscard: () -> Unit = {},
-    /** Called when a save is done and written, just before [onClose]; it may suspend, and [onClose] waits for it. */
-    val onSaved: suspend (SavedEntry) -> Unit = {},
     /** Leaves the editor, to the screen it was opened over. */
     val onClose: () -> Unit = {},
 )
@@ -162,14 +160,8 @@ fun EditorContent(
     var askDiscard by rememberSaveable { mutableStateOf(false) }
     val unsaved = ui.hasChanges && !ui.saved && !ui.saving
     val currentOnClose by rememberUpdatedState(actions.onClose)
-    val currentOnSaved by rememberUpdatedState(actions.onSaved)
-    // Save returns to the screen below, after telling it which entry was written.
-    LaunchedEffect(ui.saved) {
-        if (ui.saved) {
-            ui.savedEntry?.let { currentOnSaved(it) }
-            currentOnClose()
-        }
-    }
+    // Save returns to the screen below.
+    LaunchedEffect(ui.saved) { if (ui.saved) currentOnClose() }
     val leave = {
         when {
             ui.saving -> Unit

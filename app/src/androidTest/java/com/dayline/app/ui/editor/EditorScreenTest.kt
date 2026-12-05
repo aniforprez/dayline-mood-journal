@@ -54,7 +54,6 @@ class EditorScreenTest {
     private var discarded = 0
     private var saved = 0
     private var choice: CheckinChoice? = null
-    private val events = mutableListOf<String>()
 
     private fun newUi(
         text: String = "",
@@ -89,11 +88,7 @@ class EditorScreenTest {
                 onChoiceChange = { choice = it },
                 onSave = { saved++ },
                 onDiscard = { discarded++ },
-                onSaved = { events += "saved ${it.id} ${it.date}" },
-                onClose = {
-                    closed++
-                    events += "close"
-                },
+                onClose = { closed++ },
             )
         rule.setContent {
             DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) { EditorContent(ui, actions, clock) }
@@ -190,15 +185,6 @@ class EditorScreenTest {
         rule.waitForIdle()
         assertEquals(1, closed)
         rule.onNodeWithText("Discard these changes?").assertDoesNotExist()
-    }
-
-    @Test
-    fun aSavedEntryIsReportedWithItsIdAndDateBeforeTheScreenLeaves() {
-        ui = newUi(text = "x", hasChanges = true)
-        show()
-        ui = ui.copy(saved = true, hasChanges = false, savedEntry = SavedEntry(77, today))
-        rule.waitForIdle()
-        assertEquals(listOf("saved 77 $today", "close"), events)
     }
 
     @Test
