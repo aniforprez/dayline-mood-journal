@@ -164,6 +164,9 @@
   <string name="settings_import_hint">Merge a Dayline backup file.</string>
   <string name="settings_export">Export</string>
   <string name="settings_export_hint">Save your journal as a JSON file.</string>
+  <!-- Debug builds only. -->
+  <string name="settings_test_reminder">Send a test reminder</string>
+  <string name="settings_test_reminder_hint">Debug: shows the reminder now. Today\'s reminder still comes as usual.</string>
   <string name="backup_import_title">Import backup</string>
   <string name="backup_import_confirm">Import</string>
   <string name="backup_ok">OK</string>

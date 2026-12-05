@@ -31,7 +31,12 @@ class SettingsScreenTest {
     private var exported = false
     private var imported = false
 
-    private fun show(state: SettingsUi) {
+    private var testReminders = 0
+
+    private fun show(
+        state: SettingsUi,
+        debug: Boolean = false,
+    ) {
         rule.setContent {
             DaylineTheme(themeMode = ThemeMode.LIGHT, colorTheme = ColorTheme.DAYLINE) {
                 SettingsContent(
@@ -43,6 +48,7 @@ class SettingsScreenTest {
                         onTimelineOrder = { timelineOrder = it },
                         onImport = { imported = true },
                         onExport = { exported = true },
+                        onSendTestReminder = if (debug) ({ testReminders++ }) else null,
                     ),
                     version = "9.9.9",
                 )
@@ -52,6 +58,21 @@ class SettingsScreenTest {
 
     private fun scrollTo(text: String) {
         rule.onNodeWithTag("settingsList").performScrollToNode(hasText(text))
+    }
+
+    @Test
+    fun aDebugBuildOffersATestReminderThatSendsOne() {
+        show(SettingsUi(), debug = true)
+        scrollTo("Send a test reminder")
+        rule.onNodeWithTag("testReminderRow").performClick()
+        assertEquals(1, testReminders)
+    }
+
+    @Test
+    fun aReleaseBuildHasOnlyTheUsualRows() {
+        show(SettingsUi())
+        scrollTo("9.9.9")
+        rule.onNodeWithTag("testReminderRow").assertDoesNotExist()
     }
 
     @Test

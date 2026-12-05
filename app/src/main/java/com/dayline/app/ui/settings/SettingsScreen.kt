@@ -51,6 +51,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.BuildConfig
 import com.dayline.app.R
 import com.dayline.app.data.backup.ContentResolverBackupFiles
+import com.dayline.app.reminder.postReminderNotification
 import com.dayline.app.services
 import com.dayline.app.ui.common.TimePickerDialog
 import com.dayline.app.ui.navigation.BottomBarMetrics
@@ -83,6 +84,8 @@ data class SettingsActions(
     val onImport: () -> Unit,
     val onExport: () -> Unit,
     val onOpenNotificationSettings: () -> Unit = {},
+    /** Debug builds only: posts the reminder at once, to try its actions. Null hides the row. */
+    val onSendTestReminder: (() -> Unit)? = null,
 )
 
 /** Whether to warn that the reminder cannot show: it is set, but the app's notifications are off. */
@@ -160,6 +163,18 @@ fun SettingsRoute(
                 onImport = viewModel::openImport,
                 onExport = viewModel::export,
                 onOpenNotificationSettings = { context.openNotificationSettings() },
+                onSendTestReminder =
+                    if (BuildConfig.DEBUG) {
+                        {
+                            if (context.canPostNotifications()) {
+                                postReminderNotification(context)
+                            } else {
+                                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                    } else {
+                        null
+                    },
             )
         }
     // Read again on resume: the user may turn notifications on in the system settings and come back.
@@ -317,6 +332,16 @@ private fun SettingsList(
                 supportingContent = { Text(version) },
                 modifier = Modifier.testTag("versionRow"),
             )
+        }
+        actions.onSendTestReminder?.let { send ->
+            item {
+                ActionRow(
+                    R.string.settings_test_reminder,
+                    R.string.settings_test_reminder_hint,
+                    "testReminderRow",
+                    send,
+                )
+            }
         }
     }
 }

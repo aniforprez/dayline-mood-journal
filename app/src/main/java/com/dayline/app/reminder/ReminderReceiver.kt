@@ -67,18 +67,24 @@ class ReminderFirer(
         scheduler.arm(minute)
     }
 
-    private fun post() {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (!manager.areNotificationsEnabled()) return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.reminder_channel_name),
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ),
-        )
-        manager.notify(NOTIFICATION_ID, buildReminderNotification(context))
-    }
+    private fun post() = postReminderNotification(context)
+}
+
+/**
+ * Posts the reminder now, when the app's notifications are on. The alarm uses it once a day; debug builds also offer
+ * it in Settings as a test reminder, which never counts as the day's reminder.
+ */
+fun postReminderNotification(context: Context) {
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    if (!manager.areNotificationsEnabled()) return
+    manager.createNotificationChannel(
+        NotificationChannel(
+            CHANNEL_ID,
+            context.getString(R.string.reminder_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ),
+    )
+    manager.notify(NOTIFICATION_ID, buildReminderNotification(context))
 }
 
 /** The reminder: tapping it opens the editor for today; its actions only write and never open the app. */
