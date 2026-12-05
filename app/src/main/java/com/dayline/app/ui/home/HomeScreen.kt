@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
 import com.dayline.app.services
+import com.dayline.app.ui.calendar.firstDay
 import com.dayline.app.ui.common.CenteredRemainder
 import com.dayline.app.ui.common.DateHeader
 import com.dayline.app.ui.day.DeletedItem
@@ -67,7 +68,9 @@ import com.dayline.app.ui.settings.TimelineOrder
 import com.dayline.app.ui.theme.Spacing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
+import java.util.Locale
 
 private val ScreenPadding = Spacing.Md
 
@@ -122,7 +125,12 @@ fun HomeRoute(
 private fun rememberHomeViewModelFactory(): ViewModelProvider.Factory {
     val services = LocalContext.current.services
     return remember(services) {
-        HomeViewModel.factory(services.repository, services.clock, services.settingsStore.timelineOrder())
+        HomeViewModel.factory(
+            services.repository,
+            services.clock,
+            services.settingsStore.timelineOrder(),
+            services.settingsStore.weekStart().map { it.firstDay(Locale.getDefault()) },
+        )
     }
 }
 
@@ -265,7 +273,7 @@ private fun HomeHeader(
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.home_search))
             }
         }
-        WeekStrip(state.week, onDayClick)
+        WeekStrip(state.week, state.todayDate, onDayClick)
     }
 }
 

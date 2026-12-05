@@ -68,6 +68,7 @@ class SettingsStoreTest {
             store.setColorTheme(ColorTheme.WALLPAPER)
             store.setCloudBackupEnabled(true)
             store.setTimelineOrder(TimelineOrder.NEWEST_FIRST)
+            store.setWeekStart(WeekStart.MONDAY)
             store.setOnboardingDone()
 
             assertEquals(
@@ -78,6 +79,7 @@ class SettingsStoreTest {
                     themeMode = ThemeMode.DARK,
                     colorTheme = ColorTheme.WALLPAPER,
                     timelineOrder = TimelineOrder.NEWEST_FIRST,
+                    weekStart = WeekStart.MONDAY,
                     cloudBackupEnabled = true,
                     onboardingDone = true,
                 ),
@@ -111,6 +113,18 @@ class SettingsStoreTest {
             TimelineOrder.entries.forEach {
                 store.setTimelineOrder(it)
                 assertEquals(it, store.settings().first().timelineOrder)
+            }
+        }
+
+    @Test
+    fun theWeekStartDefaultsToThePhonesSettingAndRoundTrips() =
+        runTest {
+            assertEquals(WeekStart.SYSTEM, AppSettings().weekStart)
+            assertEquals(WeekStart.SYSTEM, store.settings().first().weekStart)
+            WeekStart.entries.forEach {
+                store.setWeekStart(it)
+                assertEquals(it, store.settings().first().weekStart)
+                assertEquals(it, store.weekStart().first())
             }
         }
 

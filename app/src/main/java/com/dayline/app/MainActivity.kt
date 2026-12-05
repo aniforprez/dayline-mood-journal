@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dayline.app.shortcut.DeepLinkRequest
 import com.dayline.app.shortcut.DeepLinks
+import com.dayline.app.ui.calendar.LocalWeekStart
 import com.dayline.app.ui.navigation.NavGraph
 import com.dayline.app.ui.onboarding.OnboardingViewModel
 import com.dayline.app.ui.settings.AppSettings
@@ -50,11 +52,13 @@ class MainActivity : FragmentActivity() {
             settings?.let {
                 DaylineTheme(themeMode = it.themeMode, colorTheme = it.colorTheme) {
                     if (onboardingFirst != null) {
-                        NavGraph(
-                            deepLink = deepLink,
-                            onConsumeDeepLink = { deepLink = null },
-                            startOnboarding = onboardingFirst,
-                        )
+                        CompositionLocalProvider(LocalWeekStart provides it.weekStart) {
+                            NavGraph(
+                                deepLink = deepLink,
+                                onConsumeDeepLink = { deepLink = null },
+                                startOnboarding = onboardingFirst,
+                            )
+                        }
                     }
                 }
             }

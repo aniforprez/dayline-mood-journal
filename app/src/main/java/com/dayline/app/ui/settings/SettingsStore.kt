@@ -26,6 +26,7 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val colorTheme: ColorTheme = ColorTheme.DAYLINE,
     val timelineOrder: TimelineOrder = TimelineOrder.OLDEST_FIRST,
+    val weekStart: WeekStart = WeekStart.SYSTEM,
     val cloudBackupEnabled: Boolean = false, // no effect until Task 17
     val onboardingDone: Boolean = false,
 )
@@ -37,6 +38,9 @@ enum class ColorTheme { WALLPAPER, DAYLINE }
 
 /** Which end of a day's timeline comes first, on Home and on a Day. */
 enum class TimelineOrder { OLDEST_FIRST, NEWEST_FIRST }
+
+/** The first day of the week on Calendar, Mood, Home's strip and the date picker. SYSTEM follows the phone. */
+enum class WeekStart { SYSTEM, MONDAY, SUNDAY }
 
 /** How long after leaving the app the lock applies again. A null [minutes] means only on a cold start. */
 enum class RelockAfter(
@@ -78,6 +82,11 @@ class SettingsStore(
 
     suspend fun setTimelineOrder(value: TimelineOrder) = write { it[TIMELINE_ORDER] = value.name }
 
+    /** Only the week start, so a screen that needs nothing else does not restart on other settings. */
+    fun weekStart(): Flow<WeekStart> = settings().map { it.weekStart }.distinctUntilChanged()
+
+    suspend fun setWeekStart(value: WeekStart) = write { it[WEEK_START] = value.name }
+
     suspend fun setThemeMode(value: ThemeMode) = write { it[THEME_MODE] = value.name }
 
     suspend fun setColorTheme(value: ColorTheme) = write { it[COLOR_THEME] = value.name }
@@ -108,6 +117,7 @@ private val RELOCK_AFTER = stringPreferencesKey("relock_after")
 private val THEME_MODE = stringPreferencesKey("theme_mode")
 private val COLOR_THEME = stringPreferencesKey("color_theme")
 private val TIMELINE_ORDER = stringPreferencesKey("timeline_order")
+private val WEEK_START = stringPreferencesKey("week_start")
 private val CLOUD_BACKUP = booleanPreferencesKey("cloud_backup_enabled")
 private val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
 
@@ -121,6 +131,7 @@ private fun Preferences.toSettings(): AppSettings {
         themeMode = enumOrDefault(this[THEME_MODE], defaults.themeMode),
         colorTheme = enumOrDefault(this[COLOR_THEME], defaults.colorTheme),
         timelineOrder = enumOrDefault(this[TIMELINE_ORDER], defaults.timelineOrder),
+        weekStart = enumOrDefault(this[WEEK_START], defaults.weekStart),
         cloudBackupEnabled = this[CLOUD_BACKUP] ?: defaults.cloudBackupEnabled,
         onboardingDone = this[ONBOARDING_DONE] ?: defaults.onboardingDone,
     )

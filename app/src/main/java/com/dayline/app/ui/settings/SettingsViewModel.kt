@@ -23,6 +23,7 @@ data class SettingsUi(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val colorTheme: ColorTheme = ColorTheme.DAYLINE,
     val timelineOrder: TimelineOrder = TimelineOrder.OLDEST_FIRST,
+    val weekStart: WeekStart = WeekStart.SYSTEM,
     val colorThemes: List<ColorTheme> = ColorTheme.entries,
 )
 
@@ -53,6 +54,7 @@ class SettingsViewModel(
                     it.themeMode,
                     effectiveColorTheme(it.colorTheme, sdkInt),
                     it.timelineOrder,
+                    it.weekStart,
                     colorThemes,
                 )
             }.stateIn(
@@ -79,6 +81,10 @@ class SettingsViewModel(
 
     fun setTimelineOrder(value: TimelineOrder) {
         viewModelScope.launch { store.setTimelineOrder(value) }
+    }
+
+    fun setWeekStart(value: WeekStart) {
+        viewModelScope.launch { store.setWeekStart(value) }
     }
 
     fun export() {

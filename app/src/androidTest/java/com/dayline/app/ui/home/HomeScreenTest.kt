@@ -15,6 +15,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -272,6 +274,39 @@ class HomeScreenTest {
     fun stripShowsSevenDays() {
         show()
         rule.onAllNodesWithTag("weekDay").assertCountEquals(7)
+    }
+
+    @Test
+    fun daysAfterTodayArePlainCellsWithoutAClickThatSayNotYet() {
+        // Mon 23 to Sun 29 November 2026, today is the Wednesday: Thursday onwards is the future.
+        val monday = LocalDate.of(2026, 11, 23)
+        val week =
+            (0..6L).map { i ->
+                val date = monday.plusDays(i)
+                if (i > 2) {
+                    DayOverview(date, 0, null, isExplicit = false, isFuture = true)
+                } else {
+                    DayOverview(date, 2, 4, isExplicit = false)
+                }
+            }
+        val clicked = mutableListOf<LocalDate>()
+        show(HomeUi(week, emptyList(), monday.plusDays(2)), onDayClick = { clicked += it })
+        val days = rule.onAllNodesWithTag("weekDay")
+        repeat(3) { days[it].assertHasClickAction() }
+        days[2].performClick()
+        assertEquals(listOf(monday.plusDays(2)), clicked)
+        clicked.clear()
+        (3..6).forEach { i ->
+            days[i].assertHasNoClickAction()
+            days[i].assert(hasContentDescription("not yet", substring = true))
+            days[i].performClick()
+        }
+        assertTrue("a future day was clicked: $clicked", clicked.isEmpty())
+        // No pips on the future days: the three days up to today have two each.
+        rule.onAllNodes(hasTestTag("pip"), useUnmergedTree = true).assertCountEquals(6)
+        // Today keeps its description with the mood and the entries.
+        days[2].assert(hasContentDescription("Today, ", substring = true))
+        days[2].assert(hasContentDescription("Good mood, 2 entries", substring = true))
     }
 
     private fun assertStripDaysAtLeast48dpAtWidth(width: Int) {

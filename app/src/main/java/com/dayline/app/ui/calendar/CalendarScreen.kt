@@ -102,7 +102,7 @@ fun CalendarRoute(
     onNewEntry: (LocalDate) -> Unit,
     onSelectedChange: (LocalDate?) -> Unit,
     modifier: Modifier = Modifier,
-    firstDay: DayOfWeek = firstDayOfWeekFor(LocalConfiguration.current.locales[0]),
+    firstDay: DayOfWeek = currentFirstDay(),
     viewModel: CalendarViewModel = viewModel(key = "calendar-$firstDay", factory = rememberFactory(firstDay)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -153,7 +153,7 @@ fun CalendarContent(
     pendingDeletions: List<DeletedItem>,
     actions: CalendarActions,
     modifier: Modifier = Modifier,
-    firstDay: DayOfWeek = firstDayOfWeekFor(LocalConfiguration.current.locales[0]),
+    firstDay: DayOfWeek = currentFirstDay(),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val timeFormat = rememberTimeFormatter()

@@ -81,6 +81,7 @@ data class SettingsActions(
     val onThemeMode: (ThemeMode) -> Unit,
     val onColorTheme: (ColorTheme) -> Unit,
     val onTimelineOrder: (TimelineOrder) -> Unit,
+    val onWeekStart: (WeekStart) -> Unit,
     val onImport: () -> Unit,
     val onExport: () -> Unit,
     val onOpenNotificationSettings: () -> Unit = {},
@@ -160,6 +161,7 @@ fun SettingsRoute(
                 onThemeMode = viewModel::setThemeMode,
                 onColorTheme = viewModel::setColorTheme,
                 onTimelineOrder = viewModel::setTimelineOrder,
+                onWeekStart = viewModel::setWeekStart,
                 onImport = viewModel::openImport,
                 onExport = viewModel::export,
                 onOpenNotificationSettings = { context.openNotificationSettings() },
@@ -318,6 +320,16 @@ private fun SettingsList(
                 tag = "timelineOrder",
             )
         }
+        item {
+            DropdownRow(
+                title = R.string.settings_week_start,
+                options = WeekStart.entries,
+                selected = state.weekStart,
+                label = { stringResource(weekStartLabel(it)) },
+                onSelect = actions.onWeekStart,
+                tag = "weekStart",
+            )
+        }
         item { SectionLabel(R.string.settings_section_data) }
         item {
             ActionRow(R.string.settings_import, R.string.settings_import_hint, "importRow", actions.onImport)
@@ -438,6 +450,13 @@ private fun colorLabel(theme: ColorTheme) =
     when (theme) {
         ColorTheme.WALLPAPER -> R.string.settings_color_wallpaper
         ColorTheme.DAYLINE -> R.string.settings_color_dayline
+    }
+
+private fun weekStartLabel(value: WeekStart) =
+    when (value) {
+        WeekStart.SYSTEM -> R.string.settings_week_start_system
+        WeekStart.MONDAY -> R.string.settings_week_start_monday
+        WeekStart.SUNDAY -> R.string.settings_week_start_sunday
     }
 
 private fun orderLabel(order: TimelineOrder) =

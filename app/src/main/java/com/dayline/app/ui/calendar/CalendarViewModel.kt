@@ -23,6 +23,7 @@ import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.TimelineBuilder
 import com.dayline.app.ui.day.TimelineDeleter
 import com.dayline.app.ui.settings.TimelineOrder
+import com.dayline.app.ui.settings.WeekStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,7 +112,7 @@ class CalendarViewModel(
     private val repository: JournalRepository,
     private val clock: Clock,
     private val order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
-    private val firstDayOfWeek: DayOfWeek = firstDayOfWeekFor(Locale.getDefault()),
+    private val firstDayOfWeek: DayOfWeek = WeekStart.SYSTEM.firstDay(Locale.getDefault()),
     private val showCheckins: Boolean = SHOW_CHECKINS_ON_TIMELINE,
     savedState: SavedStateHandle? = null,
 ) : ViewModel() {

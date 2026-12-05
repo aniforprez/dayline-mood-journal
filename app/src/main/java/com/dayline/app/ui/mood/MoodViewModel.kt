@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.dayline.app.data.JournalRepository
-import com.dayline.app.ui.calendar.firstDayOfWeekFor
+import com.dayline.app.ui.calendar.firstDay
 import com.dayline.app.ui.common.Granularity
 import com.dayline.app.ui.common.Period
 import com.dayline.app.ui.common.PeriodCursor
@@ -18,6 +18,7 @@ import com.dayline.app.ui.common.YearRow
 import com.dayline.app.ui.common.periodData
 import com.dayline.app.ui.common.todayTicker
 import com.dayline.app.ui.common.yearRows
+import com.dayline.app.ui.settings.WeekStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -73,7 +74,7 @@ data class MoodUi(
 class MoodViewModel(
     repository: JournalRepository,
     private val clock: Clock,
-    private val firstDayOfWeek: DayOfWeek = firstDayOfWeekFor(Locale.getDefault()),
+    private val firstDayOfWeek: DayOfWeek = WeekStart.SYSTEM.firstDay(Locale.getDefault()),
     savedState: SavedStateHandle? = null,
 ) : ViewModel() {
     private val cursor = PeriodCursor(clock, firstDayOfWeek, savedState)

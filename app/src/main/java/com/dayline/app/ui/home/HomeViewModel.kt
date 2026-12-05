@@ -34,14 +34,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import java.time.temporal.TemporalAdjusters
 
 data class HomeUi(
-    /** The last seven days, oldest first, ending with [todayDate]. */
+    /** The current week, seven days from the first day of the week; the days after [todayDate] are future. */
     val week: List<DayOverview>,
     /** Today's check-ins and entries as one timeline, in [order]. */
     val todayItems: List<DayItem>,
@@ -66,6 +68,7 @@ class HomeViewModel(
     private val repository: JournalRepository,
     private val clock: Clock,
     private val order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
+    private val firstDay: Flow<DayOfWeek> = flowOf(DayOfWeek.MONDAY),
 ) : ViewModel() {
     private val refresh = MutableStateFlow(0)
     private val confirmationChannel = Channel<CheckInConfirmation>(Channel.BUFFERED)
@@ -133,23 +136,28 @@ class HomeViewModel(
 
     private fun emptyUi(): HomeUi {
         val today = LocalDate.now(clock)
-        return buildUi(today, emptyList(), emptyList(), emptyList(), TimelineOrder.OLDEST_FIRST).copy(loaded = false)
+        return buildUi(today, DayOfWeek.MONDAY, emptyList(), emptyList(), emptyList(), TimelineOrder.OLDEST_FIRST)
+            .copy(loaded = false)
     }
 
-    private fun observeWeek(today: LocalDate): Flow<HomeUi> {
-        val dates = (WEEK_DAYS - 1 downTo 0L).map { today.minusDays(it) }
-        return combine(
-            repository.entriesBetween(dates.first(), today),
-            repository.checkinsBetween(dates.first(), today),
-            repository.dayMoodsBetween(dates.first(), today),
-            order,
-        ) { entries, checkins, moods, timelineOrder ->
-            buildUi(today, entries, checkins, moods, timelineOrder)
+    /** Only up to today is read: the days after it are future and show nothing. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observeWeek(today: LocalDate): Flow<HomeUi> =
+        firstDay.flatMapLatest { first ->
+            val weekStart = weekStartOf(today, first)
+            combine(
+                repository.entriesBetween(weekStart, today),
+                repository.checkinsBetween(weekStart, today),
+                repository.dayMoodsBetween(weekStart, today),
+                order,
+            ) { entries, checkins, moods, timelineOrder ->
+                buildUi(today, first, entries, checkins, moods, timelineOrder)
+            }
         }
-    }
 
     private fun buildUi(
         today: LocalDate,
+        firstDay: DayOfWeek,
         entries: List<EntryEntity>,
         checkins: List<MoodCheckinEntity>,
         dayMoods: List<DayMoodEntity>,
@@ -158,15 +166,20 @@ class HomeViewModel(
         val entriesByDate = entries.groupBy { it.date }
         val checkinsByDate = checkins.groupBy { it.date }
         val moodByDate = dayMoods.associateBy { it.date }
+        val first = weekStartOf(today, firstDay)
         val week =
-            (WEEK_DAYS - 1 downTo 0L).map { back ->
-                val date = today.minusDays(back)
-                DayOverviewBuilder.build(
-                    date,
-                    entriesByDate[date].orEmpty(),
-                    checkinsByDate[date].orEmpty(),
-                    moodByDate[date],
-                )
+            (0 until WEEK_DAYS).map { offset ->
+                val date = first.plusDays(offset)
+                if (date.isAfter(today)) {
+                    DayOverview(date, entryCount = 0, moodLevel = null, isExplicit = false, isFuture = true)
+                } else {
+                    DayOverviewBuilder.build(
+                        date,
+                        entriesByDate[date].orEmpty(),
+                        checkinsByDate[date].orEmpty(),
+                        moodByDate[date],
+                    )
+                }
             }
         return HomeUi(
             week = week,
@@ -183,13 +196,20 @@ class HomeViewModel(
     }
 
     companion object {
-        private const val WEEK_DAYS = 7L
+        private const val WEEK_DAYS = 7L // Long: added to a date
         private const val STOP_TIMEOUT_MILLIS = 5_000L
 
         fun factory(
             repository: JournalRepository,
             clock: Clock,
             order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
-        ) = viewModelFactory { initializer { HomeViewModel(repository, clock, order) } }
+            firstDay: Flow<DayOfWeek> = flowOf(DayOfWeek.MONDAY),
+        ) = viewModelFactory { initializer { HomeViewModel(repository, clock, order, firstDay) } }
     }
 }
+
+/** The first day of the week that holds [today], given the week's [firstDay]. */
+private fun weekStartOf(
+    today: LocalDate,
+    firstDay: DayOfWeek,
+): LocalDate = today.with(TemporalAdjusters.previousOrSame(firstDay))

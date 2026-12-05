@@ -11,6 +11,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePickerState
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
@@ -18,28 +20,83 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dayline.app.R
+import com.dayline.app.ui.calendar.LocalWeekStart
+import com.dayline.app.ui.settings.WeekStart
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
+import java.util.Locale
 
 private fun LocalDate.toPickerMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
 private fun Long.toPickerDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
 
-/** Material 3 date picker that cannot select anything after [maxDate]. Uses the locale's first day of week. */
+/**
+ * The locale with a "fw" (first day of week) keyword for Monday or Sunday, which `WeekFields` and Material's date
+ * model honour; the locale itself when the phone decides.
+ */
+private fun Locale.withFirstDayOfWeek(weekStart: WeekStart): Locale {
+    val keyword =
+        when (weekStart) {
+            WeekStart.SYSTEM -> return this
+            WeekStart.MONDAY -> "mon"
+            WeekStart.SUNDAY -> "sun"
+        }
+    return Locale
+        .Builder()
+        .setLocale(this)
+        .setUnicodeLocaleKeyword("fw", keyword)
+        .build()
+}
+
+/**
+ * Like `rememberDatePickerState`, but for [locale]: that function always uses the phone's locale, while the
+ * [DatePickerState] function takes one. The selection, the shown month and the mode survive a rotation.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberDatePickerStateFor(
+    locale: Locale,
+    initialSelectedDateMillis: Long,
+    selectableDates: SelectableDates,
+): DatePickerState =
+    rememberSaveable(
+        locale,
+        selectableDates,
+        saver =
+            Saver(
+                save = { listOf(it.selectedDateMillis, it.displayedMonthMillis, it.displayMode == DisplayMode.Input) },
+                restore = {
+                    DatePickerState(
+                        locale = locale,
+                        initialSelectedDateMillis = it[0] as Long?,
+                        initialDisplayedMonthMillis = it[1] as Long?,
+                        initialDisplayMode = if (it[2] as Boolean) DisplayMode.Input else DisplayMode.Picker,
+                        selectableDates = selectableDates,
+                    )
+                },
+            ),
+    ) { DatePickerState(locale, initialSelectedDateMillis, selectableDates = selectableDates) }
+
+/**
+ * Material 3 date picker that cannot select anything after [maxDate]. It takes its first day of the week from the
+ * week start setting (see [withFirstDayOfWeek]).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DatePickerDialog(
@@ -48,6 +105,9 @@ fun DatePickerDialog(
     onConfirm: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val weekStart = LocalWeekStart.current
+    val phoneLocale = LocalConfiguration.current.locales[0]
+    val locale = remember(weekStart, phoneLocale) { phoneLocale.withFirstDayOfWeek(weekStart) }
     val selectable =
         remember(maxDate) {
             object : SelectableDates {
@@ -56,11 +116,7 @@ fun DatePickerDialog(
                 override fun isSelectableYear(year: Int) = year <= maxDate.year
             }
         }
-    val state =
-        rememberDatePickerState(
-            initialSelectedDateMillis = initial.toPickerMillis(),
-            selectableDates = selectable,
-        )
+    val state = rememberDatePickerStateFor(locale, initial.toPickerMillis(), selectable)
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

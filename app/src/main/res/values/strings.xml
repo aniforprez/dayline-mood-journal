@@ -37,6 +37,7 @@
 
   <string name="strip_day_description">%1$s, %2$s, %3$s</string>
   <string name="strip_today_prefix">Today, %1$s</string>
+  <string name="strip_future_description">%1$s, not yet</string>
   <string name="strip_mood">%1$s mood</string>
   <string name="strip_no_mood">no mood</string>
   <plurals name="strip_entries">
@@ -161,6 +162,10 @@
   <string name="settings_timeline_order">Timeline order</string>
   <string name="settings_order_oldest">Oldest first</string>
   <string name="settings_order_newest">Newest first</string>
+  <string name="settings_week_start">Week starts on</string>
+  <string name="settings_week_start_system">Phone\'s setting</string>
+  <string name="settings_week_start_monday">Monday</string>
+  <string name="settings_week_start_sunday">Sunday</string>
   <string name="settings_section_data">Your data</string>
   <string name="settings_import">Import</string>
   <string name="settings_import_hint">Merge a Dayline backup file.</string>

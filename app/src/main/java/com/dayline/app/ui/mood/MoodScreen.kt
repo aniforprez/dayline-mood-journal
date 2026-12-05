@@ -37,7 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
 import com.dayline.app.services
-import com.dayline.app.ui.calendar.firstDayOfWeekFor
+import com.dayline.app.ui.calendar.currentFirstDay
 import com.dayline.app.ui.common.Granularity
 import com.dayline.app.ui.common.PeriodHeader
 import com.dayline.app.ui.common.Stat
@@ -76,7 +76,7 @@ class MoodActions(
 fun MoodRoute(
     onOpenDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
-    firstDay: DayOfWeek = firstDayOfWeekFor(LocalConfiguration.current.locales[0]),
+    firstDay: DayOfWeek = currentFirstDay(),
     viewModel: MoodViewModel = viewModel(key = "mood-$firstDay", factory = rememberFactory(firstDay)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -109,7 +109,7 @@ fun MoodContent(
     state: MoodUi,
     actions: MoodActions,
     modifier: Modifier = Modifier,
-    firstDay: DayOfWeek = firstDayOfWeekFor(LocalConfiguration.current.locales[0]),
+    firstDay: DayOfWeek = currentFirstDay(),
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("moodList"),

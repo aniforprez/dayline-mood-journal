@@ -73,6 +73,18 @@ class SettingsViewModelTest {
         }
 
     @Test
+    fun theWeekStartRoundTripsAndDefaultsToThePhonesSetting() =
+        runBlocking {
+            val vm = viewModel()
+            assertEquals(WeekStart.SYSTEM, vm.state.value.weekStart)
+            vm.setWeekStart(WeekStart.MONDAY)
+            assertEquals(WeekStart.MONDAY, vm.await { it.weekStart == WeekStart.MONDAY }.weekStart)
+            vm.setWeekStart(WeekStart.SUNDAY)
+            assertEquals(WeekStart.SUNDAY, vm.await { it.weekStart == WeekStart.SUNDAY }.weekStart)
+            assertEquals(WeekStart.SUNDAY, store.settings().first().weekStart)
+        }
+
+    @Test
     fun wallpaperIsOfferedOnlyFromApi31() =
         runBlocking {
             assertEquals(listOf(ColorTheme.DAYLINE), viewModel(sdk = 30).state.value.colorThemes)

@@ -36,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -95,9 +96,11 @@ class HomeViewModelTest {
         Dispatchers.resetMain()
     }
 
-    /** 20:00 UTC on [monday]; four hours before midnight. */
-    private fun clock(zone: ZoneId = ZoneOffset.UTC) =
-        TestClock(dispatcher.scheduler, monday.atTime(20, 0).toInstant(ZoneOffset.UTC), zone)
+    /** 20:00 UTC on [day] (a Monday unless told otherwise); four hours before midnight. */
+    private fun clock(
+        zone: ZoneId = ZoneOffset.UTC,
+        day: LocalDate = monday,
+    ) = TestClock(dispatcher.scheduler, day.atTime(20, 0).toInstant(ZoneOffset.UTC), zone)
 
     private fun advance(by: Duration) {
         dispatcher.scheduler.advanceTimeBy(by.inWholeMilliseconds)
@@ -112,39 +115,88 @@ class HomeViewModelTest {
         }
 
     @Test
-    fun emptyRepositoryYieldsEmptyStateForTheLastSevenDays() =
+    fun emptyRepositoryYieldsTheCurrentWeekWithTheDaysAfterTodayMarkedFuture() =
         runBlocking {
-            val vm = HomeViewModel(repo, clock())
-            val ui = vm.awaitState { it.week.size == 7 }
+            val vm = HomeViewModel(repo, clock(), firstDay = flowOf(DayOfWeek.MONDAY))
+            val ui = vm.awaitState { it.loaded }
             assertEquals(monday, ui.todayDate)
-            assertEquals(monday.minusDays(6), ui.week.first().date)
-            assertEquals(monday, ui.week.last().date)
+            assertEquals((0..6L).map { monday.plusDays(it) }, ui.week.map { it.date })
+            assertEquals(listOf(false) + List(6) { true }, ui.week.map { it.isFuture })
             assertTrue(ui.week.all { it.entryCount == 0 && it.moodLevel == null && !it.isExplicit })
             assertTrue(ui.todayItems.isEmpty())
         }
 
     @Test
-    fun weekHasSevenDaysEndingTodayWithCountsAndEffectiveMoods() =
+    fun withAMondayStartAndTodayAWednesdayTheStripRunsMondayToSundayWithThursdayOnwardsFuture() =
         runBlocking {
+            val wednesday = monday.plusDays(2)
+            val vm = HomeViewModel(repo, clock(day = wednesday), firstDay = flowOf(DayOfWeek.MONDAY))
+            val ui = vm.awaitState { it.loaded }
+            assertEquals((0..6L).map { monday.plusDays(it) }, ui.week.map { it.date })
+            assertEquals(
+                listOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY),
+                listOf(ui.week.first(), ui.week.last()).map {
+                    it.date.dayOfWeek
+                },
+            )
+            assertEquals(listOf(false, false, false, true, true, true, true), ui.week.map { it.isFuture })
+        }
+
+    @Test
+    fun withASundayStartAndTodayAWednesdayTheStripRunsSundayToSaturday() =
+        runBlocking {
+            val wednesday = monday.plusDays(2)
+            val vm = HomeViewModel(repo, clock(day = wednesday), firstDay = flowOf(DayOfWeek.SUNDAY))
+            val ui = vm.awaitState { it.loaded }
+            assertEquals((-1..5L).map { monday.plusDays(it) }, ui.week.map { it.date })
+            assertEquals(
+                listOf(DayOfWeek.SUNDAY, DayOfWeek.SATURDAY),
+                listOf(ui.week.first(), ui.week.last()).map {
+                    it.date.dayOfWeek
+                },
+            )
+            assertEquals(listOf(false, false, false, false, true, true, true), ui.week.map { it.isFuture })
+        }
+
+    @Test
+    fun theStripFollowsTheFirstDayWhileItIsShown() =
+        runBlocking {
+            val wednesday = monday.plusDays(2)
+            val firstDay = MutableStateFlow(DayOfWeek.MONDAY)
+            val vm = HomeViewModel(repo, clock(day = wednesday), firstDay = firstDay)
+            collect(vm)
+            val before = vm.awaitState { it.loaded }
+            assertEquals(monday, before.week[0].date)
+            firstDay.value = DayOfWeek.SUNDAY
+            val after = vm.awaitState { it.week[0].date != monday }
+            assertEquals(monday.minusDays(1), after.week[0].date)
+        }
+
+    @Test
+    fun weekHasSevenDaysWithCountsAndEffectiveMoodsAndNothingFromTheFuture() =
+        runBlocking {
+            val wednesday = monday.plusDays(2)
             val t = LocalTime.of(8, 0)
-            repo.addEntry(monday, LocalTime.of(13, 0), "second")
-            repo.addEntry(monday, t, "first")
-            repo.addEntry(monday.minusDays(1), t, "yesterday")
-            repo.addEntry(monday.minusDays(6), t, "oldest in window")
-            repo.addEntry(monday.minusDays(7), t, "outside the window")
-            repo.addCheckin(monday, t, 5)
-            repo.addCheckin(monday, LocalTime.of(9, 0), 3)
-            repo.addCheckin(monday.minusDays(2), t, 4)
-            repo.addCheckin(monday.minusDays(1), t, 5)
-            repo.setDayMood(monday.minusDays(1), 2)
+            repo.addEntry(wednesday, LocalTime.of(13, 0), "second")
+            repo.addEntry(wednesday, t, "first")
+            repo.addEntry(monday.plusDays(1), t, "yesterday")
+            repo.addEntry(monday, t, "first day of the week")
+            repo.addEntry(monday.minusDays(1), t, "last week")
+            repo.addEntry(wednesday.plusDays(1), t, "future")
+            repo.addCheckin(wednesday, t, 5)
+            repo.addCheckin(wednesday, LocalTime.of(9, 0), 3)
+            repo.addCheckin(monday, t, 4)
+            repo.addCheckin(monday.plusDays(1), t, 5)
+            repo.addCheckin(wednesday.plusDays(1), t, 5)
+            repo.setDayMood(monday.plusDays(1), 2)
 
-            val vm = HomeViewModel(repo, clock())
-            val ui = vm.awaitState { it.week.sumOf { day -> day.entryCount } == 4 && it.week.last().moodLevel == 3 }
+            val vm = HomeViewModel(repo, clock(day = wednesday), firstDay = flowOf(DayOfWeek.MONDAY))
+            val ui = vm.awaitState { it.week.sumOf { day -> day.entryCount } == 4 && it.week[2].moodLevel == 3 }
 
-            assertEquals((6 downTo 0L).map { monday.minusDays(it) }, ui.week.map { it.date })
-            assertEquals(listOf(1, 0, 0, 0, 0, 1, 2), ui.week.map { it.entryCount })
-            assertEquals(listOf(null, null, null, null, 4, 2, 3), ui.week.map { it.moodLevel })
-            assertEquals(listOf(false, false, false, false, false, true, false), ui.week.map { it.isExplicit })
+            assertEquals((0..6L).map { monday.plusDays(it) }, ui.week.map { it.date })
+            assertEquals(listOf(1, 1, 2, 0, 0, 0, 0), ui.week.map { it.entryCount })
+            assertEquals(listOf(4, 2, 3, null, null, null, null), ui.week.map { it.moodLevel })
+            assertEquals(listOf(false, true, false, false, false, false, false), ui.week.map { it.isExplicit })
             // Entries: 1 second (13:00), 2 first (8:00); check-ins: 1 at 8:00, 2 at 9:00. Today is one timeline.
             assertEquals(listOf("c1", "e2", "c2", "e1"), ui.todayItems.map { it.key })
         }
@@ -165,8 +217,8 @@ class HomeViewModelTest {
             assertEquals(oldest.todayItems.reversed(), newest.todayItems)
             assertEquals(TimelineOrder.OLDEST_FIRST, oldest.order)
             assertEquals(TimelineOrder.NEWEST_FIRST, newest.order)
-            assertEquals(5, oldest.week.last().moodLevel)
-            assertEquals(5, newest.week.last().moodLevel)
+            assertEquals(5, oldest.week.first().moodLevel)
+            assertEquals(5, newest.week.first().moodLevel)
             assertEquals(oldest.week, newest.week)
         }
 
@@ -203,25 +255,27 @@ class HomeViewModelTest {
             repo.addCheckin(monday, LocalTime.of(9, 0), 5)
             repo.setDayMood(monday, 2)
             val vm = HomeViewModel(repo, clock())
-            val ui = vm.awaitState { it.week.last().moodLevel == 2 }
-            assertTrue(ui.week.last().isExplicit)
+            val ui = vm.awaitState { it.week.first().moodLevel == 2 }
+            assertTrue(ui.week.first().isExplicit)
         }
 
     @Test
     fun passingMidnightMovesTodayAndTheStripForwardWithoutRecreatingTheViewModel() =
         runBlocking {
-            val tomorrow = monday.plusDays(1)
+            val sunday = monday.plusDays(6)
+            val tomorrow = sunday.plusDays(1) // the next Monday: a new week
             repo.addEntry(tomorrow, LocalTime.of(1, 0), "after midnight")
-            val vm = HomeViewModel(repo, clock())
+            val vm = HomeViewModel(repo, clock(day = sunday), firstDay = flowOf(DayOfWeek.MONDAY))
             collect(vm)
-            val before = vm.awaitState { it.todayDate == monday }
-            assertEquals(monday, before.week.last().date)
+            val before = vm.awaitState { it.todayDate == sunday }
+            assertEquals(monday, before.week.first().date)
+            assertEquals(sunday, before.week.last().date)
             assertTrue(before.todayItems.isEmpty())
 
             advance(4.hours + 1.seconds)
 
             val ui = vm.awaitState { it.todayDate == tomorrow && it.todayItems.size == 1 }
-            assertEquals((6 downTo 0L).map { tomorrow.minusDays(it) }, ui.week.map { it.date })
+            assertEquals((0..6L).map { tomorrow.plusDays(it) }, ui.week.map { it.date })
             assertEquals("after midnight", (ui.todayItems.single() as DayItem.EntryItem).entry.text)
         }
 
@@ -328,8 +382,8 @@ class HomeViewModelTest {
 
             assertEquals(1, repo.checkinCount())
             val ui = vm.awaitState { it.todayItems.isNotEmpty() }
-            assertEquals(2, ui.week.last().moodLevel)
-            assertTrue(ui.week.last().isExplicit)
+            assertEquals(2, ui.week.first().moodLevel)
+            assertTrue(ui.week.first().isExplicit)
             assertEquals(2, repo.dayMood(monday).first()?.level)
             // The confirmation tells the user today stays at the explicit mood.
             assertEquals(2, vm.confirmations.first().explicitDayMood)

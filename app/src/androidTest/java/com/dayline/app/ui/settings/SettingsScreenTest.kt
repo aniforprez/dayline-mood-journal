@@ -27,6 +27,7 @@ class SettingsScreenTest {
     private var themeMode: ThemeMode? = null
     private var colorTheme: ColorTheme? = null
     private var timelineOrder: TimelineOrder? = null
+    private var weekStart: WeekStart? = null
     private var reminder: Int? = -1
     private var exported = false
     private var imported = false
@@ -46,6 +47,7 @@ class SettingsScreenTest {
                         onThemeMode = { themeMode = it },
                         onColorTheme = { colorTheme = it },
                         onTimelineOrder = { timelineOrder = it },
+                        onWeekStart = { weekStart = it },
                         onImport = { imported = true },
                         onExport = { exported = true },
                         onSendTestReminder = if (debug) ({ testReminders++ }) else null,
@@ -98,6 +100,17 @@ class SettingsScreenTest {
         rule.onNodeWithTag("timelineOrder").performClick()
         rule.onNodeWithText("Newest first").performClick()
         assertEquals(TimelineOrder.NEWEST_FIRST, timelineOrder)
+    }
+
+    @Test
+    fun choosingTheWeekStartFromTheDropdown() {
+        show(SettingsUi(weekStart = WeekStart.SYSTEM, colorThemes = listOf(ColorTheme.DAYLINE)))
+        scrollTo("Week starts on")
+        rule.onNodeWithTag("weekStart").assertTextContains("Phone's setting", substring = true).performClick()
+        rule.onNodeWithText("Monday").assertIsDisplayed()
+        rule.onNodeWithText("Sunday").assertIsDisplayed()
+        rule.onNodeWithText("Monday").performClick()
+        assertEquals(WeekStart.MONDAY, weekStart)
     }
 
     @Test

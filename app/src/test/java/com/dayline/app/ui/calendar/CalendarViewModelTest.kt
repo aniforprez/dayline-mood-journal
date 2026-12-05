@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.common.Granularity
+import com.dayline.app.ui.common.yearRows
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.settings.TimelineOrder
@@ -310,6 +311,19 @@ class CalendarViewModelTest {
             assertTrue(week.days.drop(1).all { it.entries.isEmpty() })
             assertEquals(1, ui.daysWritten)
             assertEquals(1, ui.daysCounted)
+        }
+
+    @Test
+    fun theWeekAndTheYearRowsStartOnTheChosenDay() =
+        runBlocking {
+            val vm = viewModel(DayOfWeek.SUNDAY)
+            vm.setGranularity(Granularity.WEEK)
+            val week = vm.awaitState { it.period.granularity == Granularity.WEEK }.body as CalendarBody.Week
+            assertEquals((22..28).map { LocalDate.of(2026, 11, it) }, week.days.map { it.date })
+
+            vm.setGranularity(Granularity.YEAR)
+            val year = vm.awaitState { it.period.granularity == Granularity.YEAR }.body as CalendarBody.Year
+            assertEquals(yearRows(2026, DayOfWeek.SUNDAY, today), year.rows)
         }
 
     @Test

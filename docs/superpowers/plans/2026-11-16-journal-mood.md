@@ -37,6 +37,7 @@ The plan departs from the spec in these places. The plan wins; update the spec w
 - **Writeaday import:** the spec has the app read the `.realm` file with the Realm SDK. The Realm Kotlin SDK stopped at 3.0.0 (Oct 2024, Kotlin 2.0.x), and the community forks reach Kotlin 2.2.x at most. So a separate converter (a throwaway Node script outside the repo, Task 12) reads the `.realm` file and writes a Dayline JSON backup, which the app merges in. The app stays on the latest Kotlin and ships no Realm native library.
 - **Timelines:** the spec's Home shows today's mood and entries, and its Day timeline shows linked check-ins as their own items. Home and Day share one timeline, Home has no separate mood line, and a linked check-in appears only on its entry's card.
 - **Open timeline, now node and order:** this replaces "oldest first only" and the mood row at the top of Home (Task 6's cards and Home mood row). The timeline is open: no cards, a line in a left gutter between the first and last nodes (check-in emoji and entry dots), nothing drawn for a single node. Home's "How are you feeling now?" faces are a "now" node at the end of Home's timeline (a ring on the line, with the question and five faces in a light border), not a row at the top; it never sets the day mood. A `timelineOrder` setting (`OLDEST_FIRST` default, `NEWEST_FIRST`) in `SettingsStore` applies to Home and Day; the now node is last when oldest first and first when newest first, and the order never changes which check-in is the latest. Home's header and week strip stay fixed while the timeline scrolls (they scroll with it on short screens, landscape and large fonts); Home opens at the now node. JSON format and DB schema are unchanged.
+- **Home's strip is the current week, not the last seven days** (user, 2026-12-05). It runs from the first day of the week (the week start setting) and the days after today are disabled. See Task 14d.
 - **No donations:** the spec mentions optional one-time donations and a Settings donate row. The app has neither (user, 2026-12-02).
 - **Export destination:** the spec says the share sheet. Export uses the system "save to" picker (SAF `CreateDocument`), which reaches Drive, Files, and other providers without a `FileProvider`.
 
@@ -961,6 +962,19 @@ Added 2026-12-05 at the user's request. It follows 14a (14b isn't written yet) a
 - Detail transitions use `Motion.DETAIL_MILLIS` (200 ms) for the fade and the slide, with `Motion.spec` easing. `pageMotion(initialRoute, targetRoute, pop)` in `NavGraph.kt` picks `FADE`, `PUSH` or `POP`. With animations off the page is just there.
 - Tests: `NavGraphTest` (`pageMotion`), `NavGraphUiTest` (the slide by hand-stepped clock, in and out, for Day and Search; at rest on the first frame with animations off).
 - Commit `feat: day and search slide in a little as they fade`
+
+---
+
+### Task 14d: Week start setting
+
+Added 2026-12-05 at the user's request ("I want to start on Monday").
+
+- **Setting:** `weekStart` in `SettingsStore`/`AppSettings` (`WeekStart { SYSTEM, MONDAY, SUNDAY }`, default `SYSTEM`), a "Week starts on" dropdown in Settings, Appearance, after Timeline order ("Phone's setting", "Monday", "Sunday").
+- **One resolver:** `WeekStart.firstDay(locale)` in `ui/calendar/MonthSupport.kt` (SYSTEM follows the locale's `WeekFields`). Every first-day-of-week use goes through it. `MainActivity` provides the setting as `LocalWeekStart`; Calendar and Mood read it with `currentFirstDay()` and key their view model on the resolved day, so a change shows the new layout at once (their period cursor starts again from today). Home's view model reads the setting as a flow.
+- **Applies to:** the Calendar month grid, Week and Year, Mood's week, month and year, Home's week strip, and the date picker (its state is made with the same first day through the locale's `fw` keyword).
+- **Home's strip is the current week**, from the first day of the week, not the last seven days. Days after today are plain cells: no mood, no pips, no click action, muted, described as the date plus "not yet". Today keeps its highlight.
+- Tests: `WeekStartTest`, `SettingsStoreTest`, `SettingsViewModelTest`, `HomeViewModelTest`, `CalendarViewModelTest`; `SettingsScreenTest`, `HomeScreenTest`, `CalendarWeekStartTest`, `DatePickerWeekStartTest`.
+- Commit `feat: week start setting (phone, Monday or Sunday)`
 
 ---
 

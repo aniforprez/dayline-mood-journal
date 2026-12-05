@@ -70,46 +70,55 @@ private val FaceSlot = 28.dp
 private val FaceSize = 26.dp
 
 /**
- * The last seven days: weekday letter, mood face and entry pips. The last day is today.
- * The plan fixes the plain List signature; Kotlin 2's strong skipping already treats it as stable.
+ * The current week: weekday letter, mood face and entry pips for each day up to [today]. The days after it are
+ * plain cells that cannot be tapped. The plan fixes the plain List signature; Kotlin 2's strong skipping already
+ * treats it as stable.
  */
 @Suppress("UnstableCollections")
 @Composable
 fun WeekStrip(
     week: List<DayOverview>,
+    today: LocalDate,
     onDayClick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val today = week.lastOrNull()?.date
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
     val palette = moodPalette()
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // Seven equal cells fill the width between the start and end padding; when they would be narrower than a
-        // touch target, they stay at the minimum and the strip scrolls, starting at today (the last day). The
-        // padding is part of the scrolled content.
+        // touch target, they stay at the minimum and the strip scrolls, starting with today's cell at the end edge.
+        // The padding is part of the scrolled content.
         val density = LocalDensity.current
         val count = week.size.coerceAtLeast(1)
         val metrics =
             remember(constraints.maxWidth, density, count) { stripMetrics(constraints.maxWidth, count, density) }
         val scroll = rememberScrollState()
+        val todayIndex = week.indexOfFirst { it.date == today }.coerceAtLeast(0)
         LaunchedEffect(scroll) {
-            snapshotFlow { scroll.maxValue }.first { it > 0 }.let { scroll.scrollTo(it) }
+            val max = snapshotFlow { scroll.maxValue }.first { it > 0 }
+            val todayEnd = with(density) { (metrics.padding * 2 + metrics.cellWidth * (todayIndex + 1)).roundToPx() }
+            scroll.scrollTo((todayEnd - constraints.maxWidth).coerceIn(0, max))
         }
         Row(Modifier.testTag("weekStrip").horizontalScroll(scroll).padding(horizontal = metrics.padding)) {
             week.forEach { day ->
                 val isToday = day.date == today
+                val date = dateFormat.format(day.date)
                 val moodLevel = day.moodLevel?.let { MoodLevels.of(it) }
                 val moodText =
                     moodLevel?.let { stringResource(R.string.strip_mood, stringResource(it.nameRes)) }
                         ?: stringResource(R.string.strip_no_mood)
                 val description =
-                    stringResource(
-                        R.string.strip_day_description,
-                        dateFormat.format(day.date),
-                        moodText,
-                        pluralStringResource(R.plurals.strip_entries, day.entryCount, day.entryCount),
-                    )
+                    if (day.isFuture) {
+                        stringResource(R.string.strip_future_description, date)
+                    } else {
+                        stringResource(
+                            R.string.strip_day_description,
+                            date,
+                            moodText,
+                            pluralStringResource(R.plurals.strip_entries, day.entryCount, day.entryCount),
+                        )
+                    }
                 DayCell(
                     weekday = day.date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale),
                     moodLevel = moodLevel?.level,
@@ -120,6 +129,7 @@ fun WeekStrip(
                         if (isToday) stringResource(R.string.strip_today_prefix, description) else description,
                     onClick = { onDayClick(day.date) },
                     modifier = Modifier.width(metrics.cellWidth),
+                    isFuture = day.isFuture,
                 )
             }
         }
@@ -166,22 +176,31 @@ private fun DayCell(
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isFuture: Boolean = false,
 ) {
     // The whole cell is the tap target; only the painted highlight (and its ripple) is inset from the cell edges.
+    // A future day is not a target at all: no click action, so TalkBack does not offer it as a button.
     val interactionSource = remember { MutableInteractionSource() }
+    val tappable =
+        if (isFuture) {
+            Modifier
+        } else {
+            Modifier.clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+        }
     Box(
         modifier =
             modifier
                 .testTag("weekDay")
                 .heightIn(min = MinTouchTarget)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).semantics { contentDescription = description },
+                .then(tappable)
+                .semantics { contentDescription = description },
     ) {
-        DayCellContent(weekday, moodLevel, pips, isToday, moodTint, interactionSource)
+        DayCellContent(weekday, moodLevel, pips, isToday, moodTint, interactionSource, isFuture)
     }
 }
 
@@ -197,10 +216,16 @@ private fun DayCellContent(
     isToday: Boolean,
     moodTint: Color?,
     interactionSource: MutableInteractionSource,
+    isFuture: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val todayText = if (moodTint != null) colors.onSurface else colors.onPrimaryContainer
-    val contentColor = if (isToday) todayText else colors.onSurfaceVariant
+    val contentColor =
+        when {
+            isToday -> todayText
+            isFuture -> colors.onSurfaceVariant.copy(alpha = FAINT_ALPHA)
+            else -> colors.onSurfaceVariant
+        }
     Column(
         modifier =
             Modifier
@@ -227,7 +252,7 @@ private fun DayCellContent(
             if (moodLevel != null) MoodFace(moodLevel, FaceSize, decorative = true)
         }
         // Pips use the cell's strongest text colour so they stand out on the highlighted today cell too.
-        Pips(pips, if (isToday) todayText else colors.primary)
+        Pips(pips, if (isToday) todayText else colors.primary, faintWhenEmpty = !isFuture)
     }
 }
 

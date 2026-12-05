@@ -12,6 +12,8 @@ data class DayOverview(
     val moodLevel: Int?,
     /** True when the user set the day mood. */
     val isExplicit: Boolean,
+    /** After today: nothing to show, and nothing to open. */
+    val isFuture: Boolean = false,
 )
 
 object DayOverviewBuilder {
