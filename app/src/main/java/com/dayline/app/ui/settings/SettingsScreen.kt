@@ -70,7 +70,7 @@ private const val DEFAULT_REMINDER_MINUTE = 20 * MINUTES_PER_HOUR
 private const val BACKUP_MIME_TYPE = "application/json"
 
 // Some file managers label a .json file as plain text or as bytes, so the picker has to offer those too.
-private val IMPORT_MIME_TYPES = arrayOf(BACKUP_MIME_TYPE, "text/plain", "application/octet-stream")
+internal val IMPORT_MIME_TYPES = arrayOf(BACKUP_MIME_TYPE, "text/plain", "application/octet-stream")
 
 /** Keeps a snackbar above the + button, which rises above the bar into the content. */
 private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm

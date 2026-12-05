@@ -93,7 +93,8 @@ class SettingsStore(
 
     suspend fun setRelockAfter(value: RelockAfter) = write { it[RELOCK_AFTER] = value.name }
 
-    suspend fun setOnboardingDone() = write { it[ONBOARDING_DONE] = true }
+    /** [done] is false only so that tests can start from a first run. */
+    suspend fun setOnboardingDone(done: Boolean = true) = write { it[ONBOARDING_DONE] = done }
 
     private suspend fun write(block: (MutablePreferences) -> Unit) {
         dataStore.edit(block)

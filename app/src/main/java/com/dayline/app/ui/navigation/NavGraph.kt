@@ -39,7 +39,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -49,20 +48,23 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.dayline.app.DeviceClock
 import com.dayline.app.R
+import com.dayline.app.shortcut.DeepLinkRequest
 import com.dayline.app.ui.calendar.CalendarRoute
 import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.day.DayRoute
 import com.dayline.app.ui.day.parseDateArgument
+import com.dayline.app.ui.editor.EditorDrawerState
 import com.dayline.app.ui.editor.EditorRoute
 import com.dayline.app.ui.editor.EditorSession
 import com.dayline.app.ui.editor.EditorSessions
-import com.dayline.app.ui.editor.EditorTarget
 import com.dayline.app.ui.editor.rememberEditorDrawerState
 import com.dayline.app.ui.home.FaceFlightHost
 import com.dayline.app.ui.home.HomeRoute
 import com.dayline.app.ui.mood.MoodRoute
+import com.dayline.app.ui.onboarding.OnboardingRoute
 import com.dayline.app.ui.search.SearchRoute
 import com.dayline.app.ui.settings.SettingsRoute
+import kotlinx.coroutines.flow.first
 import java.time.Clock
 import java.time.LocalDate
 
@@ -92,9 +94,14 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
  *
  * The editor is not a destination: it is a drawer over whichever screen opened it (the + button, an entry's tap),
  * held by one [EditorDrawerState][com.dayline.app.ui.editor.EditorDrawerState] saved with the screen and hosted by
- * [EditorDrawerHost]. The drawer opens for [initialEditor] when the app is started by a link to the editor, over
- * Home. The [editor] slot is the drawer's content and answers the session's close requests; [sessions] holds its view
- * models.
+ * [EditorDrawerHost]. The [editor] slot is the drawer's content and answers the session's close requests; [sessions]
+ * holds its view models.
+ *
+ * A link into the app ([deepLink]: a tap on the reminder, the shortcut, the tile) is carried out once the graph is
+ * up, whether the app was just started or is running, and then [onConsumeDeepLink] is called. The editor opens as a
+ * drawer over whatever is shown (over Home on a cold start), a Day link goes to that day and a Home link to the
+ * Home tab. With [startOnboarding] the graph starts on the first-run [onboarding] screen, which calls its `onDone`
+ * to go to Home.
  */
 @Suppress(
     "CyclomaticComplexMethod", // The graph's wiring: one branch per slot default and per destination.
@@ -105,9 +112,9 @@ fun NavGraph(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     clock: Clock = DeviceClock,
-    initialEditor: EditorTarget? = null,
-    editorRequest: EditorTarget? = null,
-    onConsumeEditorRequest: () -> Unit = {},
+    deepLink: DeepLinkRequest? = null,
+    onConsumeDeepLink: () -> Unit = {},
+    startOnboarding: Boolean = false,
     sessions: EditorSessions = viewModel(),
     home: @Composable (
         onOpenDay: (LocalDate) -> Unit,
@@ -138,6 +145,7 @@ fun NavGraph(
         DayRoute(date, onBack, onOpenEntry, onNewEntry)
     },
     editor: @Composable (session: EditorSession) -> Unit = { EditorRoute(it) },
+    onboarding: @Composable (onDone: () -> Unit) -> Unit = { OnboardingRoute(it) },
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -145,13 +153,15 @@ fun NavGraph(
 
     // The day selected on the Calendar tab, which the + button opens the editor for while that tab is shown.
     var calendarSelected by remember { mutableStateOf<LocalDate?>(null) }
-    val drawer = rememberEditorDrawerState(initialEditor)
-    // A request that arrives while the app is running, such as a tap on the daily reminder.
-    val consumeRequest by rememberUpdatedState(onConsumeEditorRequest)
-    LaunchedEffect(editorRequest) {
-        if (editorRequest is EditorTarget.New) {
-            if (drawer.open == null) drawer.openNew(editorRequest.date)
-            consumeRequest()
+    val drawer = rememberEditorDrawerState()
+    // A link into the app, at start or while running.
+    val consumeLink by rememberUpdatedState(onConsumeDeepLink)
+    LaunchedEffect(deepLink) {
+        if (deepLink != null) {
+            // The graph is set while the Scaffold's content is composed, a pass after this effect first runs.
+            navController.currentBackStackEntryFlow.first()
+            navController.follow(deepLink, drawer, LocalDate.now(clock))
+            consumeLink()
         }
     }
 
@@ -219,7 +229,7 @@ fun NavGraph(
                 CompositionLocalProvider(LocalBottomBarPadding provides barPadding) {
                     NavHost(
                         navController = navController,
-                        startDestination = Routes.HOME,
+                        startDestination = if (startOnboarding) Routes.ONBOARDING else Routes.HOME,
                         // consumeWindowInsets: the padding above already covers the system bars, so the Day screen
                         // (which handles the keyboard with imePadding) must not add it again.
                         enterTransition = { pageEnter() },
@@ -260,9 +270,9 @@ fun NavGraph(
                         composable(Routes.SEARCH) { entry ->
                             search({ close(entry) }, { open(entry, Routes.day(it)) })
                         }
-                        // Placeholders; later tasks replace these.
+                        // A placeholder; a later task replaces it.
                         composable(Routes.LOCK) { EmptyScreen() }
-                        composable(Routes.ONBOARDING) { EmptyScreen() }
+                        composable(Routes.ONBOARDING) { onboarding { navController.leaveOnboarding() } }
                     }
                 }
             }
@@ -314,20 +324,50 @@ private fun RowScope.Tab(
 }
 
 /**
- * Shows the tab [route], keeping each tab's own state. The start tab is under every other one, so going to it is a
- * plain pop, which the host animates like any Back, with Today's own entry (a `launchSingleTop` navigate would pop
- * down to it and then put a copy of its entry in its place).
+ * Shows the tab [route], keeping each tab's own state. Home is under every other tab (the graph starts on it, or on
+ * onboarding, which is left for it), so going to it is a plain pop, which the host animates like any Back, with
+ * Today's own entry (a `launchSingleTop` navigate would pop down to it and then put a copy of its entry in its place).
  */
 private fun NavHostController.openTab(route: String) {
-    val start = graph.findStartDestination()
-    if (start.route == route) {
-        popBackStack(start.id, inclusive = false, saveState = true)
+    val home = checkNotNull(graph.findNode(Routes.HOME))
+    if (route == Routes.HOME) {
+        popBackStack(home.id, inclusive = false, saveState = true)
     } else {
         navigate(route) {
-            popUpTo(start.id) { saveState = true }
+            popUpTo(home.id) { saveState = true }
             launchSingleTop = true
             restoreState = true
         }
+    }
+}
+
+/** Leaves the first-run screen for Home, which it replaces, so Back leaves the app. */
+private fun NavHostController.leaveOnboarding() {
+    navigate(Routes.HOME) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
+}
+
+/**
+ * Carries out [link]. The editor opens once however often it is asked, over whatever is shown. A link that arrives on
+ * the first-run screen skips it (and does not mark it done), as one at start does.
+ */
+private fun NavHostController.follow(
+    link: DeepLinkRequest,
+    drawer: EditorDrawerState,
+    today: LocalDate,
+) {
+    if (currentDestination?.route == Routes.ONBOARDING) leaveOnboarding()
+    when (link) {
+        DeepLinkRequest.NewEntry -> if (drawer.open == null) drawer.openNew(today)
+        is DeepLinkRequest.Entry -> if (drawer.open == null) drawer.openEntry(link.id)
+        is DeepLinkRequest.Day -> {
+            val showing =
+                currentBackStackEntry
+                    ?.takeIf { it.destination.route == Routes.DAY_PATTERN }
+                    ?.arguments
+                    ?.getString(Routes.ARG_DATE)
+            if (showing != link.date.toString()) navigate(Routes.day(link.date))
+        }
+        DeepLinkRequest.Home -> openTab(Routes.HOME)
     }
 }
 

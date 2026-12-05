@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_new_entry"
+    android:shortcutId="new_entry"
+    android:shortcutLongLabel="@string/shortcut_new_entry_long"
+    android:shortcutShortLabel="@string/shortcut_new_entry_short">
+    <intent
+      android:action="com.dayline.app.action.NEW_ENTRY"
+      android:targetClass="com.dayline.app.MainActivity"
+      android:targetPackage="com.dayline.app" />
+  </shortcut>
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_mood"
+    android:shortcutId="check_in_mood"
+    android:shortcutLongLabel="@string/shortcut_mood_long"
+    android:shortcutShortLabel="@string/shortcut_mood_short">
+    <intent
+      android:action="com.dayline.app.action.QUICK_MOOD"
+      android:targetClass="com.dayline.app.ui.quickmood.QuickMoodActivity"
+      android:targetPackage="com.dayline.app" />
+  </shortcut>
+</shortcuts>

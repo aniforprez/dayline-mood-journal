@@ -7,7 +7,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
-import com.dayline.app.ui.editor.EditorTarget
+import com.dayline.app.shortcut.DeepLinks
 import com.dayline.app.ui.settings.SettingsStore
 import com.dayline.app.ui.settings.createSettingsDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -234,21 +234,8 @@ class ReminderSchedulerTest {
         }
 
     @Test
-    fun notificationTapIntentAsksForANewEntryToday() {
-        val today = LocalDate.of(2026, 11, 23)
-        val intent = Intent().putExtra(EXTRA_NEW_ENTRY_TODAY, true)
-        assertEquals(EditorTarget.New(today), intent.consumeNewEntryRequest(today))
-        assertNull("consumed once", intent.consumeNewEntryRequest(today))
-        assertNull(Intent().consumeNewEntryRequest(today))
-    }
-
-    @Test
     fun relaunchFromRecentsDoesNotReopenTheEditor() {
-        val today = LocalDate.of(2026, 11, 23)
-        val intent =
-            Intent()
-                .putExtra(EXTRA_NEW_ENTRY_TODAY, true)
-                .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
-        assertNull(intent.consumeNewEntryRequest(today))
+        val intent = DeepLinks.newEntryIntent(context).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        assertNull(DeepLinks.parse(intent))
     }
 }

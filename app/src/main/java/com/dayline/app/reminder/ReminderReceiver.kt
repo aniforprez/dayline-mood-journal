@@ -8,10 +8,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
-import com.dayline.app.MainActivity
 import com.dayline.app.R
 import com.dayline.app.services
-import com.dayline.app.ui.editor.EditorTarget
+import com.dayline.app.shortcut.DeepLinks
 import com.dayline.app.ui.settings.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,29 +19,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.Duration
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-
-/** Extra on the intent that opens [MainActivity] from the reminder: open the editor for a new entry today. */
-const val EXTRA_NEW_ENTRY_TODAY = "com.dayline.app.extra.NEW_ENTRY_TODAY"
 
 internal const val CHANNEL_ID = "daily_reminder"
 internal const val NOTIFICATION_ID = 1
 private const val TAP_REQUEST_CODE = 1002
 private const val HALF_DAY_HOURS = 12
 private const val SECONDS_PER_MINUTE = 60L
-
-/**
- * The editor target this intent asks for, once: the extra is removed so a recreated activity does not repeat it.
- * An activity brought back from Recents keeps its old intent, which is not a new tap, so that asks for nothing.
- */
-fun Intent.consumeNewEntryRequest(today: LocalDate): EditorTarget? {
-    val asked = getBooleanExtra(EXTRA_NEW_ENTRY_TODAY, false)
-    removeExtra(EXTRA_NEW_ENTRY_TODAY)
-    val fromHistory = flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-    return if (asked && !fromHistory) EditorTarget.New(today) else null
-}
 
 /** Posts the reminder, at most once a day, and arms the next day's alarm. */
 class ReminderFirer(
@@ -93,9 +77,7 @@ internal fun buildReminderNotification(context: Context): Notification {
         PendingIntent.getActivity(
             context,
             TAP_REQUEST_CODE,
-            Intent(context, MainActivity::class.java)
-                .putExtra(EXTRA_NEW_ENTRY_TODAY, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            DeepLinks.newEntryIntent(context),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     return NotificationCompat

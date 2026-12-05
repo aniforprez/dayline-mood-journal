@@ -15,6 +15,8 @@ import com.dayline.app.MainActivity
 import com.dayline.app.R
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
+import com.dayline.app.shortcut.DeepLinkRequest
+import com.dayline.app.shortcut.DeepLinks
 import com.dayline.app.ui.quickmood.QuickMoodActivity
 import com.dayline.app.ui.settings.SettingsStore
 import com.dayline.app.ui.settings.createSettingsDataStore
@@ -147,7 +149,7 @@ class QuickReplyReceiverTest {
         postReminder()
         val pending = shadowOf(shown().contentIntent)
         assertEquals(MainActivity::class.java.name, pending.savedIntent.component?.className)
-        assertTrue(pending.savedIntent.getBooleanExtra(EXTRA_NEW_ENTRY_TODAY, false))
+        assertEquals(DeepLinkRequest.NewEntry, DeepLinks.parse(pending.savedIntent))
     }
 
     @Test

@@ -4,39 +4,56 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.dayline.app.reminder.consumeNewEntryRequest
-import com.dayline.app.ui.editor.EditorTarget
+import com.dayline.app.shortcut.DeepLinkRequest
+import com.dayline.app.shortcut.DeepLinks
 import com.dayline.app.ui.navigation.NavGraph
+import com.dayline.app.ui.onboarding.OnboardingViewModel
 import com.dayline.app.ui.settings.AppSettings
 import com.dayline.app.ui.theme.DaylineTheme
-import java.time.LocalDate
 
 /** Hosts the Compose UI. Extends [FragmentActivity] because BiometricPrompt requires it. */
 class MainActivity : FragmentActivity() {
-    // An editor request from a tap on the daily reminder while the app is already running.
-    private var editorRequest by mutableStateOf<EditorTarget?>(null)
+    // A link into the app (the reminder, the shortcut, the tile), at start or while running, until the graph has
+    // carried it out. This is the one place links come in, so that a later lock can hold them back.
+    private var deepLink by mutableStateOf<DeepLinkRequest?>(null)
+
+    private val onboarding: OnboardingViewModel by viewModels {
+        OnboardingViewModel.factory(services.repository, services.settingsStore)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val settingsFlow = services.settingsStore.settings()
-        val initialEditor = intent.consumeNewEntryRequest(LocalDate.now(services.clock))
+        deepLink = DeepLinks.parse(intent)
         setContent {
             // Null until the first value is read off the main thread; draw nothing (the window background
             // already matches the system light/dark setting) rather than a wrong-themed frame.
             val settings: AppSettings? by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+            // Decided once, on a first run, and kept across a rotation. A link at start skips onboarding without
+            // marking it done.
+            var startOnboarding: Boolean? by rememberSaveable { mutableStateOf(null) }
+            LaunchedEffect(Unit) {
+                if (startOnboarding == null) startOnboarding = deepLink == null && onboarding.shouldImport()
+            }
+            val onboardingFirst = startOnboarding
             settings?.let {
                 DaylineTheme(themeMode = it.themeMode, colorTheme = it.colorTheme) {
-                    NavGraph(
-                        initialEditor = initialEditor,
-                        editorRequest = editorRequest,
-                        onConsumeEditorRequest = { editorRequest = null },
-                    )
+                    if (onboardingFirst != null) {
+                        NavGraph(
+                            deepLink = deepLink,
+                            onConsumeDeepLink = { deepLink = null },
+                            startOnboarding = onboardingFirst,
+                        )
+                    }
                 }
             }
         }
@@ -44,6 +61,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        editorRequest = intent.consumeNewEntryRequest(LocalDate.now(services.clock)) ?: editorRequest
+        deepLink = DeepLinks.parse(intent) ?: deepLink
     }
 }

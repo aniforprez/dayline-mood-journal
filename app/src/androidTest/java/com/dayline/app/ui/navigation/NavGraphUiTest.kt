@@ -7,6 +7,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dayline.app.shortcut.DeepLinkRequest
 import com.dayline.app.ui.common.LocalAnimationsEnabled
 import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.editor.EditorTarget
@@ -25,6 +29,7 @@ import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import java.time.Clock
@@ -40,31 +45,33 @@ class NavGraphUiTest {
     private val otherDay = LocalDate.of(2026, 11, 20)
     private lateinit var navController: NavHostController
 
+    /** The link the graph is asked to open, as MainActivity holds it; the graph clears it once handled. */
+    private var link by mutableStateOf<DeepLinkRequest?>(null)
+
     /** The graph with fake screens. Saving is tested with the real editor and cards in [SimpleSaveNavTest]. */
     private fun start(
-        initialEditor: EditorTarget? = null,
+        deepLink: DeepLinkRequest? = null,
         animations: Boolean = true,
     ) {
         val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
+        link = deepLink
         rule.setContent {
             navController = rememberNavController()
             DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
                 CompositionLocalProvider(LocalAnimationsEnabled provides { animations }) {
-                    Graph(clock, initialEditor)
+                    Graph(clock)
                 }
             }
         }
     }
 
     @Composable
-    private fun Graph(
-        clock: Clock,
-        initialEditor: EditorTarget?,
-    ) {
+    private fun Graph(clock: Clock) {
         NavGraph(
             navController = navController,
             clock = clock,
-            initialEditor = initialEditor,
+            deepLink = link,
+            onConsumeDeepLink = { link = null },
             home = { onOpenDay, onOpenEntry, onOpenSearch ->
                 Column {
                     Button(onClick = { onOpenDay(otherDay) }) { Text("open day") }
@@ -211,20 +218,65 @@ class NavGraphUiTest {
     }
 
     @Test
-    fun aLaunchLinkToTheEditorOpensTheDrawerOverHome() {
-        start(initialEditor = EditorTarget.Entry(9))
+    fun aLaunchLinkToAnEntryOpensTheDrawerOverHome() {
+        start(deepLink = DeepLinkRequest.Entry(9))
         rule.onNodeWithText("editor 9 $today").assertIsDisplayed()
         assertEquals(Routes.HOME, route())
         rule.onNodeWithText("open day").assertExists()
+        assertNull("handled links are cleared", link)
         rule.onNodeWithText("close").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("editor 9 $today").assertDoesNotExist()
     }
 
     @Test
-    fun aLaunchLinkForANewEntryKeepsItsDate() {
-        start(initialEditor = EditorTarget.New(otherDay))
-        rule.onNodeWithText("editor null $otherDay").assertIsDisplayed()
+    fun aLaunchLinkForANewEntryOpensTheDrawerForTodayOverHome() {
+        start(deepLink = DeepLinkRequest.NewEntry)
+        rule.onNodeWithText("editor null $today").assertIsDisplayed()
+        assertEquals(Routes.HOME, route())
+        assertNull(link)
+    }
+
+    @Test
+    fun aNewEntryLinkWhileRunningOpensTheDrawerOverTheCurrentTab() {
+        start()
+        rule.onNodeWithText("Calendar").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { link = DeepLinkRequest.NewEntry }
+        rule.onNodeWithText("editor null $today").assertIsDisplayed()
+        assertEquals(Routes.CALENDAR, route())
+        assertNull(link)
+    }
+
+    @Test
+    fun aDayLinkOpensTheDayScreen() {
+        start(deepLink = DeepLinkRequest.Day(otherDay))
+        rule.onNodeWithText("day $otherDay").assertIsDisplayed()
+        assertEquals(Routes.DAY_PATTERN, route())
+        assertNull(link)
+    }
+
+    @Test
+    fun aDayLinkWhileThatDayIsShownDoesNotStackAnotherCopy() {
+        start(deepLink = DeepLinkRequest.Day(otherDay))
+        rule.waitForIdle()
+        rule.runOnIdle { link = DeepLinkRequest.Day(otherDay) }
+        rule.waitForIdle()
+        rule.onNodeWithText("up").performClick()
+        rule.waitForIdle()
+        assertEquals(Routes.HOME, route())
+    }
+
+    @Test
+    fun aHomeLinkShowsTheHomeTabFromAnywhere() {
+        start()
+        rule.onNodeWithText("Mood").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { link = DeepLinkRequest.Home }
+        rule.waitForIdle()
+        assertEquals(Routes.HOME, route())
+        rule.onNodeWithText("open day").assertIsDisplayed()
+        assertNull(link)
     }
 
     @Test

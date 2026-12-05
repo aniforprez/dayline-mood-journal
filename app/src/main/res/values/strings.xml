@@ -215,5 +215,14 @@
   <string name="reminder_reply_label">Write an entry</string>
   <string name="reminder_saved">Saved</string>
   <string name="quick_mood_title">How are you feeling?</string>
+  <string name="shortcut_new_entry_short">New entry</string>
+  <string name="shortcut_new_entry_long">Write a new entry</string>
+  <string name="shortcut_mood_short">Mood</string>
+  <string name="shortcut_mood_long">Check in your mood</string>
+  <string name="tile_new_entry">New entry</string>
+  <string name="onboarding_title">Welcome to Dayline</string>
+  <string name="onboarding_text">A private journal and mood diary. Everything stays on this device.</string>
+  <string name="onboarding_import">Import a backup</string>
+  <string name="onboarding_start_fresh">Start fresh</string>
   <string name="picker_future_time">Choose a time that is not in the future.</string>
 </resources>
