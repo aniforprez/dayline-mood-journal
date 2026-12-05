@@ -123,7 +123,8 @@ class TimelineMotionAndConfirmTest {
         rule.onNodeWithTag("timelineCheckin").performTouchInput { longClick() }
 
         rule.onNodeWithText("Delete this check-in?").assertIsDisplayed()
-        rule.onNode(hasText("Good at 7:00 AM", substring = true)).assertIsDisplayed()
+        // The question names the mood in words (no emoji since Task 14a).
+        rule.onNode(hasText("Good check-in at 7:00 AM", substring = true)).assertIsDisplayed()
         rule.onNodeWithText("Delete").performClick()
         assertEquals(listOf(items[0]), deleted)
     }
