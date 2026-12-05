@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.time.LocalTime
 
+@Suppress("TooManyFunctions") // One DAO per table; each function is one query.
 @Dao
 interface EntryDao {
     @Insert
@@ -43,6 +44,9 @@ interface EntryDao {
 
     @Query("SELECT * FROM entries WHERE id = :id")
     suspend fun get(id: Long): EntryEntity?
+
+    @Query("SELECT * FROM entries ORDER BY date ASC, time ASC, id ASC")
+    suspend fun allOnce(): List<EntryEntity>
 
     @Query("SELECT COUNT(*) FROM entries")
     suspend fun count(): Int

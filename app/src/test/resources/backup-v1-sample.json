@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "generator": "hand-written sample, an unknown top-level field",
+  "entries": [
+    {
+      "id": 1,
+      "date": "2026-11-20",
+      "time": "09:30:00",
+      "text": "Slow start, then a long walk by the river.",
+      "createdAt": "2026-11-20T09:31:12Z",
+      "updatedAt": "2026-11-20T09:31:12Z",
+      "weather": "an unknown entry field"
+    },
+    {
+      "id": 2,
+      "date": "2026-11-21",
+      "time": "21:05:00",
+      "text": "Cooked for friends.\nLate night.",
+      "createdAt": "2026-11-21T21:06:40Z",
+      "updatedAt": "2026-11-22T08:00:00Z"
+    }
+  ],
+  "checkins": [
+    {
+      "id": 10,
+      "date": "2026-11-20",
+      "time": "09:30:00",
+      "level": 4,
+      "entryId": 1
+    },
+    {
+      "id": 11,
+      "date": "2026-11-21",
+      "time": "12:15:00",
+      "level": 2,
+      "entryId": null
+    }
+  ],
+  "dayMoods": [
+    {
+      "date": "2026-11-20",
+      "level": 5
+    }
+  ]
+}

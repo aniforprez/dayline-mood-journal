@@ -51,6 +51,9 @@ interface MoodCheckinDao {
         time: LocalTime,
     )
 
+    @Query("SELECT * FROM mood_checkins ORDER BY date ASC, time ASC, id ASC")
+    suspend fun allOnce(): List<MoodCheckinEntity>
+
     @Query("SELECT COUNT(*) FROM mood_checkins")
     suspend fun count(): Int
 

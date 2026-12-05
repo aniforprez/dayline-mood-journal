@@ -164,6 +164,41 @@
   <string name="settings_import_hint">Merge a Dayline backup file.</string>
   <string name="settings_export">Export</string>
   <string name="settings_export_hint">Save your journal as a JSON file.</string>
+  <string name="backup_import_title">Import backup</string>
+  <string name="backup_import_confirm">Import</string>
+  <string name="backup_ok">OK</string>
+  <string name="backup_add">Add %1$s</string>
+  <string name="backup_added">Added %1$s</string>
+  <string name="backup_nothing_new">Nothing new to add</string>
+  <plurals name="backup_already_here">
+    <item quantity="one">%d already here</item>
+    <item quantity="other">%d already here</item>
+  </plurals>
+  <plurals name="backup_invalid">
+    <item quantity="one">%d invalid</item>
+    <item quantity="other">%d invalid</item>
+  </plurals>
+  <plurals name="backup_entries">
+    <item quantity="one">%d entry</item>
+    <item quantity="other">%d entries</item>
+  </plurals>
+  <plurals name="backup_checkins">
+    <item quantity="one">%d check-in</item>
+    <item quantity="other">%d check-ins</item>
+  </plurals>
+  <plurals name="backup_day_moods">
+    <item quantity="one">%d day mood</item>
+    <item quantity="other">%d day moods</item>
+  </plurals>
+  <plurals name="backup_exported">
+    <item quantity="one">Exported %d entry</item>
+    <item quantity="other">Exported %d entries</item>
+  </plurals>
+  <string name="backup_export_failed">Couldn\'t save the backup</string>
+  <string name="backup_error_not_a_backup">This file isn\'t a Dayline backup</string>
+  <string name="backup_error_newer">This backup is from a newer version of Dayline. Update the app to import it</string>
+  <string name="backup_error_unreadable">Couldn\'t read the file</string>
+  <string name="backup_error_import_failed">Couldn\'t import the backup. Nothing was changed</string>
   <string name="settings_section_about">About</string>
   <string name="settings_version">Version</string>
 

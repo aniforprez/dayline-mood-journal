@@ -711,7 +711,7 @@ git commit -m "feat: settings, theme switching and daily reminder"
 
 **Files:**
 - Create: `app/src/main/java/com/dayline/app/data/backup/{BackupFormat,JournalExporter,JsonImporter}.kt`
-- Create: `app/src/main/java/com/dayline/app/ui/settings/{ExportScreen,ImportViewModel}.kt`
+- Create: `app/src/main/java/com/dayline/app/data/backup/BackupFiles.kt`, `app/src/main/java/com/dayline/app/ui/settings/{ImportDialog,ImportViewModel}.kt` (export and import run from Settings itself, with no separate screens: the `import` and `export` routes are gone)
 - Test: `app/src/test/java/com/dayline/app/data/backup/RoundTripTest.kt`
 
 **Interfaces:**

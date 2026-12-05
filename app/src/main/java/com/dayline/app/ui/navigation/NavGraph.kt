@@ -128,9 +128,7 @@ fun NavGraph(
         CalendarRoute(openDay, openEntry, newEntry, selectedChange)
     },
     mood: @Composable (onOpenDay: (LocalDate) -> Unit) -> Unit = { openDay -> MoodRoute(openDay) },
-    settings: @Composable (onOpenImport: () -> Unit, onOpenExport: () -> Unit) -> Unit = { openImport, openExport ->
-        SettingsRoute(openImport, openExport)
-    },
+    settings: @Composable () -> Unit = { SettingsRoute() },
     day: @Composable (
         date: LocalDate,
         onBack: () -> Unit,
@@ -252,9 +250,7 @@ fun NavGraph(
                             )
                         }
                         composable(Routes.MOOD) { entry -> mood { open(entry, Routes.day(it)) } }
-                        composable(Routes.SETTINGS) { entry ->
-                            settings({ open(entry, Routes.IMPORT) }, { open(entry, Routes.EXPORT) })
-                        }
+                        composable(Routes.SETTINGS) { settings() }
                         composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
                             // A malformed or future date falls back to today instead of crashing.
                             val date =
@@ -266,8 +262,6 @@ fun NavGraph(
                         }
                         // Placeholders; later tasks replace these.
                         composable(Routes.LOCK) { EmptyScreen() }
-                        composable(Routes.IMPORT) { EmptyScreen() }
-                        composable(Routes.EXPORT) { EmptyScreen() }
                         composable(Routes.ONBOARDING) { EmptyScreen() }
                     }
                 }

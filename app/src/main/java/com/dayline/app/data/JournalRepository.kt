@@ -283,5 +283,21 @@ class JournalRepository(
         level: Int,
     ): MoodCheckinEntity? = checkins.find(date, time, level)
 
+    /** Every entry, check-in and day mood as stored, oldest first, for the JSON export. */
+    suspend fun allEntriesOnce(): List<EntryEntity> = entries.allOnce()
+
+    suspend fun allCheckinsOnce(): List<MoodCheckinEntity> = checkins.allOnce()
+
+    suspend fun allDayMoodsOnce(): List<DayMoodEntity> = dayMoods.allOnce()
+
+    suspend fun getDayMood(date: LocalDate): DayMoodEntity? = dayMoods.get(date)
+
+    /** Inserts [entry] for a JSON import as it is (timestamps kept, a new ID), with its search text computed. */
+    suspend fun insertImportedEntry(entry: EntryEntity): Long = entries.insert(entry.copy(id = 0).indexed())
+
+    /** Inserts [checkin] for a JSON import, unlinked and with a new ID; link it with [link]. */
+    suspend fun insertImportedCheckin(checkin: MoodCheckinEntity): Long =
+        checkins.insert(checkin.copy(id = 0, entryId = null))
+
     suspend fun <T> inTransaction(block: suspend () -> T): T = db.withTransaction { block() }
 }

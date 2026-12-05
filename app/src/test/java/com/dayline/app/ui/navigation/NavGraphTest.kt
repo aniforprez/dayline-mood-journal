@@ -15,7 +15,7 @@ class NavGraphTest {
 
     @Test
     fun bottomBarHiddenOnEveryOtherRoute() {
-        listOf(Routes.DAY, Routes.SEARCH, Routes.LOCK, Routes.IMPORT, Routes.EXPORT, Routes.ONBOARDING)
+        listOf(Routes.DAY, Routes.SEARCH, Routes.LOCK, Routes.ONBOARDING)
             .forEach { assertFalse(it, showsBottomBar(it)) }
     }
 

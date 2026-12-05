@@ -23,16 +23,19 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -47,17 +50,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.BuildConfig
 import com.dayline.app.R
+import com.dayline.app.data.backup.ContentResolverBackupFiles
 import com.dayline.app.services
 import com.dayline.app.ui.common.TimePickerDialog
+import com.dayline.app.ui.navigation.BottomBarMetrics
+import com.dayline.app.ui.navigation.LocalBottomBarPadding
 import com.dayline.app.ui.navigation.tabBottomPadding
 import com.dayline.app.ui.theme.DaylineType
 import com.dayline.app.ui.theme.Spacing
+import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 private const val MINUTES_PER_HOUR = 60
 private const val DEFAULT_REMINDER_MINUTE = 20 * MINUTES_PER_HOUR
+private const val BACKUP_MIME_TYPE = "application/json"
+
+// Some file managers label a .json file as plain text or as bytes, so the picker has to offer those too.
+private val IMPORT_MIME_TYPES = arrayOf(BACKUP_MIME_TYPE, "text/plain", "application/octet-stream")
+
+/** Keeps a snackbar above the + button, which rises above the bar into the content. */
+private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
 
 /** What the Settings screen can ask for. */
 data class SettingsActions(
@@ -76,11 +91,9 @@ fun reminderNotificationsOff(
     notificationsEnabled: Boolean,
 ): Boolean = minute != null && !notificationsEnabled
 
-/** Settings tab: wires [SettingsViewModel] to [SettingsContent]. */
+/** Settings tab: wires [SettingsViewModel] and [ImportViewModel] to [SettingsContent] and the file pickers. */
 @Composable
 fun SettingsRoute(
-    onOpenImport: () -> Unit,
-    onOpenExport: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel =
         viewModel(
@@ -89,19 +102,45 @@ fun SettingsRoute(
                     SettingsViewModel.factory(it.settingsStore, it.reminderScheduler)
                 },
         ),
+    backup: ImportViewModel =
+        viewModel(
+            factory =
+                LocalContext.current.applicationContext.let {
+                    ImportViewModel.factory(it.services.repository, ContentResolverBackupFiles(it.contentResolver))
+                },
+        ),
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val openImport by rememberUpdatedState(onOpenImport)
-    val openExport by rememberUpdatedState(onOpenExport)
+    val importState by backup.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    // The system pickers: a cancelled one returns no URI and nothing happens.
+    val exportPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME_TYPE)) { uri ->
+            if (uri != null) backup.export(uri)
+        }
+    val importPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) backup.startImport(uri)
+        }
+    val clock = context.services.clock
     LaunchedEffect(viewModel) {
         viewModel.events.collect {
             when (it) {
-                SettingsEvent.OpenExport -> openExport()
-                SettingsEvent.OpenImport -> openImport()
+                SettingsEvent.OpenExport -> exportPicker.launch("dayline-backup-${LocalDate.now(clock)}.json")
+                SettingsEvent.OpenImport -> importPicker.launch(IMPORT_MIME_TYPES)
             }
         }
     }
+    // A newer message replaces the one on show, as the other tabs' snackbars do.
+    LaunchedEffect(backup) {
+        backup.events.collect {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            launch { snackbarHostState.showSnackbar(backupMessage(resources, it)) }
+        }
+    }
+    ImportDialog(importState, onConfirm = backup::confirm, onDismiss = backup::dismiss)
     // Turning the reminder on asks for the notification permission on Android 13+; the reminder is set either way.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val actions =
@@ -131,7 +170,7 @@ fun SettingsRoute(
         notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
         onPauseOrDispose {}
     }
-    SettingsContent(state, actions, BuildConfig.VERSION_NAME, modifier, notificationsEnabled)
+    SettingsContent(state, actions, BuildConfig.VERSION_NAME, modifier, notificationsEnabled, snackbarHostState)
 }
 
 private fun Context.openNotificationSettings() {
@@ -158,10 +197,46 @@ fun SettingsContent(
     version: String,
     modifier: Modifier = Modifier,
     notificationsEnabled: Boolean = true,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var pickingReminder by remember { mutableStateOf(false) }
+    Box(modifier.fillMaxSize()) {
+        SettingsList(state, actions, version, notificationsEnabled) { pickingReminder = true }
+        // Floats over the list, so a bar never changes the list's size or scroll; the gap starts at the bar's top.
+        SnackbarHost(
+            snackbarHostState,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = SnackbarGap + LocalBottomBarPadding.current),
+        )
+    }
+    if (pickingReminder) {
+        val initial = (state.reminderMinuteOfDay ?: DEFAULT_REMINDER_MINUTE).toLocalTime()
+        TimePickerDialog(
+            title = stringResource(R.string.settings_reminder_dialog_title),
+            initial = initial,
+            isAllowed = { true },
+            onConfirm = {
+                pickingReminder = false
+                actions.onReminder(it.hour * MINUTES_PER_HOUR + it.minute)
+            },
+            onDismiss = { pickingReminder = false },
+            onOff = {
+                pickingReminder = false
+                actions.onReminder(null)
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsList(
+    state: SettingsUi,
+    actions: SettingsActions,
+    version: String,
+    notificationsEnabled: Boolean,
+    onPickReminder: () -> Unit,
+) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().testTag("settingsList"),
+        modifier = Modifier.fillMaxSize().testTag("settingsList"),
         // The bottom padding clears the + button and the bar, which the content draws under.
         contentPadding = PaddingValues(bottom = tabBottomPadding(Spacing.Md)),
     ) {
@@ -182,7 +257,7 @@ fun SettingsContent(
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_reminder)) },
                 supportingContent = { Text(reminderLabel(state.reminderMinuteOfDay)) },
-                modifier = Modifier.testTag("reminderRow").clickable(role = Role.Button) { pickingReminder = true },
+                modifier = Modifier.testTag("reminderRow").clickable(role = Role.Button, onClick = onPickReminder),
             )
         }
         if (reminderNotificationsOff(state.reminderMinuteOfDay, notificationsEnabled)) {
@@ -243,23 +318,6 @@ fun SettingsContent(
                 modifier = Modifier.testTag("versionRow"),
             )
         }
-    }
-    if (pickingReminder) {
-        val initial = (state.reminderMinuteOfDay ?: DEFAULT_REMINDER_MINUTE).toLocalTime()
-        TimePickerDialog(
-            title = stringResource(R.string.settings_reminder_dialog_title),
-            initial = initial,
-            isAllowed = { true },
-            onConfirm = {
-                pickingReminder = false
-                actions.onReminder(it.hour * MINUTES_PER_HOUR + it.minute)
-            },
-            onDismiss = { pickingReminder = false },
-            onOff = {
-                pickingReminder = false
-                actions.onReminder(null)
-            },
-        )
     }
 }
 
