@@ -995,6 +995,36 @@ Added 2026-12-05 at the user's request.
 
 ---
 
+### Task 14f: Home day pager
+
+Added 2026-12-05 at the user's request. Replaces Task 14e's crossfade with a real page slide. Task 14e's range, state, strip, now prompt, + button and accessibility rules stay unless changed here.
+
+**Files:**
+- Modify: `ui/home/HomeViewModel.kt` (each selectable day's timeline in `HomeUi`), `ui/home/HomeScreen.kt` (pager replaces the hand-written `draggable` in `DaySwipe` and the content `DayFade`)
+- Test: `app/src/test/java/com/dayline/app/ui/home/HomeViewModelTest.kt`, `app/src/androidTest/java/com/dayline/app/ui/home/HomeDaySwipeTest.kt`; update `HomeScreenTest`, `HomeTimelineTest`, `HomeMotionTest`, `FaceFlightTest`, `HomeDayNavTest`, `TabContentUnderBarTest` as needed
+
+**Behaviour:**
+- **Pager:** a `HorizontalPager` holds this week's selectable days, from the first day of the week (week start setting) up to today. Page order follows the dates; RTL mirrors as the platform does. No pages after today, no wrap.
+- **Drag:** the day follows the finger, the neighbouring day slides in beside it, and on release the pager snaps to a day (standard pager fling/snap). Dragging past either end does not move to a missing day.
+- **Strip taps:** tapping a day animates the pager to it (`animateScrollToPage`), sliding past any days in between.
+- **Header and highlight:** the big date header and the strip's highlight change when the pager settles on a day (`settledPage`), not mid-drag. The header no longer crossfades.
+- **Animations off** (`Motion` / animator scale 0): strip taps and other selection changes jump to the page at once (`scrollToPage`).
+- **One source of truth:** `HomeViewModel.selectDay` stays the only place the selection changes. The pager reports the page it settles on through `selectDay`; when the selection changes elsewhere (strip tap, TalkBack action, midnight rollover, restored state) the pager moves to it. No feedback loop and no double animation.
+- **Content ready while dragging:** `HomeUi` carries each selectable day's timeline (`itemsByDate`, from the week query `HomeViewModel` already runs), so the neighbouring page shows its content during the drag, not after settle.
+- **Inside a page:** vertical scrolling of the timeline keeps working. Today's page holds the now prompt ("How are you feeling now?") and FaceFlight's landing target; other days don't. An empty past day says "Nothing on this day"; empty today keeps its Task 6 layout. Today's page keeps its scroll-to-now behaviour (`ScrollToNowNode`/`KeepAtEnd`); each page keeps its own scroll state.
+- **+ button:** opens the editor for the selected (settled) day, as in 14e.
+- **Accessibility:** the timeline region keeps its label (dcb447c) and the "Previous day" / "Next day" custom actions; they call `selectDay` and the pager follows. Strip taps stay TalkBack's main way to change the day.
+
+- [ ] **Step 1: Write the failing tests**
+  - `HomeViewModelTest`: `itemsByDate` holds each selectable day's items (none for future days), updates when an entry or check-in changes on a non-selected day, and follows the week across midnight.
+  - `HomeDaySwipeTest` (instrumented): a partial drag shows both days side by side (the neighbour's content is displayed mid-drag); a drag past half or a fling snaps to the neighbour, a short drag snaps back; no movement past today or before the week start; a strip tap several days away animates to that day and the header changes once settled; with animations off a strip tap jumps; TalkBack Previous/Next actions move the pager; vertical scroll still scrolls the timeline; the now prompt appears only on today's page; + after settling on a past day opens that day's editor.
+- [ ] **Step 2: Run them and watch them fail.** `./gradlew testDebugUnitTest`, then the focused instrumented classes on the headless emulator.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest` and focused `connectedDebugAndroidTest` runs of `HomeDaySwipeTest`, `HomeScreenTest`, `HomeTimelineTest`, `HomeMotionTest`, `FaceFlightTest`, `HomeDayNavTest`, `TabContentUnderBarTest`, `NavGraphUiTest`.
+- [ ] **Step 5: Commit** `feat: slide between this week's days on Home with a pager`
+
+---
+
 ### Task 15: Home screen widgets
 
 Added 2026-11-28 at the user's request. Since 2026-12-05 it comes after the shortcut task (14), whose deep links it reuses, and before the app lock (16). Five widgets, built with Jetpack Glance (`androidx.glance:glance-appwidget`, `glance-material3`; tests with `glance-appwidget-testing`).
