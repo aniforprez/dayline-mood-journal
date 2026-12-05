@@ -3,7 +3,7 @@
 - **Check before every commit:** `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest`, plus `connectedDebugAndroidTest` when a task has UI tests (it needs the API 37 emulator running).
 - **Rules:**
   - Settings are stored only in `SettingsStore` (DataStore).
-  - The app never depends on Realm; that lives in `tools/writeaday-converter`.
+  - The app never depends on Realm; the Writeaday converter was a throwaway script outside the repo.
   - No custom server, no app accounts, no network calls from the app. Data leaves the device only when the user exports JSON, opts in to Android's own cloud backup, or uses Android's phone-to-phone transfer.
   - Entry text is plain.
   - Tests come first, then the code.
