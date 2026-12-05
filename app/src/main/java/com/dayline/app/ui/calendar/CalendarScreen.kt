@@ -23,18 +23,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,6 +71,9 @@ import java.time.format.FormatStyle
 
 /** Keeps a snackbar above the + button, which rises above the bar into the content. */
 private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
+
+/** The items before the selected day's block (header, stats, grid), each followed by one list spacing. */
+private const val ITEMS_ABOVE_BLOCK = 3
 
 /** What the Calendar screen can do. */
 class CalendarActions(
@@ -172,22 +180,43 @@ private fun CalendarList(
     viewportHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
+    // The bottom padding clears the + button and the bar, which the content draws under.
+    val bottomPadding = tabBottomPadding(Spacing.Md)
+    // The measured heights of the items above the selected day's block; the last value stays while they scroll away.
+    var headerPx by remember { mutableIntStateOf(0) }
+    var statsPx by remember { mutableIntStateOf(0) }
+    var gridPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val measured = headerPx > 0 && statsPx > 0 && gridPx > 0
+    val minBlockHeight =
+        if (measured) {
+            // In whole pixels, rounded the way the layout rounds each of them, so the content fits to the pixel.
+            with(density) {
+                val left =
+                    viewportHeight.roundToPx() - headerPx - statsPx - gridPx -
+                        Spacing.Md.roundToPx() * ITEMS_ABOVE_BLOCK - bottomPadding.roundToPx()
+                left.coerceAtLeast(0).toDp()
+            }
+        } else {
+            0.dp
+        }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("calendarList"),
-        // The bottom padding clears the + button and the bar, which the content draws under.
-        contentPadding = PaddingValues(bottom = tabBottomPadding(Spacing.Md)),
+        contentPadding = PaddingValues(bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(Spacing.Md),
     ) {
         item {
-            PeriodHeader(
-                title = stringResource(R.string.nav_calendar),
-                period = state.period,
-                today = state.today,
-                canGoNext = state.canGoNext,
-                onGranularity = actions.onGranularity,
-                onPrevious = actions.onPrevious,
-                onNext = actions.onNext,
-            )
+            Box(Modifier.onSizeChanged { headerPx = it.height }) {
+                PeriodHeader(
+                    title = stringResource(R.string.nav_calendar),
+                    period = state.period,
+                    today = state.today,
+                    canGoNext = state.canGoNext,
+                    onGranularity = actions.onGranularity,
+                    onPrevious = actions.onPrevious,
+                    onNext = actions.onNext,
+                )
+            }
         }
         item {
             val written =
@@ -200,11 +229,12 @@ private fun CalendarList(
                     state.entryCount.toString(),
                     pluralStringResource(R.plurals.calendar_entries_stat, state.entryCount),
                 )
-            StatCards(written, entries)
+            StatCards(written, entries, Modifier.onSizeChanged { statsPx = it.height })
         }
         when (val body = state.body) {
             is CalendarBody.Week -> weekItems(body, state.today, actions)
-            is CalendarBody.Month -> monthItems(body, state, actions, timeFormat, minBlockHeight = viewportHeight)
+            is CalendarBody.Month ->
+                monthItems(body, state, actions, timeFormat, minBlockHeight) { gridPx = it }
             is CalendarBody.Year -> item { YearBody(body, state, firstDay, actions) }
         }
     }
@@ -222,8 +252,9 @@ private fun LazyListScope.monthItems(
     actions: CalendarActions,
     timeFormat: TimeOfDayFormatter,
     minBlockHeight: Dp,
+    onGridHeight: (Int) -> Unit,
 ) {
-    item { CalendarGrid(body, state, actions) }
+    item { CalendarGrid(body, state, actions, Modifier.onSizeChanged { onGridHeight(it.height) }) }
     if (state.loaded && body.selected != null) {
         item(key = "selectedDay") {
             SelectedDayBlock(SelectedDay(body.selected, body.items), timeFormat, actions.timeline, minBlockHeight)
@@ -234,8 +265,11 @@ private fun LazyListScope.monthItems(
 /**
  * The selected day's heading and timeline as one block, which fades like a page when the day changes
  * ([Motion.PAGE_MILLIS], no slide, so the heading stays where it is); with animations off it changes at once. The
- * block is at least [minHeight] (the list's height) tall, so a day with fewer rows, or none, never shortens the list
- * enough to move what is on screen.
+ * block is at least [minHeight] tall: the space left in the list's viewport below the header, the stats and the grid
+ * (and the list's spacing and bottom padding). A short or empty day then fills the screen exactly and the list cannot
+ * scroll; a long day scrolls to its last row and the bottom padding, no further. Changing to a shorter day shortens
+ * the content, which the size transition eases while the list settles at the nearest valid scroll position
+ * (2026-12-05, user; it was a whole viewport, which let everything scroll off the top).
  */
 @Composable
 private fun SelectedDayBlock(
@@ -295,10 +329,11 @@ private fun CalendarGrid(
     body: CalendarBody.Month,
     state: CalendarUi,
     actions: CalendarActions,
+    modifier: Modifier = Modifier,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
-    MonthGridLayout(body.weeks, CalendarDay::date, Modifier.testTag("calendarGrid")) { day, cellModifier ->
+    MonthGridLayout(body.weeks, CalendarDay::date, modifier.testTag("calendarGrid")) { day, cellModifier ->
         DayCell(day, body, state, dateFormat, actions, cellModifier)
     }
 }

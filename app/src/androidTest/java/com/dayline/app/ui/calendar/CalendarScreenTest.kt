@@ -473,15 +473,8 @@ class CalendarScreenTest {
         assertTrue(openedEntries.isEmpty())
     }
 
-    private fun scrollBy(amount: Dp) {
-        val px = with(rule.density) { amount.toPx() }
-        rule.onNodeWithTag("calendarList").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, px) }
-    }
-
     private fun scrollToEnd() =
         rule.onNodeWithTag("calendarList").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
-
-    private fun gridTop() = rule.onNodeWithTag("calendarGrid").getUnclippedBoundsInRoot().top
 
     private val headingFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())
 
@@ -490,23 +483,6 @@ class CalendarScreenTest {
             .onNode(hasTestTag("selectedDate") and hasText(headingFormat.format(date)))
             .getUnclippedBoundsInRoot()
             .left
-
-    @Test
-    fun switchingFromALongDayToAnEmptyOneKeepsTheScroll() {
-        val items = (1..12).map { entry(it.toLong(), "Entry $it", LocalTime.of(6 + it, 0)) }
-        state = ui(items = items)
-        show()
-        // Scrolled so the grid is partly off the top, with the day still tappable.
-        scrollBy(gridTop() + 40.dp)
-        val before = gridTop()
-        assertTrue("grid top $before", before < 0.dp)
-        day(emptyDay).assertIsDisplayed().performClick()
-        assertEquals(listOf(emptyDay), selects)
-        state = ui(selected = emptyDay, items = emptyList())
-        rule.waitForIdle()
-        assertEquals(before.value, gridTop().value, 0.5f)
-        rule.onNodeWithTag("emptySelectedDay").assertIsDisplayed()
-    }
 
     /**
      * Selects [from], scrolls its block to the top, then selects [to] with the clock stepped by hand. Returns the

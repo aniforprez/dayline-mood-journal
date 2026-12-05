@@ -637,7 +637,7 @@ Added 2026-12-02, at the user's request.
 - Page and tab slides are 150 ms (replaced by 150 ms fades in Task 9f).
 - A Back swipe uses the same motion as a Back press (no scale).
 - Theme, color theme and timeline order are dropdowns.
-- The Calendar's selected day slides by date direction (a fade since Task 9f), and its block is at least one viewport tall so the scroll never jumps.
+- The Calendar's selected day slides by date direction (a fade since Task 9f), and its block is at least the viewport space left below the header, stats and grid (and the list's spacing and bottom padding), measured, so a short or empty day fills the screen and the list cannot scroll, and a long day scrolls only to its last row (changed 2026-12-05, user: it was a whole viewport, which let everything scroll off the top; switching to a shorter day now eases the height change and the scroll settles at a valid place).
 
 ---
 
