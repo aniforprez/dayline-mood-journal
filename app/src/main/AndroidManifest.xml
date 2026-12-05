@@ -42,14 +42,22 @@
         <action android:name="android.service.quicksettings.action.QS_TILE" />
       </intent-filter>
     </service>
-    <!-- Opened only from the reminder's action: its own empty task, never in Recents, never bringing the app forward. -->
+    <!-- The mood drawer, opened from the shortcut and the reminder's action: its own empty task, never in Recents. -->
     <activity
       android:name=".ui.quickmood.QuickMoodActivity"
       android:excludeFromRecents="true"
       android:exported="false"
       android:noHistory="true"
       android:taskAffinity=""
-      android:theme="@style/Theme.Dayline.QuickMood" />
+      android:theme="@style/Theme.Dayline.QuickDrawer" />
+    <!-- The quick-entry drawer, opened from the shortcut and the tile: its own empty task, never in Recents. -->
+    <activity
+      android:name=".ui.quickentry.QuickEntryActivity"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:taskAffinity=""
+      android:theme="@style/Theme.Dayline.QuickDrawer"
+      android:windowSoftInputMode="adjustResize" />
     <receiver
       android:name=".reminder.ReminderReceiver"
       android:exported="false" />

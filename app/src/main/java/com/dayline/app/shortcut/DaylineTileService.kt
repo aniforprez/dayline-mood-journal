@@ -11,7 +11,7 @@ import android.service.quicksettings.TileService
 private const val TILE_REQUEST_CODE = 1003
 
 /**
- * Starts a new entry from [context]: with a [PendingIntent] on Android 14 and up, which is the only form
+ * Opens the quick-entry drawer from [context]: with a [PendingIntent] on Android 14 and up, which is the only form
  * `startActivityAndCollapse` still takes there, and with the plain intent below it.
  */
 internal fun launchNewEntryFromTile(
@@ -19,7 +19,7 @@ internal fun launchNewEntryFromTile(
     withPendingIntent: (PendingIntent) -> Unit,
     withIntent: (Intent) -> Unit,
 ) {
-    val intent = DeepLinks.newEntryIntent(context)
+    val intent = DeepLinks.quickEntryIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         withPendingIntent(
             PendingIntent.getActivity(
@@ -34,7 +34,7 @@ internal fun launchNewEntryFromTile(
     }
 }
 
-/** The quick-settings tile "New entry": a tap collapses the shade and opens the editor for today. */
+/** The quick-settings tile "New entry": a tap collapses the shade and opens the quick-entry drawer over the screen. */
 class DaylineTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()

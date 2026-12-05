@@ -233,7 +233,7 @@ class NavGraphUiTest {
 
     @Test
     fun aLaunchLinkForANewEntryOpensTheDrawerForTodayOverHome() {
-        start(deepLink = DeepLinkRequest.NewEntry)
+        start(deepLink = DeepLinkRequest.NewEntry())
         rule.onNodeWithText("editor null $today").assertIsDisplayed()
         assertEquals(Routes.HOME, route())
         assertNull(link)
@@ -244,7 +244,7 @@ class NavGraphUiTest {
         start()
         rule.onNodeWithText("Calendar").performClick()
         rule.waitForIdle()
-        rule.runOnIdle { link = DeepLinkRequest.NewEntry }
+        rule.runOnIdle { link = DeepLinkRequest.NewEntry() }
         rule.onNodeWithText("editor null $today").assertIsDisplayed()
         assertEquals(Routes.CALENDAR, route())
         assertNull(link)

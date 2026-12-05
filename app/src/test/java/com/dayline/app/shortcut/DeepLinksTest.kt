@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.MainActivity
+import com.dayline.app.ui.quickentry.QuickEntryActivity
 import com.dayline.app.ui.quickmood.QuickMoodActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,7 +20,36 @@ class DeepLinksTest {
 
     @Test
     fun newEntryIntentRoundTrips() {
-        assertEquals(DeepLinkRequest.NewEntry, DeepLinks.parse(DeepLinks.newEntryIntent(context)))
+        assertEquals(DeepLinkRequest.NewEntry(), DeepLinks.parse(DeepLinks.newEntryIntent(context)))
+    }
+
+    @Test
+    fun newEntryIntentCarriesItsTextThroughParse() {
+        val intent = DeepLinks.newEntryIntent(context, "half a thought\nand more")
+        assertEquals(DeepLinkRequest.NewEntry("half a thought\nand more"), DeepLinks.parse(intent))
+    }
+
+    @Test
+    fun theTextOfAHandledNewEntryLinkIsConsumedAndClearedFromTheIntent() {
+        val intent = DeepLinks.newEntryIntent(context, "private words")
+        DeepLinks.parse(intent)
+        assertNull("consumed once", DeepLinks.parse(intent))
+        assertFalse("the text does not stay on the intent", intent.hasExtra(DeepLinks.EXTRA_TEXT))
+    }
+
+    @Test
+    fun aNonTextTextExtraParsesAsNoText() {
+        val intent = DeepLinks.newEntryIntent(context).putExtra(DeepLinks.EXTRA_TEXT, 42)
+        assertEquals(DeepLinkRequest.NewEntry(), DeepLinks.parse(intent))
+    }
+
+    @Test
+    fun quickEntryIntentOpensTheDrawerDirectlyNotThroughMainActivity() {
+        val intent = DeepLinks.quickEntryIntent(context)
+        assertEquals(DeepLinks.ACTION_QUICK_ENTRY, intent.action)
+        assertEquals(QuickEntryActivity::class.java.name, intent.component?.className)
+        assertEquals(context.packageName, intent.component?.packageName)
+        assertNull("not a link for MainActivity", DeepLinks.parse(intent))
     }
 
     @Test

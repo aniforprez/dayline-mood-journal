@@ -928,6 +928,29 @@ Added 2026-12-05 at the user's request, after the new app icon (b71f985). It com
 
 ---
 
+### Task 14b: Quick drawers
+
+Added 2026-12-05 at the user's request, after 14a. The "New entry" shortcut and the tile stop opening the app, and the mood dialog becomes a drawer.
+
+**Quick-entry drawer** (`ui/quickentry/QuickEntryActivity`):
+- Opened by the "New entry" app shortcut and the quick-settings tile. The reminder notification's tap is not included: it still opens the app's editor.
+- A bottom-sheet drawer over whatever is on screen; the app's screens do not open. A new translucent activity hosting a Material 3 `ModalBottomSheet`, with `excludeFromRecents`, `taskAffinity=""`, `windowSoftInputMode="adjustResize"` and a transparent window background. It never brings the app's task forward. Closing the sheet finishes the activity.
+- Content: only the journal text box (the editor's soft card: `surfaceContainer`, 14 dp corners, placeholder "What's going on?"), autofocused with the keyboard up as soon as the sheet opens, a **Save** button (disabled while the text is blank) and a quiet **More** text button beside it.
+- Save: one entry for now (date and time from one clock reading), no mood, through the same `JournalRepository.addEntry` call the reminder's quick reply uses; then a "Saved" toast and close.
+- More: opens `MainActivity` with the typed text carried over (`DeepLinks.newEntryIntent(context, text)`), and closes the drawer. The link's text extra survives `parse` and is cleared once handled, like the other links. `EditorViewModel` takes an initial text for a new entry; it counts as changed, so leaving the editor asks to discard.
+- Dismissing with text (swipe down, Back, tap outside) asks "Discard this entry?" with Keep editing / Discard, the editor's own dialog (shared composable and strings). With no text it just closes.
+- The editor's soft-card text field moves to a shared `ui/editor/EntryTextField.kt`, used by both editors.
+- `res/xml/shortcuts.xml` and `DaylineTileService` target `QuickEntryActivity`. The "New entry" `DeepLinks` link to `MainActivity` stays: the reminder tap and More use it.
+- No lock yet; Task 16 puts this drawer behind the lock gate.
+
+**Mood drawer:** `QuickMoodActivity` (the "Check in mood" shortcut and the reminder's mood action; the widgets reuse it) becomes a small bottom-sheet drawer instead of the centred dialog. Same behaviour: five `MoodFace`s, a tap adds a check-in for now, a toast, close; dismissing writes nothing. Title "How are you feeling?".
+
+**Tests:** unit: `DeepLinksTest` (new entry with text round-trips and is consumed once), `EditorViewModelTest` (initial text, counts as changed), `ShortcutsXmlTest` and `TileLaunchTest` (target `QuickEntryActivity`). Instrumented: `QuickEntryTest` (sheet with focused field and IME, Save disabled while blank, Save writes one entry and finishes, dismiss with text asks and Keep editing / Discard work, dismiss empty finishes, More starts `MainActivity` with the text), `QuickMoodSheetTest` (faces in a bottom sheet, tap writes one check-in, dismiss writes nothing).
+
+Commit `feat: quick-entry and mood drawers over any screen`
+
+---
+
 ### Task 14c: Nested pages slide in
 
 Added 2026-12-05 at the user's request. It follows 14a (14b isn't written yet) and refines Task 9f's plain page fade.
@@ -985,7 +1008,7 @@ Expected: PASS.
 
 ### Task 16: App lock
 
-Renumbered from 13 on 2026-12-05: the user moved the lock to just before cloud backup. By now every way into the app exists, so this task puts all of them behind the lock at once: the reminder notification's tap (Task 10), the shortcut and the tile (Task 14), the widgets (Task 15), and the import and export pickers (Task 11).
+Renumbered from 13 on 2026-12-05: the user moved the lock to just before cloud backup. By now every way into the app exists, so this task puts all of them behind the lock at once: the reminder notification's tap (Task 10), the shortcut and the tile (Task 14), the widgets (Task 15), and the import and export pickers (Task 11). The quick-entry drawer (Task 14b), opened by the shortcut and the tile, must also go behind the lock gate.
 
 **Files:**
 - Create: `app/src/main/java/com/dayline/app/lock/{AppLockManager,LockViewModel}.kt`

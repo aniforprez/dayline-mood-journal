@@ -6,10 +6,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -32,10 +35,23 @@ class QuickMoodSheetTest {
     val sheetRule = createComposeRule()
 
     @Test
-    fun showsTheFiveFacesAndNothingFromTheJournal() {
+    fun showsTheFiveFacesAndNothingFromTheJournalInABottomSheet() {
         sheetRule.setContent {
-            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) { QuickMoodSheet(onMood = {}) }
+            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) { QuickMoodDrawer(onMood = {}, onDismiss = {}) }
         }
+        sheetRule.onNodeWithTag("quickMoodSheet").assertIsDisplayed()
+        sheetRule.onNodeWithText("How are you feeling?").assertIsDisplayed()
+        // A bottom sheet and not a centred dialog: it lies in the lower half of the screen.
+        val screenHeight =
+            InstrumentationRegistry
+                .getInstrumentation()
+                .targetContext.resources.displayMetrics.heightPixels
+        val top =
+            sheetRule
+                .onNodeWithTag("quickMoodSheet")
+                .fetchSemanticsNode()
+                .positionOnScreen.y
+        assertTrue("sheet top $top of $screenHeight", top > screenHeight / 2f)
         sheetRule
             .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertCountEquals(5)
@@ -49,7 +65,9 @@ class QuickMoodSheetTest {
     fun tappingAFaceReportsItsLevel() {
         val levels = mutableListOf<Int>()
         sheetRule.setContent {
-            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) { QuickMoodSheet(onMood = { levels += it }) }
+            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                QuickMoodDrawer(onMood = { levels += it }, onDismiss = {})
+            }
         }
         sheetRule.onNodeWithContentDescription("Good").performClick()
         assertEquals(listOf(4), levels)
@@ -110,7 +128,18 @@ class QuickMoodActivityTest {
 
     @Test
     fun backClosesWithoutWriting() {
-        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        awaitSheet()
+        // A system Back goes to the sheet's window; a few tries, as one can land while the window is settling.
+        repeat(BACKS_TO_DISMISS) {
+            if (!closed()) {
+                InstrumentationRegistry
+                    .getInstrumentation()
+                    .uiAutomation
+                    .executeShellCommand("input keyevent KEYCODE_BACK")
+                    .close()
+                Thread.sleep(BACK_SETTLE_MILLIS)
+            }
+        }
         rule.waitUntil(TIMEOUT_MILLIS) { closed() }
         assertTrue(added().isEmpty())
     }
@@ -120,7 +149,7 @@ class QuickMoodActivityTest {
         awaitSheet()
         // A system tap is lost while the window is still being placed, unlike the in-process taps above.
         Thread.sleep(SETTLE_MILLIS)
-        // A real tap at the left edge, below the status bar and well away from the centred dialog.
+        // A real tap on the scrim: high on the screen, well above the small sheet at the bottom.
         val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
         ParcelFileDescriptor
             .AutoCloseInputStream(uiAutomation.executeShellCommand("input tap $OUTSIDE_X $OUTSIDE_Y"))
@@ -132,7 +161,9 @@ class QuickMoodActivityTest {
     private companion object {
         const val TIMEOUT_MILLIS = 5_000L
         const val SETTLE_MILLIS = 1_500L
-        const val OUTSIDE_X = 20
+        const val BACK_SETTLE_MILLIS = 600L
+        const val BACKS_TO_DISMISS = 3
+        const val OUTSIDE_X = 540
         const val OUTSIDE_Y = 400
     }
 }

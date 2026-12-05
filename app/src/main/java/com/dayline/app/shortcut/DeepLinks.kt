@@ -3,14 +3,17 @@ package com.dayline.app.shortcut
 import android.content.Context
 import android.content.Intent
 import com.dayline.app.MainActivity
+import com.dayline.app.ui.quickentry.QuickEntryActivity
 import com.dayline.app.ui.quickmood.QuickMoodActivity
 import java.time.DateTimeException
 import java.time.LocalDate
 
 /** Where a link into the app asks to go. */
 sealed interface DeepLinkRequest {
-    /** The editor for a new entry today, over whatever is showing. */
-    data object NewEntry : DeepLinkRequest
+    /** The editor for a new entry today, over whatever is showing, starting with [text] (empty for none). */
+    data class NewEntry(
+        val text: String = "",
+    ) : DeepLinkRequest
 
     /** The Day screen for [date]. */
     data class Day(
@@ -37,14 +40,25 @@ object DeepLinks {
     const val ACTION_ENTRY = "com.dayline.app.action.ENTRY"
     const val ACTION_HOME = "com.dayline.app.action.HOME"
 
-    /** Opens the faces dialog, which is its own activity and never goes through [MainActivity]. */
+    /** Opens the mood drawer, which is its own activity and never goes through [MainActivity]. */
     const val ACTION_QUICK_MOOD = "com.dayline.app.action.QUICK_MOOD"
+
+    /** Opens the quick-entry drawer, which is its own activity and never goes through [MainActivity]. */
+    const val ACTION_QUICK_ENTRY = "com.dayline.app.action.QUICK_ENTRY"
 
     const val EXTRA_DATE = "com.dayline.app.extra.DATE"
     const val EXTRA_ID = "com.dayline.app.extra.ENTRY_ID"
+    const val EXTRA_TEXT = "com.dayline.app.extra.TEXT"
     private const val EXTRA_HANDLED = "com.dayline.app.extra.HANDLED"
 
-    fun newEntryIntent(context: Context): Intent = link(context, ACTION_NEW_ENTRY)
+    /** The editor for a new entry today, with [text] already in it when there is some (the drawer's More). */
+    fun newEntryIntent(
+        context: Context,
+        text: String = "",
+    ): Intent =
+        link(context, ACTION_NEW_ENTRY).apply {
+            if (text.isNotEmpty()) putExtra(EXTRA_TEXT, text)
+        }
 
     fun dayIntent(
         context: Context,
@@ -58,9 +72,13 @@ object DeepLinks {
 
     fun homeIntent(context: Context): Intent = link(context, ACTION_HOME)
 
-    /** For the launcher shortcut; the system starts it in the dialog's own task, over the launcher. */
+    /** For the launcher shortcut; the system starts it in the drawer's own task, over the launcher. */
     fun quickMoodIntent(context: Context): Intent =
         Intent(ACTION_QUICK_MOOD).setClass(context, QuickMoodActivity::class.java)
+
+    /** For the launcher shortcut and the tile: the quick-entry drawer, in its own task, over whatever is showing. */
+    fun quickEntryIntent(context: Context): Intent =
+        Intent(ACTION_QUICK_ENTRY).setClass(context, QuickEntryActivity::class.java)
 
     /**
      * The request [intent] makes, once: a handled link is marked as handled on the intent so that a recreated
@@ -73,13 +91,17 @@ object DeepLinks {
         val request = if (spent || fromHistory) null else read(intent)
         // A marker and not a cleared action, so the intent still names what started the activity (an
         // ActivityScenario, for one, matches the activity to its start intent by action and component).
-        if (intent.action in LINK_ACTIONS) intent.putExtra(EXTRA_HANDLED, true)
+        if (intent.action in LINK_ACTIONS) {
+            intent.putExtra(EXTRA_HANDLED, true)
+            // Entry text is private: it does not stay on an intent that Recents or a restore can hand back.
+            intent.removeExtra(EXTRA_TEXT)
+        }
         return request
     }
 
     private fun read(intent: Intent): DeepLinkRequest? =
         when (intent.action) {
-            ACTION_NEW_ENTRY -> DeepLinkRequest.NewEntry
+            ACTION_NEW_ENTRY -> DeepLinkRequest.NewEntry(intent.getStringExtra(EXTRA_TEXT).orEmpty())
             ACTION_HOME -> DeepLinkRequest.Home
             ACTION_DAY -> intent.getStringExtra(EXTRA_DATE)?.let(::parseDate)?.let { DeepLinkRequest.Day(it) }
             ACTION_ENTRY ->

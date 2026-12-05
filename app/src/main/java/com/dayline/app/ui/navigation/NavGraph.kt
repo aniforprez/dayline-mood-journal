@@ -348,7 +348,7 @@ private fun NavHostController.follow(
 ) {
     if (currentDestination?.route == Routes.ONBOARDING) leaveOnboarding()
     when (link) {
-        DeepLinkRequest.NewEntry -> if (drawer.open == null) drawer.openNew(today)
+        is DeepLinkRequest.NewEntry -> if (drawer.open == null) drawer.openNew(today, link.text)
         is DeepLinkRequest.Entry -> if (drawer.open == null) drawer.openEntry(link.id)
         is DeepLinkRequest.Day -> {
             val showing =

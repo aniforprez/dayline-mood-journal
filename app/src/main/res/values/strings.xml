@@ -215,6 +215,8 @@
   <string name="reminder_reply_label">Write an entry</string>
   <string name="reminder_saved">Saved</string>
   <string name="quick_mood_title">How are you feeling?</string>
+  <string name="quick_entry_more">More</string>
+  <string name="quick_entry_saved">Saved</string>
   <string name="shortcut_new_entry_short">New entry</string>
   <string name="shortcut_new_entry_long">Write a new entry</string>
   <string name="shortcut_mood_short">Mood</string>

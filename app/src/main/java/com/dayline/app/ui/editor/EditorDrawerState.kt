@@ -46,11 +46,14 @@ sealed interface EditorTarget {
 
 /**
  * The drawer that is open: its [target], and a [session] number that is new at every opening, so each opening gets
- * its own editor state and a saved or discarded draft is never shown again.
+ * its own editor state and a saved or discarded draft is never shown again. A new entry may open with an
+ * [initialText] (carried over from the quick drawer); it is not saved with the screen, because the editor's own draft
+ * keeps the text.
  */
 data class OpenEditor(
     val target: EditorTarget,
     val session: Long,
+    val initialText: String = "",
 )
 
 /**
@@ -63,6 +66,7 @@ class EditorSession(
     val target: EditorTarget,
     val closeRequests: Flow<Unit>,
     val onClose: () -> Unit,
+    val initialText: String = "",
 )
 
 /**
@@ -78,7 +82,10 @@ class EditorDrawerState(
     var open: OpenEditor? by mutableStateOf(initial)
         private set
 
-    fun openNew(date: LocalDate) = open(EditorTarget.New(date))
+    fun openNew(
+        date: LocalDate,
+        text: String = "",
+    ) = open(EditorTarget.New(date), text)
 
     fun openEntry(id: Long) = open(EditorTarget.Entry(id))
 
@@ -86,8 +93,11 @@ class EditorDrawerState(
         open = null
     }
 
-    private fun open(target: EditorTarget) {
-        open = OpenEditor(target, nextSession++)
+    private fun open(
+        target: EditorTarget,
+        text: String = "",
+    ) {
+        open = OpenEditor(target, nextSession++, text)
     }
 
     companion object {

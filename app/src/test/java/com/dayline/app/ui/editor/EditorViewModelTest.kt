@@ -104,7 +104,8 @@ class EditorViewModelTest {
         date: LocalDate = today,
         handle: SavedStateHandle = SavedStateHandle(),
         useClock: Clock = clock,
-    ) = EditorViewModel(repo, useClock, handle, drafts, entryId, date).also { created += it }
+        initialText: String = "",
+    ) = EditorViewModel(repo, useClock, handle, drafts, entryId, date, initialText).also { created += it }
 
     private suspend fun EditorViewModel.await(predicate: (EditorUi) -> Boolean): EditorUi =
         withContext(Dispatchers.Default) {
@@ -223,6 +224,42 @@ class EditorViewModelTest {
             assertEquals(LocalTime.of(7, 45), checkin.time)
             val entries = repo.entriesFor(today).first()
             assertEquals(entries.single().id, checkin.entryId)
+        }
+
+    @Test
+    fun aNewEntryWithAnInitialTextStartsWithItAndCountsAsChanged() =
+        runBlocking {
+            val vm = vm(initialText = "carried over")
+            val ui = ready(vm)
+            assertEquals("carried over", ui.text)
+            assertTrue("leaving it asks to discard", ui.hasChanges)
+            assertTrue(ui.canSave)
+            assertEquals(0, repo.entryCount())
+        }
+
+    @Test
+    fun anInitialTextSurvivesRestoringTheStateAfterProcessDeath() =
+        runBlocking {
+            val handle = SavedStateHandle()
+            val first = vm(handle = handle, initialText = "carried over")
+            ready(first)
+            val (bundle, _) = roundTrip(handle.savedStateProvider().saveState())
+            val second = vm(handle = SavedStateHandle.createHandle(bundle, null))
+            assertEquals("carried over", ready(second).text)
+        }
+
+    @Test
+    fun anEmptyInitialTextIsNotAChange() =
+        runBlocking {
+            val ui = ready(vm(initialText = ""))
+            assertFalse(ui.hasChanges)
+        }
+
+    @Test
+    fun theInitialTextIsOnlyForANewEntry() =
+        runBlocking {
+            val id = repo.addEntry(past, nine, "stored")
+            assertEquals("stored", ready(vm(entryId = id, date = past, initialText = "ignored")).text)
         }
 
     @Test

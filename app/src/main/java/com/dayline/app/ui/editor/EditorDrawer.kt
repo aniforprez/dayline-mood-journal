@@ -118,6 +118,7 @@ private fun Sheet(
             target = open.target,
             closeRequests = closeRequests,
             onClose = close,
+            initialText = open.initialText,
         )
     ModalBottomSheet(
         onDismissRequest = { state.close() },

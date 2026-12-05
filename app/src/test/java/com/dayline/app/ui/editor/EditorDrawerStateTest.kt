@@ -32,6 +32,17 @@ class EditorDrawerStateTest {
     }
 
     @Test
+    fun aNewEntryCanOpenWithAnInitialTextThatIsNotSavedWithTheState() {
+        val state = EditorDrawerState()
+        state.openNew(date, "carried over")
+        assertEquals("carried over", state.open?.initialText)
+        // The editor's own draft keeps the text across process death; the drawer state does not hold it.
+        assertEquals("", roundTrip(state).open?.initialText)
+        state.openEntry(1)
+        assertEquals("", state.open?.initialText)
+    }
+
+    @Test
     fun everyOpeningGetsItsOwnSessionSoANewDraftNeverReusesASavedOne() {
         val state = EditorDrawerState()
         state.openNew(date)

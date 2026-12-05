@@ -7,8 +7,8 @@
     android:shortcutLongLabel="@string/shortcut_new_entry_long"
     android:shortcutShortLabel="@string/shortcut_new_entry_short">
     <intent
-      android:action="com.dayline.app.action.NEW_ENTRY"
-      android:targetClass="com.dayline.app.MainActivity"
+      android:action="com.dayline.app.action.QUICK_ENTRY"
+      android:targetClass="com.dayline.app.ui.quickentry.QuickEntryActivity"
       android:targetPackage="com.dayline.app" />
   </shortcut>
   <shortcut

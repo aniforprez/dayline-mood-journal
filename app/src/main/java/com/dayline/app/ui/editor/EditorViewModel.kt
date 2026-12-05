@@ -75,7 +75,8 @@ private data class Baseline(
 )
 
 /**
- * The editor for a new entry on [initialDate] ([entryId] null) or an existing one. Draft date, time and mood
+ * The editor for a new entry on [initialDate] ([entryId] null), starting with [initialText] if there is some, or an
+ * existing one. Draft date, time and mood
  * choice go in the [SavedStateHandle]; the text goes to [drafts] when the state is saved, because it can be
  * far larger than the saved-state limit. Nothing is written to the database until [save].
  */
@@ -87,6 +88,7 @@ class EditorViewModel(
     private val drafts: DraftStore,
     private val entryId: Long?,
     initialDate: LocalDate,
+    initialText: String = "",
 ) : ViewModel() {
     private val draftId: String =
         savedState.get<String>(KEY_DRAFT_ID) ?: UUID.randomUUID().toString().also { savedState[KEY_DRAFT_ID] = it }
@@ -112,6 +114,11 @@ class EditorViewModel(
             Bundle()
         }
         if (entryId == null) {
+            if (initialText.isNotEmpty() && !restored) {
+                // Text carried in (the quick drawer's More) is an unsaved draft like any typed text.
+                synchronized(lock) { ui = ui.copy(text = initialText).derive() }
+                persistDraft()
+            }
             applyDraft(null)?.let { synchronized(lock) { ui = it.derive() } }
             // A restored draft may be for another date than the one the screen was opened on.
             dateFlow.value = ui.date

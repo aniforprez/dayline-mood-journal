@@ -3,8 +3,8 @@ package com.dayline.app.ui
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.onRoot
 import org.junit.Assert.assertTrue
 
 /** True when [text] holds a pictograph: an emoji, a dingbat or the variation selector that makes one. */
@@ -27,8 +27,15 @@ private fun SemanticsNode.texts(): List<String> =
         children.forEach { addAll(it.texts()) }
     }
 
-/** Fails when any node of the whole screen, merged or not, has an emoji in its text or description. */
+/**
+ * Fails when any node of the whole screen, merged or not, has an emoji in its text or description. Every window
+ * counts: a bottom sheet is a window of its own, with its own root.
+ */
 fun ComposeTestRule.assertNoEmoji() {
-    val offenders = onRoot(useUnmergedTree = true).fetchSemanticsNode().texts().filter { hasEmoji(it) }
+    val offenders =
+        onAllNodes(isRoot(), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .flatMap { it.texts() }
+            .filter { hasEmoji(it) }
     assertTrue("emoji left on screen: $offenders", offenders.isEmpty())
 }

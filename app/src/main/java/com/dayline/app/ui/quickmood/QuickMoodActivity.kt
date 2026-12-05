@@ -5,6 +5,7 @@ import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -18,21 +19,21 @@ import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
 /**
- * A dialog over whatever is on screen: pick a face, a check-in is added for now, and it closes. It never opens
- * the app, and back or a tap outside close it without writing.
+ * A bottom-sheet drawer over whatever is on screen: pick a face, a check-in is added for now, and it closes. It never
+ * opens the app, and Back, a drag down or a tap outside close it without writing.
  */
 class QuickMoodActivity : ComponentActivity() {
     private var saving = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setFinishOnTouchOutside(true)
+        enableEdgeToEdge()
         val settingsFlow = services.settingsStore.settings()
         setContent {
             val settings: AppSettings? by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
             settings?.let {
                 DaylineTheme(themeMode = it.themeMode, colorTheme = it.colorTheme) {
-                    QuickMoodSheet(onMood = ::checkIn)
+                    QuickMoodDrawer(onMood = ::checkIn, onDismiss = ::finish)
                 }
             }
         }

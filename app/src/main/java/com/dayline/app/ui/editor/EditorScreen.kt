@@ -1,7 +1,6 @@
 package com.dayline.app.ui.editor
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -43,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -51,9 +45,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,7 +58,6 @@ import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
 import com.dayline.app.ui.mood.MoodLevels
-import com.dayline.app.ui.theme.DaylineType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.time.Clock
@@ -140,7 +130,15 @@ private fun rememberSessionViewModel(
         val entryId = (session.target as? EditorTarget.Entry)?.id
         val date = (session.target as? EditorTarget.New)?.date ?: LocalDate.now(services.clock)
         sessions.obtain(session.id) { handle ->
-            EditorViewModel(services.repository, services.clock, handle, services.draftStore, entryId, date)
+            EditorViewModel(
+                services.repository,
+                services.clock,
+                handle,
+                services.draftStore,
+                entryId,
+                date,
+                session.initialText,
+            )
         }
     }
 }
@@ -228,20 +226,6 @@ private fun EditorTopBar(
 }
 
 @Composable
-private fun DiscardDialog(
-    onKeepEditing: () -> Unit,
-    onDiscard: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onKeepEditing,
-        title = { Text(stringResource(R.string.editor_discard_title)) },
-        text = { Text(stringResource(R.string.editor_discard_message)) },
-        confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(R.string.editor_discard_confirm)) } },
-        dismissButton = { TextButton(onClick = onKeepEditing) { Text(stringResource(R.string.editor_keep_editing)) } },
-    )
-}
-
-@Composable
 private fun NotFound(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -276,9 +260,6 @@ private fun Form(
     modifier: Modifier = Modifier,
 ) {
     val timeFormat = rememberTimeFormatter()
-    // The cursor starts at the end of the text (an entry being edited), and the user's own edits keep it.
-    var field by remember { mutableStateOf(TextFieldValue(ui.text, TextRange(ui.text.length))) }
-    if (field.text != ui.text) field = TextFieldValue(ui.text, TextRange(ui.text.length))
     Column(modifier.fillMaxWidth()) {
         Column(
             Modifier
@@ -289,41 +270,7 @@ private fun Form(
         ) {
             DateTimeRow(ui, actions, clock, timeFormat)
             MoodSection(ui, actions.onChoiceChange, timeFormat)
-            val label = stringResource(R.string.editor_text_label)
-            // A soft card, no border and no floating label: the label is the placeholder while the field is empty.
-            BasicTextField(
-                value = field,
-                onValueChange = {
-                    field = it
-                    actions.onTextChange(it.text)
-                },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 200.dp)
-                        .testTag("entryText")
-                        .semantics { contentDescription = label },
-                textStyle = DaylineType.entryText.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                decorationBox = { inner ->
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
-                            .padding(12.dp),
-                    ) {
-                        if (field.text.isEmpty()) {
-                            Text(
-                                text = label,
-                                style = DaylineType.entryText,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        inner()
-                    }
-                },
-            )
+            EntryTextField(text = ui.text, onTextChange = actions.onTextChange, modifier = Modifier.fillMaxWidth())
             if (ui.saveFailed) {
                 Text(
                     text = stringResource(R.string.editor_save_error),

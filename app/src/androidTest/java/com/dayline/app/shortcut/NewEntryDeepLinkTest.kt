@@ -2,10 +2,12 @@ package com.dayline.app.shortcut
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -83,6 +85,21 @@ class NewEntryDeepLinkTest {
         givenData()
         launch(DeepLinks.newEntryIntent(context))
         awaitEditor()
+    }
+
+    @Test
+    fun aLinkWithTextOpensTheEditorWithThatTextAndOnlyOnce() {
+        givenData()
+        launch(DeepLinks.newEntryIntent(context, "carried over words"))
+        awaitEditor()
+        rule.onNodeWithTag("entryText").assertTextContains("carried over words")
+        // Discarding leaves the text behind: a recreation does not bring it back.
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Discard").performClick()
+        rule.waitUntil(TIMEOUT_MILLIS) { !editorOpen() }
+        checkNotNull(scenario).recreate()
+        rule.waitForIdle()
+        assertFalse(editorOpen())
     }
 
     @Test

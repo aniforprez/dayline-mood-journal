@@ -2,8 +2,8 @@ package com.dayline.app.shortcut
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.dayline.app.MainActivity
 import com.dayline.app.R
+import com.dayline.app.ui.quickentry.QuickEntryActivity
 import com.dayline.app.ui.quickmood.QuickMoodActivity
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -61,12 +61,12 @@ class ShortcutsXmlTest {
     }
 
     @Test
-    fun newEntryOpensMainActivityWithTheNewEntryAction() {
+    fun newEntryOpensTheQuickEntryDrawerDirectly() {
         val shortcut = declared()[0]
-        val expected = DeepLinks.newEntryIntent(context)
+        val expected = DeepLinks.quickEntryIntent(context)
         assertEquals(expected.action, shortcut.action)
         assertEquals(expected.component?.className, shortcut.targetClass)
-        assertEquals(MainActivity::class.java.name, shortcut.targetClass)
+        assertEquals(QuickEntryActivity::class.java.name, shortcut.targetClass)
         assertEquals(context.packageName, shortcut.targetPackage)
         assertEquals(R.string.shortcut_new_entry_short, shortcut.shortLabel)
         assertEquals(R.string.shortcut_new_entry_long, shortcut.longLabel)

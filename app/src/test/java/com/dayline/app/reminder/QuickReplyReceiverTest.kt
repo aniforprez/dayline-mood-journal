@@ -149,7 +149,7 @@ class QuickReplyReceiverTest {
         postReminder()
         val pending = shadowOf(shown().contentIntent)
         assertEquals(MainActivity::class.java.name, pending.savedIntent.component?.className)
-        assertEquals(DeepLinkRequest.NewEntry, DeepLinks.parse(pending.savedIntent))
+        assertEquals(DeepLinkRequest.NewEntry(), DeepLinks.parse(pending.savedIntent))
     }
 
     @Test

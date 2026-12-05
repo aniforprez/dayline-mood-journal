@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.ui.quickentry.QuickEntryActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -34,7 +35,7 @@ class TileLaunchTest {
         val shadow = shadowOf(checkNotNull(pending))
         assertTrue(shadow.isActivity)
         assertNotEquals(0, shadow.flags and PendingIntent.FLAG_IMMUTABLE)
-        assertEquals(DeepLinkRequest.NewEntry, DeepLinks.parse(shadow.savedIntent))
+        assertQuickEntry(shadow.savedIntent)
     }
 
     @Test
@@ -44,6 +45,11 @@ class TileLaunchTest {
         assertNull(pending)
         val intent = checkNotNull(plain)
         assertNotEquals(0, intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
-        assertEquals(DeepLinkRequest.NewEntry, DeepLinks.parse(intent))
+        assertQuickEntry(intent)
+    }
+
+    private fun assertQuickEntry(intent: Intent) {
+        assertEquals(QuickEntryActivity::class.java.name, intent.component?.className)
+        assertEquals(context.packageName, intent.component?.packageName)
     }
 }
