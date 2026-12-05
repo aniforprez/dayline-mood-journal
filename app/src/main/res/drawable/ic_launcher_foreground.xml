@@ -1,10 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Two pages, a sun and a line of writing. The whole mark is drawn at 90% so it sits clear of every launcher mask. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
   android:width="108dp"
   android:height="108dp"
   android:viewportWidth="108"
   android:viewportHeight="108">
-  <path
-    android:fillColor="#FFFFFF"
-    android:pathData="M30,34h48v6h-48z M30,51h48v6h-48z M30,68h30v6h-30z" />
+  <group
+    android:pivotX="54"
+    android:pivotY="54"
+    android:scaleX="0.9"
+    android:scaleY="0.9">
+    <!-- The page behind, tilted. -->
+    <group
+      android:pivotX="55"
+      android:pivotY="54"
+      android:rotation="8">
+      <path
+        android:fillColor="#E8C99A"
+        android:pathData="M43,27h24a9,9 0,0 1,9 9v36a9,9 0,0 1,-9 9h-24a9,9 0,0 1,-9 -9v-36a9,9 0,0 1,9 -9z" />
+    </group>
+    <!-- The page in front. -->
+    <path
+      android:fillColor="#F5EFE3"
+      android:pathData="M40,30h24a9,9 0,0 1,9 9v36a9,9 0,0 1,-9 9h-24a9,9 0,0 1,-9 -9v-36a9,9 0,0 1,9 -9z" />
+    <!-- The sun. -->
+    <path
+      android:fillColor="#E0A85A"
+      android:pathData="M58,41a5,5 0,1 0,10 0a5,5 0,1 0,-10 0z" />
+    <!-- A line of writing, with two loops. -->
+    <group
+      android:scaleX="0.82"
+      android:scaleY="0.82"
+      android:translateX="6.6"
+      android:translateY="14.6">
+      <path
+        android:pathData="M37,64c3,-8 6,-8 7,-2c1,5 -3,6 -2,1c1,-6 6,-8 9,-2s5,6 8,-1s6,-5 8,1c1.5,4 -2,5 -1.5,1c0.5,-5 5,-6 8,-2"
+        android:strokeColor="#2F5D62"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.9" />
+    </group>
+  </group>
 </vector>

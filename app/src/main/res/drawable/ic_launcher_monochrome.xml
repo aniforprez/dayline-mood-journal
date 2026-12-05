@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The themed icon (Android 13+ tints it): the front page as an outline with its sun and line of writing, and the
+  page behind as a fainter outline, drawn only where it sticks out past the front page (to its right and above it).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="108dp"
+  android:height="108dp"
+  android:viewportWidth="108"
+  android:viewportHeight="108">
+  <group
+    android:pivotX="54"
+    android:pivotY="54"
+    android:scaleX="0.9"
+    android:scaleY="0.9">
+    <!-- The page behind, right of the front page. -->
+    <group>
+      <clip-path android:pathData="M74.8,0h40v108h-40z" />
+      <group
+        android:pivotX="55"
+        android:pivotY="54"
+        android:rotation="8">
+        <path
+          android:pathData="M43,27h24a9,9 0,0 1,9 9v36a9,9 0,0 1,-9 9h-24a9,9 0,0 1,-9 -9v-36a9,9 0,0 1,9 -9z"
+          android:strokeAlpha="0.5"
+          android:strokeColor="#FFFFFF"
+          android:strokeWidth="3.2" />
+      </group>
+    </group>
+    <!-- The page behind, above the front page. -->
+    <group>
+      <clip-path android:pathData="M0,0h74.8v28.2h-74.8z" />
+      <group
+        android:pivotX="55"
+        android:pivotY="54"
+        android:rotation="8">
+        <path
+          android:pathData="M43,27h24a9,9 0,0 1,9 9v36a9,9 0,0 1,-9 9h-24a9,9 0,0 1,-9 -9v-36a9,9 0,0 1,9 -9z"
+          android:strokeAlpha="0.5"
+          android:strokeColor="#FFFFFF"
+          android:strokeWidth="3.2" />
+      </group>
+    </group>
+    <path
+      android:pathData="M40,30h24a9,9 0,0 1,9 9v36a9,9 0,0 1,-9 9h-24a9,9 0,0 1,-9 -9v-36a9,9 0,0 1,9 -9z"
+      android:strokeColor="#FFFFFF"
+      android:strokeWidth="3.6" />
+    <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M58,41a5,5 0,1 0,10 0a5,5 0,1 0,-10 0z" />
+    <group
+      android:scaleX="0.82"
+      android:scaleY="0.82"
+      android:translateX="6.6"
+      android:translateY="14.6">
+      <path
+        android:pathData="M37,64c3,-8 6,-8 7,-2c1,5 -3,6 -2,1c1,-6 6,-8 9,-2s5,6 8,-1s6,-5 8,1c1.5,4 -2,5 -1.5,1c0.5,-5 5,-6 8,-2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.9" />
+    </group>
+  </group>
+</vector>
