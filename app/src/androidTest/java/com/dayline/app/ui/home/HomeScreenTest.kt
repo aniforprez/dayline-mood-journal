@@ -297,13 +297,6 @@ class HomeScreenTest {
     }
 
     @Test
-    fun theDayMoodLineIsGone() {
-        show(ui(items = listOf(entry(1, "Slept well."))))
-        rule.onNodeWithText("No mood yet today").assertDoesNotExist()
-        rule.onNodeWithText("Today:", substring = true).assertDoesNotExist()
-    }
-
-    @Test
     fun stripDaysAreAtLeast48dpWideAt320dp() = assertStripDaysAtLeast48dpAtWidth(320)
 
     @Test

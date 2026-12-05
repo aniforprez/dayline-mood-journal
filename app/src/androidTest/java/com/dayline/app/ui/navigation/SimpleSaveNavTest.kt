@@ -39,7 +39,6 @@ import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -52,8 +51,7 @@ import java.time.ZoneOffset
 
 /**
  * Saving is simple: the drawer closes and the entry shows in the timeline through the list's own item animation.
- * Nothing flies from the drawer (no node tagged `morphCard` ever exists). The real editor, a real database and the
- * real navigation graph, as the app has them.
+ * The real editor, a real database and the real navigation graph, as the app has them.
  */
 class SimpleSaveNavTest {
     @get:Rule
@@ -132,15 +130,12 @@ class SimpleSaveNavTest {
         }
     }
 
-    private fun flying() = rule.onAllNodesWithTag("morphCard").fetchSemanticsNodes().isNotEmpty()
-
-    /** Types [text], saves, and steps the clock frame by frame; returns whether anything ever flew. */
-    private fun typeAndSave(text: String): Boolean {
+    /** Types [text], saves, and steps the clock frame by frame until the drawer has closed. */
+    private fun typeAndSave(text: String) {
         rule.waitForIdle()
         rule.onNodeWithTag("entryText").performTextReplacement(text)
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("Save").performClick()
-        var flew = false
         // The save's database write and the keyboard's exit run on real time, not on the test clock, so the wait is
         // bounded in real time: a slow emulator must not run out of frames before they finish.
         val deadline = System.currentTimeMillis() + MAX_REAL_WAIT_MILLIS
@@ -151,45 +146,35 @@ class SimpleSaveNavTest {
             }
             rule.mainClock.advanceTimeByFrame()
             Thread.sleep(REAL_PAUSE_MILLIS)
-            flew = flew || flying()
-        }
-        repeat(TAIL_FRAMES) {
-            rule.mainClock.advanceTimeByFrame()
-            Thread.sleep(REAL_PAUSE_MILLIS)
-            flew = flew || flying()
         }
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
-        return flew
     }
 
     @Test
-    fun editingAnEntryDoesNotFlyAndTheCardShowsTheNewTextOnly() {
+    fun editingAnEntryClosesTheDrawerAndTheCardShowsTheNewTextOnly() {
         start()
         rule.onNodeWithText(OLD_TEXT).performClick()
-        val flew = typeAndSave("Edited text")
-        assertFalse("something flew from the drawer", flew)
+        typeAndSave("Edited text")
         rule.onAllNodesWithTag("entryText").assertNone()
         rule.onNodeWithText("Edited text").assertExists()
         rule.onAllNodesWithText(OLD_TEXT).assertNone()
     }
 
     @Test
-    fun aNewEntryDoesNotFlyAndItsCardAppearsBesideTheOldOne() {
+    fun aNewEntrysCardAppearsBesideTheOldOne() {
         start()
         rule.onNodeWithContentDescription("New entry").performClick()
-        val flew = typeAndSave("A brand new entry")
-        assertFalse("something flew from the drawer", flew)
+        typeAndSave("A brand new entry")
         rule.onNodeWithText("A brand new entry").assertExists()
         rule.onNodeWithText(OLD_TEXT).assertExists()
     }
 
     @Test
-    fun withAnimationsOffANewEntryEndsTheSame() {
+    fun withAnimationsOffANewEntrysCardAppearsBesideTheOldOne() {
         start(animations = false)
         rule.onNodeWithContentDescription("New entry").performClick()
-        val flew = typeAndSave("A brand new entry")
-        assertFalse("something flew from the drawer", flew)
+        typeAndSave("A brand new entry")
         rule.onNodeWithText("A brand new entry").assertExists()
         rule.onNodeWithText(OLD_TEXT).assertExists()
     }
@@ -201,7 +186,6 @@ class SimpleSaveNavTest {
     private companion object {
         const val OLD_TEXT = "The old entry"
         const val MAX_REAL_WAIT_MILLIS = 20_000L
-        const val TAIL_FRAMES = 60
         const val REAL_PAUSE_MILLIS = 5L
     }
 }

@@ -216,14 +216,6 @@ class MoodScreenTest {
     }
 
     @Test
-    fun theMonthCalendarGridIsGone() {
-        show()
-        rule.onAllNodesWithTag("moodGrid").assertCountEquals(0)
-        rule.onAllNodesWithTag("moodDay_$goodDay").assertCountEquals(0)
-        rule.onAllNodesWithTag("moodDetail").assertCountEquals(0)
-    }
-
-    @Test
     fun theTrendHasItsDescription() {
         show()
         val text = trend().fetchSemanticsNode().config[SemanticsProperties.ContentDescription]

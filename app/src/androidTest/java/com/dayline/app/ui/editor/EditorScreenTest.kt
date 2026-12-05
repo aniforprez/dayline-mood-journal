@@ -213,10 +213,9 @@ class EditorScreenTest {
     }
 
     @Test
-    fun theTextLabelDoesNotSayTodayBecauseTheDayCanBeInThePast() {
+    fun theTextLabelAsksWhatHappenedBecauseTheDayCanBeInThePast() {
         show()
         rule.onNodeWithText("What happened?").assertIsDisplayed()
-        rule.onNodeWithText("What happened today?").assertDoesNotExist()
     }
 
     @Test

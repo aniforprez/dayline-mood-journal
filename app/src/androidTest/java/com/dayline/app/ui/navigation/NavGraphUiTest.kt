@@ -343,7 +343,7 @@ class NavGraphUiTest {
 
     /**
      * Runs [change] with the clock paused and steps to the middle of the page change by hand. Then the page coming
-     * in ([incoming]) is where it will end up (it fades, it does not slide) and the page going out ([outgoing])
+     * in ([incoming]) is where it will end up (it fades in place) and the page going out ([outgoing])
      * is still there (a crossfade, not a cut).
      */
     private fun assertCrossfadesInPlace(
@@ -356,7 +356,7 @@ class NavGraphUiTest {
         change()
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(Motion.PAGE_MILLIS / 2L)
-        assertEquals("the incoming page does not slide", restOfIncoming, restLeft(incoming), 0.5f)
+        assertEquals("the incoming page is already at its resting place", restOfIncoming, restLeft(incoming), 0.5f)
         rule.onNodeWithText(outgoing).assertExists()
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()

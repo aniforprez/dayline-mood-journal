@@ -229,7 +229,7 @@ class DayScreenTest {
         headerText("November 2026").assertIsDisplayed()
         assertTrue("back bar is ${back.height} tall", back.height <= 48.dp)
         assertTrue(number.top >= back.bottom)
-        // The long date no longer runs across a bar.
+        // The date is shown as the number, weekday and month above, not as one long line.
         rule.onNodeWithText("Monday, November 23, 2026").assertDoesNotExist()
         rule.onNodeWithText("Monday, November 23, 2026", useUnmergedTree = true).assertDoesNotExist()
     }

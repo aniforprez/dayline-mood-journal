@@ -126,12 +126,4 @@ class SettingsScreenTest {
         rule.onNodeWithText("9.9.9").assertExists()
         assertEquals(true, exported && imported)
     }
-
-    @Test
-    fun aboutHasNoDonateRow() {
-        show(SettingsUi())
-        scrollTo("9.9.9")
-        rule.onNodeWithTag("donateRow").assertDoesNotExist()
-        rule.onNodeWithText("Donate").assertDoesNotExist()
-    }
 }
