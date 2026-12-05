@@ -1,6 +1,8 @@
 package com.dayline.app.ui.home
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -45,13 +47,27 @@ import java.time.temporal.TemporalAdjusters
 data class HomeUi(
     /** The current week, seven days from the first day of the week; the days after [todayDate] are future. */
     val week: List<DayOverview>,
-    /** Today's check-ins and entries as one timeline, in [order]. */
-    val todayItems: List<DayItem>,
+    /** The [selectedDate]'s check-ins and entries as one timeline, in [order]. */
+    val items: List<DayItem>,
     val todayDate: LocalDate,
     val order: TimelineOrder = TimelineOrder.OLDEST_FIRST,
     /** False until the first read of the database and the settings, so nothing shows in a wrong order or empty. */
     val loaded: Boolean = true,
-)
+    /** The day Home shows: a day of [week], never after [todayDate]. */
+    val selectedDate: LocalDate = todayDate,
+) {
+    /** "How are you feeling now?" is only asked on today. */
+    val showsNowPrompt: Boolean get() = selectedDate == todayDate
+
+    /** The day before [selectedDate], when it is still in the week; null on the first day of the week. */
+    val previousDay: LocalDate? get() = selectedDate.minusDays(1).takeIf { selectable(it) }
+
+    /** The day after [selectedDate], when it is not after today; null on today. */
+    val nextDay: LocalDate? get() = selectedDate.plusDays(1).takeIf { selectable(it) }
+
+    /** A day of [week] up to today. */
+    fun selectable(date: LocalDate): Boolean = !date.isAfter(todayDate) && week.any { it.date == date }
+}
 
 /**
  * Result of a mood tap: the check-in it added, so its snackbar can offer Undo for exactly that one.
@@ -69,7 +85,13 @@ class HomeViewModel(
     private val clock: Clock,
     private val order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
     private val firstDay: Flow<DayOfWeek> = flowOf(DayOfWeek.MONDAY),
+    private val savedState: SavedStateHandle? = null,
 ) : ViewModel() {
+    /**
+     * The day picked in the strip or by a swipe; null means today, and follows it past midnight. A past day stays
+     * picked past midnight while it is still in the week. Kept in [savedState], so rotation keeps it.
+     */
+    private val picked = MutableStateFlow(savedState?.get<String>(SELECTED_KEY)?.let(LocalDate::parse))
     private val refresh = MutableStateFlow(0)
     private val confirmationChannel = Channel<CheckInConfirmation>(Channel.BUFFERED)
     private val deleter = TimelineDeleter(repository, viewModelScope)
@@ -107,6 +129,15 @@ class HomeViewModel(
         refresh.update { it + 1 }
     }
 
+    /** Shows [date] on Home; a day after today or outside the shown week is ignored. */
+    fun selectDay(date: LocalDate) {
+        val ui = state.value
+        if (!ui.selectable(date)) return
+        val day = date.takeIf { it != ui.todayDate }
+        picked.value = day
+        savedState?.set(SELECTED_KEY, day?.toString())
+    }
+
     /**
      * Adds a check-in for now. Date and time come from a single clock reading. The write comes first; [onWritten]
      * gets the new check-in's id at once after it (the face's flight starts from there), and only then is the day
@@ -136,8 +167,8 @@ class HomeViewModel(
 
     private fun emptyUi(): HomeUi {
         val today = LocalDate.now(clock)
-        return buildUi(today, DayOfWeek.MONDAY, emptyList(), emptyList(), emptyList(), TimelineOrder.OLDEST_FIRST)
-            .copy(loaded = false)
+        val data = WeekData(emptyList(), emptyList(), emptyList(), TimelineOrder.OLDEST_FIRST)
+        return buildUi(today, DayOfWeek.MONDAY, data, picked.value).copy(loaded = false)
     }
 
     /** Only up to today is read: the days after it are future and show nothing. */
@@ -150,23 +181,35 @@ class HomeViewModel(
                 repository.checkinsBetween(weekStart, today),
                 repository.dayMoodsBetween(weekStart, today),
                 order,
-            ) { entries, checkins, moods, timelineOrder ->
-                buildUi(today, first, entries, checkins, moods, timelineOrder)
+                picked,
+            ) { entries, checkins, moods, timelineOrder, day ->
+                buildUi(today, first, WeekData(entries, checkins, moods, timelineOrder), day)
             }
         }
 
+    /** What the week's range queries and the order setting gave. */
+    private class WeekData(
+        val entries: List<EntryEntity>,
+        val checkins: List<MoodCheckinEntity>,
+        val dayMoods: List<DayMoodEntity>,
+        val order: TimelineOrder,
+    )
+
+    /**
+     * [picked] is shown when it is a day of the week up to [today]; otherwise (null, or a day of another week, after
+     * a midnight that starts a new week) today is.
+     */
     private fun buildUi(
         today: LocalDate,
         firstDay: DayOfWeek,
-        entries: List<EntryEntity>,
-        checkins: List<MoodCheckinEntity>,
-        dayMoods: List<DayMoodEntity>,
-        timelineOrder: TimelineOrder,
+        data: WeekData,
+        picked: LocalDate?,
     ): HomeUi {
-        val entriesByDate = entries.groupBy { it.date }
-        val checkinsByDate = checkins.groupBy { it.date }
-        val moodByDate = dayMoods.associateBy { it.date }
+        val entriesByDate = data.entries.groupBy { it.date }
+        val checkinsByDate = data.checkins.groupBy { it.date }
+        val moodByDate = data.dayMoods.associateBy { it.date }
         val first = weekStartOf(today, firstDay)
+        val selected = picked?.takeIf { !it.isBefore(first) && !it.isAfter(today) } ?: today
         val week =
             (0 until WEEK_DAYS).map { offset ->
                 val date = first.plusDays(offset)
@@ -183,29 +226,38 @@ class HomeViewModel(
             }
         return HomeUi(
             week = week,
-            todayItems =
-                TimelineBuilder.build(entriesByDate[today].orEmpty(), checkinsByDate[today].orEmpty(), timelineOrder),
+            items =
+                TimelineBuilder.build(
+                    entriesByDate[selected].orEmpty(),
+                    checkinsByDate[selected].orEmpty(),
+                    data.order,
+                ),
             todayDate = today,
-            order = timelineOrder,
+            order = data.order,
+            selectedDate = selected,
         )
-    }
-
-    private fun untilNextMidnight(now: ZonedDateTime): Long {
-        val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-        return Duration.between(now, midnight).toMillis().coerceAtLeast(1)
     }
 
     companion object {
         private const val WEEK_DAYS = 7L // Long: added to a date
         private const val STOP_TIMEOUT_MILLIS = 5_000L
+        private const val SELECTED_KEY = "homeSelectedDay"
 
         fun factory(
             repository: JournalRepository,
             clock: Clock,
             order: Flow<TimelineOrder> = flowOf(TimelineOrder.OLDEST_FIRST),
             firstDay: Flow<DayOfWeek> = flowOf(DayOfWeek.MONDAY),
-        ) = viewModelFactory { initializer { HomeViewModel(repository, clock, order, firstDay) } }
+        ) = viewModelFactory {
+            initializer { HomeViewModel(repository, clock, order, firstDay, createSavedStateHandle()) }
+        }
     }
+}
+
+/** Milliseconds from [now] to the next midnight in its zone; at least one. */
+private fun untilNextMidnight(now: ZonedDateTime): Long {
+    val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+    return Duration.between(now, midnight).toMillis().coerceAtLeast(1)
 }
 
 /** The first day of the week that holds [today], given the week's [firstDay]. */

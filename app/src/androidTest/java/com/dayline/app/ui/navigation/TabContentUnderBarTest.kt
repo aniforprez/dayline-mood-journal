@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import androidx.navigation.compose.rememberNavController
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
@@ -55,13 +56,17 @@ class TabContentUnderBarTest {
     fun setUp() {
         val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
         rule.setContent {
+            val navController = rememberNavController()
             DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
                 NavGraph(
+                    navController = navController,
                     clock = clock,
-                    home = { onOpenDay, _, _ ->
+                    home = { _, _, _ ->
                         Column(Modifier.fillMaxSize()) {
                             Text("padding ${LocalBottomBarPadding.current.value}", Modifier.testTag("padding"))
-                            Button(onClick = { onOpenDay(clock.instant().atZone(ZoneOffset.UTC).toLocalDate()) }) {
+                            // Home no longer opens a day; Calendar, Mood and Search do.
+                            val date = clock.instant().atZone(ZoneOffset.UTC).toLocalDate()
+                            Button(onClick = { navController.navigate(Routes.day(date)) }) {
                                 Text("open day")
                             }
                             LazyColumn(

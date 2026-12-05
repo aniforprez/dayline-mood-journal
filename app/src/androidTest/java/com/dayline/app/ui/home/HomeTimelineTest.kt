@@ -86,7 +86,7 @@ class HomeTimelineTest {
         loaded: Boolean = true,
     ) = HomeUi(
         week = List(7) { DayOverview(today.minusDays(6L - it), 0, null, isExplicit = false) },
-        todayItems = items,
+        items = items,
         todayDate = today,
         order = order,
         loaded = loaded,
@@ -103,7 +103,7 @@ class HomeTimelineTest {
             state = state,
             confirmations = emptyFlow(),
             pendingDeletions = emptyList(),
-            onDayClick = {},
+            onSelectDay = {},
             onCheckIn = { onCheckIn(it) },
             onUndo = {},
             actions = TimelineActions(onOpenEntry = { onOpenEntry(it) }),
@@ -345,7 +345,7 @@ class HomeTimelineTest {
         show(ui(busyDay()))
         rule.onNodeWithTag("homeList").performScrollToNode(hasText("Entry 1"))
         assertNotOnScreen("How are you feeling now?")
-        state = state.copy(todayItems = state.todayItems + entry(99, "Brand new", LocalTime.of(23, 0)))
+        state = state.copy(items = state.items + entry(99, "Brand new", LocalTime.of(23, 0)))
         rule.waitForIdle()
         rule.onNodeWithTag("nowNode").assertIsDisplayed()
         rule.onNodeWithText("Brand new").assertIsDisplayed()
@@ -355,7 +355,7 @@ class HomeTimelineTest {
     fun aCheckinReturnsTheListToTheNowNodeWhenNewestFirstToo() {
         show(ui(busyDay(TimelineOrder.NEWEST_FIRST), TimelineOrder.NEWEST_FIRST))
         rule.onNodeWithTag("homeList").performScrollToNode(hasText("Entry 1"))
-        state = state.copy(todayItems = listOf(entry(99, "Brand new", LocalTime.of(23, 0))) + state.todayItems)
+        state = state.copy(items = listOf(entry(99, "Brand new", LocalTime.of(23, 0))) + state.items)
         rule.waitForIdle()
         rule.onNodeWithTag("nowNode").assertIsDisplayed()
         rule.onNodeWithText("Brand new").assertIsDisplayed()
@@ -366,7 +366,7 @@ class HomeTimelineTest {
         show(ui(busyDay()))
         onCheckIn = { level ->
             val added = DayItem.MoodCheckinItem(100, level, LocalTime.of(23, 30), null)
-            state = state.copy(todayItems = state.todayItems + added)
+            state = state.copy(items = state.items + added)
         }
         val faceAtEnd = rule.onNodeWithContentDescription("Check in: Good").getUnclippedBoundsInRoot().top
         // Scroll a little away from the now node (its faces stay on screen to be tapped).
@@ -377,7 +377,7 @@ class HomeTimelineTest {
         rule.onNodeWithContentDescription("Check in: Good").assertIsDisplayed()
         rule.onNodeWithContentDescription("Check in: Good").performClick()
         rule.waitForIdle()
-        assertEquals("the tap checked in", 13, state.todayItems.size)
+        assertEquals("the tap checked in", 13, state.items.size)
         rule.onNodeWithTag("nowNode").assertIsDisplayed()
         rule.onAllNodesWithTag("timelineCheckin").assertCountEquals(1)
         // The new check-in sits above the now node; the list does not jump back (the prompt slides down by the
@@ -391,7 +391,7 @@ class HomeTimelineTest {
         rule.onNodeWithTag("homeList").performScrollToNode(hasText("Entry 1"))
         assertNotOnScreen("How are you feeling now?")
         // Same items, other order: nothing new, so only the order change can scroll.
-        state = state.copy(order = TimelineOrder.NEWEST_FIRST, todayItems = busyDay(TimelineOrder.NEWEST_FIRST))
+        state = state.copy(order = TimelineOrder.NEWEST_FIRST, items = busyDay(TimelineOrder.NEWEST_FIRST))
         rule.waitForIdle()
         rule.onNodeWithTag("nowNode").assertIsDisplayed()
         rule.onNodeWithText("Entry 12").assertIsDisplayed()
@@ -402,12 +402,12 @@ class HomeTimelineTest {
         show(ui(busyDay()))
         rule.onNodeWithTag("homeList").performScrollToNode(hasText("Entry 4"))
         val before = topOfText("Entry 4")
-        val all = state.todayItems
+        val all = state.items
         val removed = all.first { it.key == "e5" }
-        state = state.copy(todayItems = all - removed)
+        state = state.copy(items = all - removed)
         rule.waitForIdle()
         assertEquals(before.value, topOfText("Entry 4").value, 1f)
-        state = state.copy(todayItems = all)
+        state = state.copy(items = all)
         rule.waitForIdle()
         assertEquals(before.value, topOfText("Entry 4").value, 1f)
     }

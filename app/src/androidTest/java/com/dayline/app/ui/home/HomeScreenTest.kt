@@ -106,7 +106,7 @@ class HomeScreenTest {
     private fun show(
         state: HomeUi = ui(),
         confirmations: Flow<CheckInConfirmation> = emptyFlow(),
-        onDayClick: (LocalDate) -> Unit = {},
+        onSelectDay: (LocalDate) -> Unit = {},
         onCheckIn: (Int) -> Unit = {},
         onUndo: (Long) -> Unit = {},
         actions: TimelineActions = TimelineActions(),
@@ -124,7 +124,7 @@ class HomeScreenTest {
                     state = liveState,
                     confirmations = confirmations,
                     pendingDeletions = pending,
-                    onDayClick = onDayClick,
+                    onSelectDay = onSelectDay,
                     onCheckIn = onCheckIn,
                     onUndo = onUndo,
                     actions = actions,
@@ -194,7 +194,7 @@ class HomeScreenTest {
                         state = ui(items = listOf(entry(1, "Slept well."), entry(2, "Lunch.", LocalTime.of(12, 0)))),
                         confirmations = emptyFlow(),
                         pendingDeletions = emptyList(),
-                        onDayClick = {},
+                        onSelectDay = {},
                         onCheckIn = {},
                         onUndo = {},
                         actions = TimelineActions(),
@@ -290,7 +290,7 @@ class HomeScreenTest {
                 }
             }
         val clicked = mutableListOf<LocalDate>()
-        show(HomeUi(week, emptyList(), monday.plusDays(2)), onDayClick = { clicked += it })
+        show(HomeUi(week, emptyList(), monday.plusDays(2)), onSelectDay = { clicked += it })
         val days = rule.onAllNodesWithTag("weekDay")
         repeat(3) { days[it].assertHasClickAction() }
         days[2].performClick()
@@ -418,7 +418,7 @@ class HomeScreenTest {
     @Test
     fun tappingADayEmitsItsDate() {
         val emitted = mutableListOf<LocalDate>()
-        show(onDayClick = { emitted += it })
+        show(onSelectDay = { emitted += it })
         rule.onAllNodesWithTag("weekDay")[2].performClick()
         assertEquals(listOf(today.minusDays(4)), emitted)
     }
@@ -651,7 +651,7 @@ class HomeScreenTest {
                         state = ui(items = listOf(entry(1, "Long walk after lunch. ".repeat(6)))),
                         confirmations = emptyFlow(),
                         pendingDeletions = emptyList(),
-                        onDayClick = {},
+                        onSelectDay = {},
                         onCheckIn = {},
                         onUndo = {},
                         actions = TimelineActions(),

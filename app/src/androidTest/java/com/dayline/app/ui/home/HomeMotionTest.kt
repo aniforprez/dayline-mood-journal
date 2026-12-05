@@ -33,7 +33,7 @@ class HomeMotionTest {
     private fun ui(items: List<DayItem>) =
         HomeUi(
             week = (6 downTo 0L).map { DayOverview(today.minusDays(it), 0, null, isExplicit = false) },
-            todayItems = items,
+            items = items,
             todayDate = today,
             order = TimelineOrder.OLDEST_FIRST,
             loaded = true,
@@ -51,7 +51,7 @@ class HomeMotionTest {
                     state = state,
                     confirmations = emptyFlow(),
                     pendingDeletions = emptyList(),
-                    onDayClick = {},
+                    onSelectDay = {},
                     onCheckIn = {},
                     onUndo = {},
                     actions = TimelineActions(),
@@ -74,7 +74,7 @@ class HomeMotionTest {
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         val before = promptTop()
-        rule.runOnUiThread { state = ui(state.todayItems + checkin(state.todayItems.size + 1L, LocalTime.of(8, 0))) }
+        rule.runOnUiThread { state = ui(state.items + checkin(state.items.size + 1L, LocalTime.of(8, 0))) }
         val seen = mutableListOf<Float>()
         repeat(FRAMES) {
             rule.mainClock.advanceTimeByFrame()

@@ -25,6 +25,9 @@
   <string name="home_empty_hint">Tap a face above to check in, or tap + to write your first entry.</string>
 
   <string name="home_search">Search</string>
+  <!-- Accessibility actions on Home's timeline: show the day before or after the one shown. -->
+  <string name="home_previous_day">Previous day</string>
+  <string name="home_next_day">Next day</string>
 
   <string name="search_field_label">Search entries</string>
   <string name="search_clear">Clear</string>

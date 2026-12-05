@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -71,14 +72,16 @@ private val FaceSize = 26.dp
 
 /**
  * The current week: weekday letter, mood face and entry pips for each day up to [today]. The days after it are
- * plain cells that cannot be tapped. The plan fixes the plain List signature; Kotlin 2's strong skipping already
- * treats it as stable.
+ * plain cells that cannot be tapped. The [selected] day is highlighted (tinted with its mood when it has one); a tap
+ * on a day calls [onDayClick] to select it. Today's weekday letter stays bold. The plan fixes the plain List
+ * signature; Kotlin 2's strong skipping already treats it as stable.
  */
 @Suppress("UnstableCollections")
 @Composable
 fun WeekStrip(
     week: List<DayOverview>,
     today: LocalDate,
+    selected: LocalDate,
     onDayClick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -103,6 +106,7 @@ fun WeekStrip(
         Row(Modifier.testTag("weekStrip").horizontalScroll(scroll).padding(horizontal = metrics.padding)) {
             week.forEach { day ->
                 val isToday = day.date == today
+                val isSelected = day.date == selected && !day.isFuture
                 val date = dateFormat.format(day.date)
                 val moodLevel = day.moodLevel?.let { MoodLevels.of(it) }
                 val moodText =
@@ -124,12 +128,13 @@ fun WeekStrip(
                     moodLevel = moodLevel?.level,
                     pips = day.entryCount.coerceAtMost(MAX_PIPS),
                     isToday = isToday,
-                    moodTint = if (isToday) moodLevel?.let { palette.of(it.level).soft } else null,
+                    moodTint = if (isSelected) moodLevel?.let { palette.of(it.level).soft } else null,
                     description =
                         if (isToday) stringResource(R.string.strip_today_prefix, description) else description,
                     onClick = { onDayClick(day.date) },
                     modifier = Modifier.width(metrics.cellWidth),
                     isFuture = day.isFuture,
+                    isSelected = isSelected,
                 )
             }
         }
@@ -177,6 +182,7 @@ private fun DayCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isFuture: Boolean = false,
+    isSelected: Boolean = false,
 ) {
     // The whole cell is the tap target; only the painted highlight (and its ripple) is inset from the cell edges.
     // A future day is not a target at all: no click action, so TalkBack does not offer it as a button.
@@ -198,31 +204,48 @@ private fun DayCell(
                 .testTag("weekDay")
                 .heightIn(min = MinTouchTarget)
                 .then(tappable)
-                .semantics { contentDescription = description },
+                .semantics {
+                    contentDescription = description
+                    if (!isFuture) selected = isSelected
+                },
     ) {
-        DayCellContent(weekday, moodLevel, pips, isToday, moodTint, interactionSource, isFuture)
+        // The selected day's cell is tinted with the day's mood when it has one, else the primary container; the text
+        // on it is the theme's own text colour for that background.
+        val colors = MaterialTheme.colorScheme
+        val highlight =
+            if (isSelected) {
+                CellHighlight(
+                    background = moodTint ?: colors.primaryContainer,
+                    text = if (moodTint != null) colors.onSurface else colors.onPrimaryContainer,
+                )
+            } else {
+                null
+            }
+        DayCellContent(weekday, moodLevel, pips, isToday, highlight, interactionSource, isFuture)
     }
 }
 
-/**
- * Today's cell is tinted with the day's mood when it has one, else the primary container; the text on it is the
- * theme's own text colour for that background.
- */
+/** The painted highlight of the selected day's cell, and the colour of the text on it. */
+private class CellHighlight(
+    val background: Color,
+    val text: Color,
+)
+
+/** A [highlight] marks the selected day. Today's weekday letter is bold, selected or not. */
 @Composable
 private fun DayCellContent(
     weekday: String,
     moodLevel: Int?,
     pips: Int,
     isToday: Boolean,
-    moodTint: Color?,
+    highlight: CellHighlight?,
     interactionSource: MutableInteractionSource,
     isFuture: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
-    val todayText = if (moodTint != null) colors.onSurface else colors.onPrimaryContainer
     val contentColor =
         when {
-            isToday -> todayText
+            highlight != null -> highlight.text
             isFuture -> colors.onSurfaceVariant.copy(alpha = FAINT_ALPHA)
             else -> colors.onSurfaceVariant
         }
@@ -234,7 +257,7 @@ private fun DayCellContent(
                 .testTag("dayHighlight")
                 .heightIn(min = MinTouchTarget)
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (isToday) moodTint ?: colors.primaryContainer else colors.background)
+                .background(highlight?.background ?: colors.background)
                 .indication(interactionSource, ripple())
                 .padding(vertical = Spacing.Sm),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -243,7 +266,7 @@ private fun DayCellContent(
         Text(
             text = weekday,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (isToday || highlight != null) FontWeight.Bold else FontWeight.Normal,
             color = contentColor,
             modifier = Modifier.clearAndSetSemantics {},
         )
@@ -251,8 +274,8 @@ private fun DayCellContent(
         Box(Modifier.height(FaceSlot), contentAlignment = Alignment.Center) {
             if (moodLevel != null) MoodFace(moodLevel, FaceSize, decorative = true)
         }
-        // Pips use the cell's strongest text colour so they stand out on the highlighted today cell too.
-        Pips(pips, if (isToday) todayText else colors.primary, faintWhenEmpty = !isFuture)
+        // Pips use the cell's strongest text colour so they stand out on the highlighted cell too.
+        Pips(pips, highlight?.text ?: colors.primary, faintWhenEmpty = !isFuture)
     }
 }
 

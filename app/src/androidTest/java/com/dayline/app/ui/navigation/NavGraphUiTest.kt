@@ -74,9 +74,12 @@ class NavGraphUiTest {
             clock = clock,
             deepLink = link,
             onConsumeDeepLink = { link = null },
-            home = { onOpenDay, onOpenEntry, onOpenSearch ->
+            home = { onSelectedChange, onOpenEntry, onOpenSearch ->
                 Column {
-                    Button(onClick = { onOpenDay(otherDay) }) { Text("open day") }
+                    // Home no longer opens a day; the tests reach the Day screen as Calendar, Mood or Search would.
+                    Button(onClick = { navController.navigate(Routes.day(otherDay)) }) { Text("open day") }
+                    Button(onClick = { onSelectedChange(otherDay) }) { Text("select home day") }
+                    Button(onClick = { onSelectedChange(null) }) { Text("select home today") }
                     Button(onClick = { onOpenEntry(42) }) { Text("open entry") }
                     Button(onClick = onOpenSearch) { Text("open search") }
                 }
@@ -304,11 +307,26 @@ class NavGraphUiTest {
     }
 
     @Test
-    fun aStripDayOpensTheDayScreenWithItsDate() {
+    fun onHomeTheNewEntryButtonUsesTheSelectedDayAndTodayAgainOnceTodayIsSelected() {
         start()
-        rule.onNodeWithText("open day").performClick()
-        assertEquals(Routes.DAY_PATTERN, route())
-        rule.onNodeWithText("day $otherDay").assertIsDisplayed()
+        rule.onNodeWithText("select home day").performClick()
+        rule.onNodeWithContentDescription("New entry").performClick()
+        rule.onNodeWithText("editor null $otherDay").assertIsDisplayed()
+        assertEquals(Routes.HOME, route())
+        rule.onNodeWithText("close").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("select home today").performClick()
+        rule.onNodeWithContentDescription("New entry").performClick()
+        rule.onNodeWithText("editor null $today").assertIsDisplayed()
+    }
+
+    @Test
+    fun theHomeSelectionDoesNotChangeWhereTheButtonGoesOnOtherTabs() {
+        start()
+        rule.onNodeWithText("select home day").performClick()
+        rule.onNodeWithText("Mood").performClick()
+        rule.onNodeWithContentDescription("New entry").performClick()
+        rule.onNodeWithText("editor null $today").assertIsDisplayed()
     }
 
     @Test

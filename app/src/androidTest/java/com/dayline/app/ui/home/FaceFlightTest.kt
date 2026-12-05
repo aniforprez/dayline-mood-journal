@@ -91,7 +91,7 @@ class FaceFlightTest {
                             state = state,
                             confirmations = viewModel.confirmations,
                             pendingDeletions = emptyList(),
-                            onDayClick = {},
+                            onSelectDay = {},
                             // As HomeRoute does: the face flies once the check-in is written.
                             onCheckIn = { level ->
                                 // With [reportWrite] off the write is never reported: a node that appears before

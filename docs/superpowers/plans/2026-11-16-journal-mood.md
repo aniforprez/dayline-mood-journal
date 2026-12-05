@@ -978,6 +978,23 @@ Added 2026-12-05 at the user's request ("I want to start on Monday").
 
 ---
 
+### Task 14e: Home swipes through the week
+
+Added 2026-12-05 at the user's request.
+
+- **Swipe:** on Home, a horizontal swipe on the timeline changes the day shown: right goes to the previous day, left to the next (mirrored in RTL). It is a horizontal `draggable` with a distance (56dp) or fling threshold, not a `HorizontalPager`, so the change is the same crossfade as tapping a day and it does not fight the timeline's vertical scroll.
+- **Range:** only the days of the strip's week (from the week start setting), never past today. A swipe beyond either end does nothing: no wrap, no overscroll jump.
+- **In place:** the header (big date and weekday), the timeline and the strip's highlight switch to the selected day; no navigation. The day's content and the header date crossfade in `Motion.PAGE_MILLIS`, and change at once with animations off.
+- **Strip taps** select the day on Home and no longer open the Day screen (still reached from Calendar, Mood and Search). Future days stay unclickable. The selected cell carries the highlight (tinted with its mood); today's letter stays bold. There is no "Today" button: tapping today in the strip goes back.
+- **Now prompt:** "How are you feeling now?" shows only when today is selected. An empty past day says "Nothing on this day" (the Calendar's string).
+- **+ button:** while a past day is selected, + opens the editor for that day (backfill), as on Calendar; on today, today.
+- **State:** `HomeViewModel.selectDay(date)`, with the selection in the `SavedStateHandle` (survives rotation; leaving the tab keeps it; a fresh start is on today). Past midnight, today selected follows the new today; a past day stays selected while it is still in the week.
+- **Accessibility:** the strip's day taps are TalkBack's way to change the day; the timeline region also has "Previous day" / "Next day" custom actions.
+- Tests: `HomeViewModelTest`; `HomeDaySwipeTest`, `HomeDayNavTest`, `NavGraphUiTest`, plus `HomeScreenTest`, `HomeTimelineTest`, `HomeMotionTest`, `FaceFlightTest`, `TabContentUnderBarTest` for the renamed parameters.
+- Commit `feat: swipe or tap through this week's days on Home`
+
+---
+
 ### Task 15: Home screen widgets
 
 Added 2026-11-28 at the user's request. Since 2026-12-05 it comes after the shortcut task (14), whose deep links it reuses, and before the app lock (16). Five widgets, built with Jetpack Glance (`androidx.glance:glance-appwidget`, `glance-material3`; tests with `glance-appwidget-testing`).

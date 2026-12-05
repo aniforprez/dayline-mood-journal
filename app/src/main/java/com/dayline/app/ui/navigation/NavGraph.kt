@@ -86,7 +86,8 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
 /**
  * The app's navigation. [home], [day] and [editor] are the content of those destinations; they are parameters
  * so tests can run the shell without the database. [clock] decides which date the + button opens the editor
- * for, and which dates the Day route accepts (never a future one).
+ * for (unless Home or Calendar, while shown, has another day selected), and which dates the Day route accepts
+ * (never a future one). Home shows the days of its week in place; it opens no Day screen.
  *
  * The editor is not a destination: it is a drawer over whichever screen opened it (the + button, an entry's tap),
  * held by one [EditorDrawerState][com.dayline.app.ui.editor.EditorDrawerState] saved with the screen and hosted by
@@ -113,11 +114,11 @@ fun NavGraph(
     startOnboarding: Boolean = false,
     sessions: EditorSessions = viewModel(),
     home: @Composable (
-        onOpenDay: (LocalDate) -> Unit,
+        onSelectedChange: (LocalDate?) -> Unit,
         onOpenEntry: (Long) -> Unit,
         onOpenSearch: () -> Unit,
-    ) -> Unit = { openDay, openEntry, openSearch ->
-        HomeRoute(onOpenDay = openDay, onOpenEntry = openEntry, onOpenSearch = openSearch)
+    ) -> Unit = { selectedChange, openEntry, openSearch ->
+        HomeRoute(onSelectedChange = selectedChange, onOpenEntry = openEntry, onOpenSearch = openSearch)
     },
     search: @Composable (onBack: () -> Unit, onOpenDay: (LocalDate) -> Unit) -> Unit = { onBack, openDay ->
         SearchRoute(onBack, openDay)
@@ -147,8 +148,10 @@ fun NavGraph(
     val currentDestination = backStackEntry?.destination
     val showBar = showsBottomBar(currentDestination?.route)
 
-    // The day selected on the Calendar tab, which the + button opens the editor for while that tab is shown.
+    // The day selected on the Calendar tab, and the past day shown on Home (null on today), which the + button opens
+    // the editor for while that tab is shown.
     var calendarSelected by remember { mutableStateOf<LocalDate?>(null) }
+    var homeSelected by remember { mutableStateOf<LocalDate?>(null) }
     val drawer = rememberEditorDrawerState()
     // A link into the app, at start or while running.
     val consumeLink by rememberUpdatedState(onConsumeDeepLink)
@@ -243,7 +246,7 @@ fun NavGraph(
                     ) {
                         composable(Routes.HOME) { entry ->
                             home(
-                                { open(entry, Routes.day(it)) },
+                                { homeSelected = it },
                                 { openEntry(entry, it) },
                                 { open(entry, Routes.SEARCH) },
                             )
@@ -279,7 +282,12 @@ fun NavGraph(
                 NewEntryButton(
                     onClick = {
                         navController.currentBackStackEntry?.let {
-                            val date = if (it.destination.route == Routes.CALENDAR) calendarSelected else null
+                            val date =
+                                when (it.destination.route) {
+                                    Routes.CALENDAR -> calendarSelected
+                                    Routes.HOME -> homeSelected
+                                    else -> null
+                                }
                             openNew(it, date ?: LocalDate.now(clock))
                         }
                     },

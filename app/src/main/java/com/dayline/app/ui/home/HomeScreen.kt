@@ -1,10 +1,21 @@
 package com.dayline.app.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,10 +52,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -55,6 +72,8 @@ import com.dayline.app.services
 import com.dayline.app.ui.calendar.firstDay
 import com.dayline.app.ui.common.CenteredRemainder
 import com.dayline.app.ui.common.DateHeader
+import com.dayline.app.ui.common.Motion
+import com.dayline.app.ui.common.rememberAnimationsEnabled
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
 import com.dayline.app.ui.day.TimelineActions
@@ -71,6 +90,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.abs
 
 private val ScreenPadding = Spacing.Md
 
@@ -87,10 +107,13 @@ private const val FIXED_HEADER_MAX_SHARE = 0.4f
 /** The list's first item is always the header, so the item indexes do not depend on whether it is pinned. */
 private const val HEADER_KEY = "header"
 
-/** Home tab: wires [HomeViewModel] to [HomeContent]. */
+/**
+ * Home tab: wires [HomeViewModel] to [HomeContent]. [onSelectedChange] reports the selected day when it is a past
+ * one, and null on today, so the + button in the bar can open the editor for it while this tab is shown.
+ */
 @Composable
 fun HomeRoute(
-    onOpenDay: (LocalDate) -> Unit,
+    onSelectedChange: (LocalDate?) -> Unit,
     onOpenEntry: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier,
@@ -101,6 +124,9 @@ fun HomeRoute(
     val flights = LocalFaceFlights.current
     // The system time zone may have changed while the app was in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshToday() }
+    val currentOnSelectedChange by rememberUpdatedState(onSelectedChange)
+    val pastDay = state.selectedDate.takeIf { !state.showsNowPrompt }
+    LaunchedEffect(pastDay) { currentOnSelectedChange(pastDay) }
     val actions =
         remember(viewModel, onOpenEntry) {
             TimelineActions(onOpenEntry = onOpenEntry, onDelete = { viewModel.delete(it) })
@@ -109,7 +135,7 @@ fun HomeRoute(
         state = state,
         confirmations = viewModel.confirmations,
         pendingDeletions = pendingDeletions,
-        onDayClick = onOpenDay,
+        onSelectDay = { viewModel.selectDay(it) },
         // The face flies as soon as the check-in is written, before anything else is read.
         onCheckIn = { level -> viewModel.checkIn(level) { id -> flights?.checkInAdded(id, level) } },
         onUndo = { viewModel.undoCheckIn(it) },
@@ -142,6 +168,11 @@ private fun rememberHomeViewModelFactory(): ViewModelProvider.Factory {
  * The header and week strip stay fixed while the timeline scrolls, unless they would take too much of the
  * screen (a short screen, landscape, a large font): then they are the first item of the list. Oldest first, the
  * list opens at the bottom, on the now node; newest first, at the top.
+ *
+ * Home shows the [HomeUi.selectedDate], a day of the strip's week up to today. A tap on a strip day, a horizontal
+ * swipe on the timeline (towards the end side goes back a day) or the "Previous day" / "Next day" accessibility
+ * actions call [onSelectDay], only ever with a day that can be selected. The day's header and timeline cross-fade in
+ * place; only today asks "How are you feeling now?".
  */
 @Suppress("LongParameterList", "UnstableCollections") // Stateless content; the pending list holds a few items.
 @Composable
@@ -149,7 +180,7 @@ fun HomeContent(
     state: HomeUi,
     confirmations: Flow<CheckInConfirmation>,
     pendingDeletions: List<DeletedItem>,
-    onDayClick: (LocalDate) -> Unit,
+    onSelectDay: (LocalDate) -> Unit,
     onCheckIn: (Int) -> Unit,
     onUndo: (Long) -> Unit,
     actions: TimelineActions,
@@ -162,36 +193,20 @@ fun HomeContent(
     val timeFormat = rememberTimeFormatter()
     ConfirmationSnackbars(confirmations, snackbarHostState, timeFormat, onUndo)
     DeletionSnackbars(pendingDeletions, snackbarHostState, onUndoDelete, onDismissDelete)
-    // Saved with the screen: rotation, and leaving for an editor and coming back, keep the scroll position.
-    val listState = rememberLazyListState()
-    // The first row of a day: the list opens with no rows (so it looks like the empty home, minus its message) and
-    // the row is added a frame later, so it grows in and the prompt slides instead of jumping. The list and the
-    // scroll to the now node both read [shown], so they always agree on the rows.
-    var afterEmpty by remember { mutableStateOf(false) }
-    val shown = if (afterEmpty && state.todayItems.isNotEmpty()) state.copy(todayItems = emptyList()) else state
-    ScrollToNowNode(shown, listState)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         var headerHeight by remember { mutableIntStateOf(0) }
         val pinHeader = headerHeight <= with(LocalDensity.current) { (maxHeight * FIXED_HEADER_MAX_SHARE).roundToPx() }
-        val header: @Composable () -> Unit = {
-            HomeHeader(state, onDayClick, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
+        // Given the day it is drawn for: in the list, a day that is fading out keeps its own header.
+        val header: @Composable (HomeUi) -> Unit = { day ->
+            HomeHeader(day, onSelectDay, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
         }
         Column(Modifier.fillMaxSize()) {
-            if (pinHeader) header()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    !state.loaded -> Unit
-                    state.todayItems.isEmpty() -> {
-                        SideEffect { afterEmpty = true }
-                        EmptyHome(pinHeader, header, onCheckIn)
-                    }
-                    else -> {
-                        LaunchedEffect(Unit) {
-                            withFrameNanos { }
-                            afterEmpty = false
-                        }
-                        TimelineList(shown, listState, pinHeader, header, timeFormat, actions, onCheckIn)
+            if (pinHeader) header(state)
+            DaySwipe(state, onSelectDay, Modifier.weight(1f).fillMaxWidth()) {
+                if (state.loaded) {
+                    DayFade(state, Modifier.fillMaxSize(), contentKey = { it.selectedDate }) { day ->
+                        HomeDay(day, pinHeader, header, timeFormat, actions, onCheckIn)
                     }
                 }
             }
@@ -207,12 +222,45 @@ fun HomeContent(
 /** Keeps the bottom snackbar above the + button, which rises above the bar into the content. */
 private val snackbarGap get() = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
 
+/**
+ * One day's timeline, or its empty state. Each day has its own list state, so a day always opens at its now node (or
+ * its end) and rotating keeps the scroll position.
+ */
+@Composable
+private fun HomeDay(
+    state: HomeUi,
+    pinHeader: Boolean,
+    header: @Composable (HomeUi) -> Unit,
+    timeFormat: TimeOfDayFormatter,
+    actions: TimelineActions,
+    onCheckIn: (Int) -> Unit,
+) {
+    // Saved with the screen: rotation, and leaving for an editor and coming back, keep the scroll position.
+    val listState = rememberLazyListState()
+    // The first row of a day: the list opens with no rows (so it looks like the empty home, minus its message) and
+    // the row is added a frame later, so it grows in and the prompt slides instead of jumping. The list and the
+    // scroll to the now node both read [shown], so they always agree on the rows.
+    var afterEmpty by remember { mutableStateOf(false) }
+    val shown = if (afterEmpty && state.items.isNotEmpty()) state.copy(items = emptyList()) else state
+    ScrollToNowNode(shown, listState)
+    if (state.items.isEmpty()) {
+        SideEffect { afterEmpty = true }
+        EmptyHome(state, pinHeader, header, onCheckIn)
+    } else {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            afterEmpty = false
+        }
+        TimelineList(shown, listState, pinHeader, header, timeFormat, actions, onCheckIn)
+    }
+}
+
 @Composable
 private fun TimelineList(
     state: HomeUi,
     listState: LazyListState,
     pinHeader: Boolean,
-    header: @Composable () -> Unit,
+    header: @Composable (HomeUi) -> Unit,
     timeFormat: TimeOfDayFormatter,
     actions: TimelineActions,
     onCheckIn: (Int) -> Unit,
@@ -225,55 +273,70 @@ private fun TimelineList(
         // The bottom padding clears the + button and the bar, which the content draws under.
         contentPadding = PaddingValues(bottom = tabBottomPadding(ScreenPadding)),
     ) {
-        item(key = HEADER_KEY, contentType = HEADER_KEY) { if (!pinHeader) header() }
+        item(key = HEADER_KEY, contentType = HEADER_KEY) { if (!pinHeader) header(state) }
         timelineItems(
-            items = state.todayItems,
+            items = state.items,
             timeFormat = timeFormat,
             actions = actions,
             modifier = Modifier.padding(horizontal = ScreenPadding),
-            now = { position, rowModifier -> NowRow(position, onCheckIn, rowModifier) },
+            now =
+                if (state.showsNowPrompt) {
+                    { position, rowModifier -> NowRow(position, onCheckIn, rowModifier) }
+                } else {
+                    null
+                },
             nowFirst = state.order == TimelineOrder.NEWEST_FIRST,
         )
     }
 }
 
-/** Nothing yet: the now node at the top with no line, the message centered in the rest of the space. */
+/**
+ * Nothing yet: today, the now node at the top with no line; a past day has no now node. The message is centered in
+ * the rest of the space.
+ */
 @Composable
 private fun EmptyHome(
+    state: HomeUi,
     pinHeader: Boolean,
-    header: @Composable () -> Unit,
+    header: @Composable (HomeUi) -> Unit,
     onCheckIn: (Int) -> Unit,
 ) {
     CenteredRemainder(
         bottomInset = tabBottomPadding(ScreenPadding),
-        message = { EmptyState(Modifier.padding(horizontal = ScreenPadding)) },
+        message = { EmptyState(isToday = state.showsNowPrompt, Modifier.padding(horizontal = ScreenPadding)) },
         modifier = Modifier.testTag("homeList"),
     ) {
-        if (!pinHeader) header()
-        val alone = TimelinePosition(hasAbove = false, hasBelow = false)
-        NowRow(alone, onCheckIn, Modifier.padding(horizontal = ScreenPadding))
+        if (!pinHeader) header(state)
+        if (state.showsNowPrompt) {
+            val alone = TimelinePosition(hasAbove = false, hasBelow = false)
+            NowRow(alone, onCheckIn, Modifier.padding(horizontal = ScreenPadding))
+        }
     }
 }
 
+/** The selected day's date, which cross-fades when the day changes, beside the search button, and the week strip. */
 @Composable
 private fun HomeHeader(
     state: HomeUi,
-    onDayClick: (LocalDate) -> Unit,
+    onSelectDay: (LocalDate) -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // The strip uses the full screen width; the heading pads itself.
     Column(modifier.padding(top = ScreenPadding, bottom = FeedGap)) {
-        DateHeader(
-            date = state.todayDate,
+        Row(
             modifier = Modifier.padding(start = ScreenPadding, end = SearchButtonEndPadding, bottom = ScreenPadding),
-            isToday = true,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            DayFade(state.selectedDate, Modifier.weight(1f)) { date ->
+                DateHeader(date = date, isToday = date == state.todayDate)
+            }
             IconButton(onClick = onSearch, Modifier.size(SearchButtonSize)) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.home_search))
             }
         }
-        WeekStrip(state.week, state.todayDate, onDayClick)
+        WeekStrip(state.week, state.todayDate, state.selectedDate, onSelectDay)
     }
 }
 
@@ -290,7 +353,7 @@ private fun ScrollToNowNode(
 ) {
     var scrolledForOrder by rememberSaveable { mutableStateOf<String?>(null) }
     var seen by rememberSaveable(stateSaver = SeenKeysSaver) { mutableStateOf(emptySet<String>()) }
-    val keys = state.todayItems.map { it.key }
+    val keys = state.items.map { it.key }
     LaunchedEffect(state.loaded, state.order, keys) {
         if (!state.loaded) return@LaunchedEffect
         val isNew = keys.any { it !in seen }
@@ -298,8 +361,14 @@ private fun ScrollToNowNode(
         seen = seen + keys
         scrolledForOrder = state.order.name
         if (orderChanged || isNew) {
-            // Header first, then the items, then the now node (last when oldest first).
-            val nowIndex = if (state.order == TimelineOrder.OLDEST_FIRST) keys.size + 1 else 0
+            // Header first, then the items, then the now node (last when oldest first). A past day has no now node:
+            // oldest first, it opens on its last item.
+            val nowIndex =
+                when {
+                    state.order == TimelineOrder.NEWEST_FIRST -> 0
+                    state.showsNowPrompt -> keys.size + 1
+                    else -> keys.size
+                }
             // A new item that leaves the whole now node in view needs no scroll; scrolling anyway would cut short
             // the slide of the rows into their new places. The check waits for the frame that lays the new item out.
             if (!orderChanged) withFrameNanos { }
@@ -372,23 +441,125 @@ private fun ConfirmationSnackbars(
     }
 }
 
+/** Today: "Nothing yet today" and how to start. A past day: the Calendar's "Nothing on this day". */
 @Composable
-private fun EmptyState(modifier: Modifier = Modifier) {
+private fun EmptyState(
+    isToday: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier.testTag("emptyState"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.Xs),
     ) {
         Text(
-            text = stringResource(R.string.home_empty_title),
+            text = stringResource(if (isToday) R.string.home_empty_title else R.string.day_empty_title),
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
-        Text(
-            text = stringResource(R.string.home_empty_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        if (isToday) {
+            Text(
+                text = stringResource(R.string.home_empty_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** How far a swipe must go, or how fast it must be let go, to change the day. */
+private val SwipeDistance = 56.dp
+private val SwipeVelocity = 600.dp // per second
+
+/**
+ * The day's area. A horizontal swipe changes the day: towards the end side (right, in left-to-right) goes back a
+ * day, towards the start side forward; past the first day of the week or today it does nothing. It only starts once
+ * the finger has moved sideways past the touch slop, so the timeline's vertical scroll keeps everything else. The
+ * same moves are the "Previous day" and "Next day" accessibility actions; the strip's days are TalkBack's other way.
+ */
+@Composable
+private fun DaySwipe(
+    state: HomeUi,
+    onSelectDay: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    val current by rememberUpdatedState(state)
+    val select by rememberUpdatedState(onSelectDay)
+    var dragged by remember { mutableFloatStateOf(0f) }
+    val dragState = rememberDraggableState { dragged += it }
+    val previousLabel = stringResource(R.string.home_previous_day)
+    val nextLabel = stringResource(R.string.home_next_day)
+    Box(
+        modifier
+            .testTag("homeDay")
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Horizontal,
+                onDragStarted = { dragged = 0f },
+                onDragStopped = { velocity ->
+                    val distance = dragged
+                    val far =
+                        with(density) {
+                            abs(distance) >= SwipeDistance.toPx() ||
+                                (abs(velocity) >= SwipeVelocity.toPx() && distance * velocity > 0)
+                        }
+                    if (far) {
+                        val back = (distance > 0) != rtl
+                        (if (back) current.previousDay else current.nextDay)?.let(select)
+                    }
+                },
+            ).semantics {
+                customActions =
+                    listOfNotNull(
+                        state.previousDay?.let { day ->
+                            CustomAccessibilityAction(previousLabel) {
+                                onSelectDay(day)
+                                true
+                            }
+                        },
+                        state.nextDay?.let { day ->
+                            CustomAccessibilityAction(nextLabel) {
+                                onSelectDay(day)
+                                true
+                            }
+                        },
+                    )
+            },
+    ) {
+        content()
+    }
+}
+
+/**
+ * Shows [target], cross-fading in place ([Motion.PAGE_MILLIS], like the Calendar's selected day) when its
+ * [contentKey] changes; a change with the same key stays in place. With animations off it changes at once.
+ */
+@Composable
+private fun <T> DayFade(
+    target: T,
+    modifier: Modifier = Modifier,
+    contentKey: (T) -> Any? = { it },
+    content: @Composable (T) -> Unit,
+) {
+    val animationsEnabled = rememberAnimationsEnabled()
+    AnimatedContent(
+        targetState = target,
+        modifier = modifier,
+        transitionSpec = {
+            if (animationsEnabled()) {
+                fadeIn(Motion.spec(Motion.PAGE_MILLIS)) togetherWith fadeOut(Motion.spec(Motion.PAGE_MILLIS))
+            } else {
+                EnterTransition.None togetherWith ExitTransition.None
+            }
+        },
+        contentKey = contentKey,
+        label = "homeDay",
+    ) { shown ->
+        // With animations off the day that is leaving is not drawn at all, not even for the frame it takes to go.
+        if (animationsEnabled() || transition.targetState == EnterExitState.Visible) content(shown)
     }
 }
