@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.day.DayItem
@@ -23,8 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
@@ -33,6 +32,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -76,6 +76,10 @@ private class TestClock(
 @RunWith(RobolectricTestRunner::class)
 class HomeViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
+
+    @get:Rule
+    val main = MainDispatcherRule(dispatcher)
+
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
     private lateinit var db: AppDatabase
     private lateinit var repo: JournalRepository
@@ -84,7 +88,6 @@ class HomeViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = JournalRepository(db)
@@ -93,8 +96,8 @@ class HomeViewModelTest {
     @After
     fun tearDown() {
         scope.cancel()
+        main.stopViewModels()
         db.close()
-        Dispatchers.resetMain()
     }
 
     /** 20:00 UTC on [day] (a Monday unless told otherwise); four hours before midnight. */
@@ -118,7 +121,7 @@ class HomeViewModelTest {
     @Test
     fun emptyRepositoryYieldsTheCurrentWeekWithTheDaysAfterTodayMarkedFuture() =
         runBlocking {
-            val vm = HomeViewModel(repo, clock(), firstDay = flowOf(DayOfWeek.MONDAY))
+            val vm = main.track(HomeViewModel(repo, clock(), firstDay = flowOf(DayOfWeek.MONDAY)))
             val ui = vm.awaitState { it.loaded }
             assertEquals(monday, ui.todayDate)
             assertEquals((0..6L).map { monday.plusDays(it) }, ui.week.map { it.date })
@@ -131,7 +134,7 @@ class HomeViewModelTest {
     fun withAMondayStartAndTodayAWednesdayTheStripRunsMondayToSundayWithThursdayOnwardsFuture() =
         runBlocking {
             val wednesday = monday.plusDays(2)
-            val vm = HomeViewModel(repo, clock(day = wednesday), firstDay = flowOf(DayOfWeek.MONDAY))
+            val vm = main.track(HomeViewModel(repo, clock(day = wednesday), firstDay = flowOf(DayOfWeek.MONDAY)))
             val ui = vm.awaitState { it.loaded }
             assertEquals((0..6L).map { monday.plusDays(it) }, ui.week.map { it.date })
             assertEquals(
@@ -147,7 +150,7 @@ class HomeViewModelTest {
     fun withASundayStartAndTodayAWednesdayTheStripRunsSundayToSaturday() =
         runBlocking {
             val wednesday = monday.plusDays(2)
-            val vm = HomeViewModel(repo, clock(day = wednesday), firstDay = flowOf(DayOfWeek.SUNDAY))
+            val vm = main.track(HomeViewModel(repo, clock(day = wednesday), firstDay = flowOf(DayOfWeek.SUNDAY)))
             val ui = vm.awaitState { it.loaded }
             assertEquals((-1..5L).map { monday.plusDays(it) }, ui.week.map { it.date })
             assertEquals(
@@ -164,7 +167,7 @@ class HomeViewModelTest {
         runBlocking {
             val wednesday = monday.plusDays(2)
             val firstDay = MutableStateFlow(DayOfWeek.MONDAY)
-            val vm = HomeViewModel(repo, clock(day = wednesday), firstDay = firstDay)
+            val vm = main.track(HomeViewModel(repo, clock(day = wednesday), firstDay = firstDay))
             collect(vm)
             val before = vm.awaitState { it.loaded }
             assertEquals(monday, before.week[0].date)
@@ -191,7 +194,7 @@ class HomeViewModelTest {
             repo.addCheckin(wednesday.plusDays(1), t, 5)
             repo.setDayMood(monday.plusDays(1), 2)
 
-            val vm = HomeViewModel(repo, clock(day = wednesday), firstDay = flowOf(DayOfWeek.MONDAY))
+            val vm = main.track(HomeViewModel(repo, clock(day = wednesday), firstDay = flowOf(DayOfWeek.MONDAY)))
             val ui = vm.awaitState { it.week.sumOf { day -> day.entryCount } == 4 && it.week[2].moodLevel == 3 }
 
             assertEquals((0..6L).map { monday.plusDays(it) }, ui.week.map { it.date })
@@ -209,10 +212,12 @@ class HomeViewModelTest {
             repo.addCheckin(monday, LocalTime.of(9, 0), 5) // a tie on time: the later id is the latest
             repo.addEntry(monday, LocalTime.of(8, 0), "early")
             val oldest =
-                HomeViewModel(repo, clock(), flowOf(TimelineOrder.OLDEST_FIRST))
+                main
+                    .track(HomeViewModel(repo, clock(), flowOf(TimelineOrder.OLDEST_FIRST)))
                     .awaitState { it.items.size == 3 && it.loaded }
             val newest =
-                HomeViewModel(repo, clock(), flowOf(TimelineOrder.NEWEST_FIRST))
+                main
+                    .track(HomeViewModel(repo, clock(), flowOf(TimelineOrder.NEWEST_FIRST)))
                     .awaitState { it.items.size == 3 && it.loaded }
             assertEquals(listOf("e1", "c1", "c2"), oldest.items.map { it.key })
             assertEquals(oldest.items.reversed(), newest.items)
@@ -229,7 +234,7 @@ class HomeViewModelTest {
             repo.addEntry(monday, LocalTime.of(8, 0), "a")
             repo.addEntry(monday, LocalTime.of(9, 0), "b")
             val order = MutableStateFlow(TimelineOrder.OLDEST_FIRST)
-            val vm = HomeViewModel(repo, clock(), order)
+            val vm = main.track(HomeViewModel(repo, clock(), order))
             collect(vm)
             assertEquals(listOf("e1", "e2"), vm.awaitState { it.items.size == 2 }.items.map { it.key })
             order.value = TimelineOrder.NEWEST_FIRST
@@ -242,7 +247,7 @@ class HomeViewModelTest {
         runBlocking {
             repo.addEntry(monday, LocalTime.of(8, 0), "a")
             val order = MutableSharedFlow<TimelineOrder>()
-            val vm = HomeViewModel(repo, clock(), order)
+            val vm = main.track(HomeViewModel(repo, clock(), order))
             collect(vm)
             delay(300)
             assertFalse(vm.state.value.loaded)
@@ -255,7 +260,7 @@ class HomeViewModelTest {
         runBlocking {
             repo.addCheckin(monday, LocalTime.of(9, 0), 5)
             repo.setDayMood(monday, 2)
-            val vm = HomeViewModel(repo, clock())
+            val vm = main.track(HomeViewModel(repo, clock()))
             val ui = vm.awaitState { it.week.first().moodLevel == 2 }
             assertTrue(ui.week.first().isExplicit)
         }
@@ -266,7 +271,7 @@ class HomeViewModelTest {
             val sunday = monday.plusDays(6)
             val tomorrow = sunday.plusDays(1) // the next Monday: a new week
             repo.addEntry(tomorrow, LocalTime.of(1, 0), "after midnight")
-            val vm = HomeViewModel(repo, clock(day = sunday), firstDay = flowOf(DayOfWeek.MONDAY))
+            val vm = main.track(HomeViewModel(repo, clock(day = sunday), firstDay = flowOf(DayOfWeek.MONDAY)))
             collect(vm)
             val before = vm.awaitState { it.todayDate == sunday }
             assertEquals(monday, before.week.first().date)
@@ -284,7 +289,7 @@ class HomeViewModelTest {
     fun resumingAfterASystemZoneChangeRereadsToday() =
         runBlocking {
             val clock = clock(ZoneOffset.UTC)
-            val vm = HomeViewModel(repo, clock)
+            val vm = main.track(HomeViewModel(repo, clock))
             collect(vm)
             vm.awaitState { it.todayDate == monday }
 
@@ -299,7 +304,7 @@ class HomeViewModelTest {
     fun theTickerDoesNotRunWhenNothingCollectsTheState() =
         runBlocking {
             val clock = clock()
-            val vm = HomeViewModel(repo, clock)
+            val vm = main.track(HomeViewModel(repo, clock))
             val afterConstruction = clock.reads
             advance(72.hours)
             assertEquals(afterConstruction, clock.reads)
@@ -321,7 +326,7 @@ class HomeViewModelTest {
             repo.addEntry(monday, LocalTime.of(8, 0), "first day")
             repo.addCheckin(monday, LocalTime.of(9, 0), 4)
             repo.addEntry(wednesday, LocalTime.of(8, 0), "today")
-            val vm = HomeViewModel(repo, clock(day = wednesday))
+            val vm = main.track(HomeViewModel(repo, clock(day = wednesday)))
             collect(vm)
             val first = vm.awaitState { it.loaded && it.items.size == 1 }
             assertEquals(wednesday, first.selectedDate)
@@ -339,7 +344,7 @@ class HomeViewModelTest {
     fun selectingAFutureDayOrADayOutsideTheWeekIsIgnored() =
         runBlocking {
             val wednesday = monday.plusDays(2)
-            val vm = HomeViewModel(repo, clock(day = wednesday))
+            val vm = main.track(HomeViewModel(repo, clock(day = wednesday)))
             collect(vm)
             vm.awaitState { it.loaded }
             vm.selectDay(monday.plusDays(1))
@@ -357,7 +362,7 @@ class HomeViewModelTest {
     fun theNowPromptShowsOnlyWhenTodayIsSelected() =
         runBlocking {
             val wednesday = monday.plusDays(2)
-            val vm = HomeViewModel(repo, clock(day = wednesday))
+            val vm = main.track(HomeViewModel(repo, clock(day = wednesday)))
             collect(vm)
             assertTrue(vm.awaitState { it.loaded }.showsNowPrompt)
             vm.selectDay(monday)
@@ -370,7 +375,7 @@ class HomeViewModelTest {
     fun atMidnightTodaySelectedFollowsTheNewDay() =
         runBlocking {
             val tuesday = monday.plusDays(1)
-            val vm = HomeViewModel(repo, clock(day = tuesday))
+            val vm = main.track(HomeViewModel(repo, clock(day = tuesday)))
             collect(vm)
             vm.awaitState { it.loaded && it.selectedDate == tuesday }
 
@@ -385,7 +390,7 @@ class HomeViewModelTest {
     fun atMidnightAPastDaySelectedStaysSelected() =
         runBlocking {
             val tuesday = monday.plusDays(1)
-            val vm = HomeViewModel(repo, clock(day = tuesday))
+            val vm = main.track(HomeViewModel(repo, clock(day = tuesday)))
             collect(vm)
             vm.awaitState { it.loaded }
             vm.selectDay(monday)
@@ -403,18 +408,18 @@ class HomeViewModelTest {
         runBlocking {
             val wednesday = monday.plusDays(2)
             val saved = SavedStateHandle()
-            val first = HomeViewModel(repo, clock(day = wednesday), savedState = saved)
+            val first = main.track(HomeViewModel(repo, clock(day = wednesday), savedState = saved))
             val collector = collect(first)
             first.awaitState { it.loaded }
             first.selectDay(monday)
             first.awaitState { it.selectedDate == monday }
             collector.cancel()
 
-            val restored = HomeViewModel(repo, clock(day = wednesday), savedState = saved)
+            val restored = main.track(HomeViewModel(repo, clock(day = wednesday), savedState = saved))
             collect(restored)
             assertEquals(monday, restored.awaitState { it.loaded }.selectedDate)
             // A fresh start, with nothing saved, is on today.
-            val fresh = HomeViewModel(repo, clock(day = wednesday), savedState = SavedStateHandle())
+            val fresh = main.track(HomeViewModel(repo, clock(day = wednesday), savedState = SavedStateHandle()))
             collect(fresh)
             assertEquals(wednesday, fresh.awaitState { it.loaded }.selectedDate)
         }
@@ -423,7 +428,7 @@ class HomeViewModelTest {
     fun checkInUsesOneClockReadingAndNeverWritesTheDayMood() =
         runBlocking {
             val clock = clock()
-            val vm = HomeViewModel(repo, clock)
+            val vm = main.track(HomeViewModel(repo, clock))
             val before = clock.reads
 
             vm.checkIn(5).join()
@@ -451,7 +456,7 @@ class HomeViewModelTest {
                     .setQueryCallback({ sql, _ -> statements += sql }, Runnable::run)
                     .build()
             try {
-                val vm = HomeViewModel(JournalRepository(spyDb), clock())
+                val vm = main.track(HomeViewModel(JournalRepository(spyDb), clock()))
                 statements.clear()
 
                 vm.checkIn(5) { statements += SIGNAL }.join()
@@ -470,7 +475,7 @@ class HomeViewModelTest {
     fun checkInKeepsDateAndTimeFromTheSameInstantJustBeforeMidnight() =
         runBlocking {
             val clock = clock()
-            val vm = HomeViewModel(repo, clock)
+            val vm = main.track(HomeViewModel(repo, clock))
             advance(4.hours - 1.seconds) // 23:59:59
             vm.checkIn(2).join()
             val saved = repo.checkinsFor(monday).first().single()
@@ -481,7 +486,7 @@ class HomeViewModelTest {
     fun tappingWhileTheDayMoodIsExplicitLeavesItUnchanged() =
         runBlocking {
             repo.setDayMood(monday, 2)
-            val vm = HomeViewModel(repo, clock())
+            val vm = main.track(HomeViewModel(repo, clock()))
             collect(vm)
 
             vm.checkIn(5).join()
@@ -498,7 +503,7 @@ class HomeViewModelTest {
     @Test
     fun undoDeletesExactlyTheCheckinAddedByThatTapEvenWhenOthersWereAddedSince() =
         runBlocking {
-            val vm = HomeViewModel(repo, clock())
+            val vm = main.track(HomeViewModel(repo, clock()))
             val ids = mutableListOf<Long>()
             repeat(3) { level ->
                 vm.checkIn(level + 1).join()
@@ -514,7 +519,7 @@ class HomeViewModelTest {
     @Test
     fun theConfirmationHasNoExplicitMoodWhenTheDayMoodIsAutomatic() =
         runBlocking {
-            val vm = HomeViewModel(repo, clock())
+            val vm = main.track(HomeViewModel(repo, clock()))
             vm.checkIn(4).join()
             assertNull(vm.confirmations.first().explicitDayMood)
         }
@@ -522,7 +527,7 @@ class HomeViewModelTest {
     @Test
     fun deletingFromHomeEmitsAnUndoThatRestoresTheEntryAndItsLink() =
         runBlocking {
-            val vm = HomeViewModel(repo, clock())
+            val vm = main.track(HomeViewModel(repo, clock()))
             val entry = repo.addEntry(monday, LocalTime.of(8, 0), "walk")
             val checkin = repo.addCheckin(monday, LocalTime.of(8, 0), 4, entry)
 
@@ -539,7 +544,7 @@ class HomeViewModelTest {
     @Test
     fun undoIsANoOpWhenTheCheckinIsAlreadyGone() =
         runBlocking {
-            val vm = HomeViewModel(repo, clock())
+            val vm = main.track(HomeViewModel(repo, clock()))
             vm.checkIn(4).join()
             val id = vm.confirmations.first().checkinId
             vm.checkIn(3).join()

@@ -6,13 +6,9 @@ import android.os.Parcel
 import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,13 +26,14 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** The per-opening view models of the editor drawer, with the real [EditorViewModel] and a real database. */
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class EditorSessionsTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val dispatcher = UnconfinedTestDispatcher()
+    @get:Rule
+    val main = MainDispatcherRule()
+
     private lateinit var db: AppDatabase
     private lateinit var repo: JournalRepository
     private lateinit var drafts: DraftStore
@@ -45,7 +42,6 @@ class EditorSessionsTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = JournalRepository(db)
@@ -54,12 +50,14 @@ class EditorSessionsTest {
 
     @After
     fun tearDown() {
+        main.stopViewModels()
         db.close()
-        Dispatchers.resetMain()
     }
 
     private fun EditorSessions.open(session: Long): EditorViewModel =
-        obtain(session) { handle: SavedStateHandle -> EditorViewModel(repo, clock, handle, drafts, null, today) }
+        obtain(session) { handle: SavedStateHandle ->
+            main.track(EditorViewModel(repo, clock, handle, drafts, null, today))
+        }
 
     private fun roundTrip(bundle: Bundle): Bundle {
         val parcel = Parcel.obtain()

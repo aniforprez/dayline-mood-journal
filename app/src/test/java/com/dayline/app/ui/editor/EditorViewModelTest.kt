@@ -7,20 +7,18 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.CheckinChoice
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.domain.MoodResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -50,13 +48,12 @@ class EditorViewModelTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val dispatcher = UnconfinedTestDispatcher()
+    @get:Rule
+    val main = MainDispatcherRule()
+
     private lateinit var db: AppDatabase
     private lateinit var repo: JournalRepository
     private lateinit var drafts: DraftStore
-
-    /** The view models a test made, so teardown can stop their coroutines before it resets Main. */
-    private val created = mutableListOf<EditorViewModel>()
 
     private val today = LocalDate.of(2026, 11, 23)
     private val past = LocalDate.of(2026, 11, 20)
@@ -65,7 +62,6 @@ class EditorViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = JournalRepository(db)
@@ -74,18 +70,8 @@ class EditorViewModelTest {
 
     @After
     fun tearDown() {
-        // A view model's own coroutines (the load, the draft prune on IO) may still be finishing on another thread;
-        // they read Dispatchers.Main, so they must be done before it is reset, or the reset races with them.
-        runBlocking {
-            withTimeout(10_000) {
-                created.forEach {
-                    val context = it.viewModelScope.coroutineContext
-                    context.job.cancelAndJoin()
-                }
-            }
-        }
+        main.stopViewModels()
         db.close()
-        Dispatchers.resetMain()
     }
 
     /** A clock a test can move, to model travel, a clock correction or time passing. */
@@ -105,7 +91,7 @@ class EditorViewModelTest {
         handle: SavedStateHandle = SavedStateHandle(),
         useClock: Clock = clock,
         initialText: String = "",
-    ) = EditorViewModel(repo, useClock, handle, drafts, entryId, date, initialText).also { created += it }
+    ) = main.track(EditorViewModel(repo, useClock, handle, drafts, entryId, date, initialText))
 
     private suspend fun EditorViewModel.await(predicate: (EditorUi) -> Boolean): EditorUi =
         withContext(Dispatchers.Default) {
@@ -305,7 +291,7 @@ class EditorViewModelTest {
             val context = vm.viewModelScope.coroutineContext
             context.job.cancel()
             queued.scheduler.advanceUntilIdle()
-            Dispatchers.setMain(dispatcher)
+            Dispatchers.setMain(main.dispatcher)
         }
 
     @Test

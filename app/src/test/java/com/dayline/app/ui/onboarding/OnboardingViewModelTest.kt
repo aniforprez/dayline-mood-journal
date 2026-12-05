@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.settings.SettingsStore
@@ -15,9 +16,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -39,6 +37,9 @@ class OnboardingViewModelTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    @get:Rule
+    val main = MainDispatcherRule()
+
     private lateinit var scope: CoroutineScope
     private lateinit var db: AppDatabase
     private lateinit var repo: JournalRepository
@@ -47,20 +48,19 @@ class OnboardingViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = JournalRepository(db)
         store = SettingsStore(createSettingsDataStore(File(folder.root, "s.preferences_pb"), scope))
-        viewModel = OnboardingViewModel(repo, store)
+        viewModel = main.track(OnboardingViewModel(repo, store))
     }
 
     @After
     fun tearDown() {
+        main.stopViewModels()
         db.close()
         scope.cancel()
-        Dispatchers.resetMain()
     }
 
     private suspend fun onboardingDone() = store.settings().first().onboardingDone

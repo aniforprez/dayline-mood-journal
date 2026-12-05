@@ -3,6 +3,7 @@ package com.dayline.app.ui.common
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.calendar.CalendarViewModel
@@ -13,14 +14,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +41,9 @@ import kotlin.time.Duration.Companion.seconds
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class PeriodRangeQueryTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
     private lateinit var db: AppDatabase
     private lateinit var repo: JournalRepository
     private val queries = CopyOnWriteArrayList<Pair<String, List<Any?>>>()
@@ -51,7 +53,6 @@ class PeriodRangeQueryTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         val context = ApplicationProvider.getApplicationContext<Context>()
         db =
             Room
@@ -64,9 +65,9 @@ class PeriodRangeQueryTest {
 
     @After
     fun tearDown() {
+        main.stopViewModels()
         db.close()
         executor.shutdown()
-        Dispatchers.resetMain()
     }
 
     private suspend fun seed() {
@@ -104,7 +105,7 @@ class PeriodRangeQueryTest {
     fun moodRunsOneRangeQueryPerTableForWeekMonthAndYear() =
         runBlocking {
             seed()
-            val vm = MoodViewModel(repo, clock, DayOfWeek.MONDAY)
+            val vm = main.track(MoodViewModel(repo, clock, DayOfWeek.MONDAY))
             for (granularity in listOf(Granularity.MONTH, Granularity.WEEK, Granularity.YEAR)) {
                 vm.setGranularity(granularity)
                 vm.state.awaitLoaded { it.period.granularity == granularity && it.loaded }
@@ -120,7 +121,7 @@ class PeriodRangeQueryTest {
     fun calendarRunsOneRangeQueryPerTableForWeekMonthAndYear() =
         runBlocking {
             seed()
-            val vm = CalendarViewModel(repo, clock, firstDayOfWeek = DayOfWeek.MONDAY)
+            val vm = main.track(CalendarViewModel(repo, clock, firstDayOfWeek = DayOfWeek.MONDAY))
             for (granularity in listOf(Granularity.MONTH, Granularity.WEEK, Granularity.YEAR)) {
                 vm.setGranularity(granularity)
                 vm.state.awaitLoaded { it.period.granularity == granularity && it.loaded }
@@ -132,7 +133,7 @@ class PeriodRangeQueryTest {
     fun steppingBackRunsOneMoreRangeQueryPerTableForThatPeriodOnly() =
         runBlocking {
             seed()
-            val vm = CalendarViewModel(repo, clock, firstDayOfWeek = DayOfWeek.MONDAY)
+            val vm = main.track(CalendarViewModel(repo, clock, firstDayOfWeek = DayOfWeek.MONDAY))
             vm.state.awaitLoaded { it.loaded }
             vm.previous()
             val october = Periods.previous(periodOf(Granularity.MONTH), DayOfWeek.MONDAY)

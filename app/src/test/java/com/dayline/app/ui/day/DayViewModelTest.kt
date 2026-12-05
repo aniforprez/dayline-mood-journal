@@ -3,6 +3,7 @@ package com.dayline.app.ui.day
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.settings.TimelineOrder
@@ -20,8 +21,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
@@ -30,6 +29,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -43,6 +43,10 @@ import kotlin.time.Duration.Companion.seconds
 @RunWith(RobolectricTestRunner::class)
 class DayViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
+
+    @get:Rule
+    val main = MainDispatcherRule(dispatcher)
+
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
     private lateinit var db: AppDatabase
     private lateinit var repo: JournalRepository
@@ -54,7 +58,6 @@ class DayViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = JournalRepository(db)
@@ -63,12 +66,12 @@ class DayViewModelTest {
     @After
     fun tearDown() {
         scope.cancel()
+        main.stopViewModels()
         db.close()
-        Dispatchers.resetMain()
     }
 
     private fun vm(date: LocalDate = today): DayViewModel {
-        val vm = DayViewModel(repo, date, clock)
+        val vm = main.track(DayViewModel(repo, date, clock))
         scope.launch { vm.state.collect {} }
         return vm
     }
@@ -104,7 +107,7 @@ class DayViewModelTest {
         }
 
     private fun vm(order: Flow<TimelineOrder>): DayViewModel {
-        val vm = DayViewModel(repo, today, clock, order)
+        val vm = main.track(DayViewModel(repo, today, clock, order))
         scope.launch { vm.state.collect {} }
         return vm
     }
@@ -272,7 +275,7 @@ class DayViewModelTest {
     fun aCheckinWithoutAPickedTimeIsAtNowToTheSecond() =
         runBlocking {
             val seconds = Clock.fixed(today.atTime(20, 0, 30).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
-            DayViewModel(repo, today, seconds).addCheckin(4, null).join()
+            main.track(DayViewModel(repo, today, seconds)).addCheckin(4, null).join()
             val checkin = repo.checkinsFor(today).first().single()
             assertEquals(LocalTime.of(20, 0, 30), checkin.time)
         }

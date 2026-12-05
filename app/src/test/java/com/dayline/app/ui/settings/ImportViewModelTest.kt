@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.backup.BackupFiles
 import com.dayline.app.data.backup.ImportResult
@@ -16,13 +17,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,6 +35,10 @@ import kotlin.time.Duration.Companion.seconds
 @RunWith(RobolectricTestRunner::class)
 class ImportViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
+
+    @get:Rule
+    val main = MainDispatcherRule(dispatcher)
+
     private lateinit var db: AppDatabase
     private lateinit var repo: JournalRepository
     private lateinit var files: FakeFiles
@@ -69,7 +73,6 @@ class ImportViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = JournalRepository(db)
@@ -79,12 +82,12 @@ class ImportViewModelTest {
     @After
     fun tearDown() {
         watcher?.cancel()
+        main.stopViewModels()
         db.close()
-        Dispatchers.resetMain()
     }
 
     private fun viewModel(): ImportViewModel {
-        val vm = ImportViewModel(repo, files, dispatcher)
+        val vm = main.track(ImportViewModel(repo, files, dispatcher))
         watcher = CoroutineScope(Dispatchers.Unconfined).launch { vm.state.collect { seen += it } }
         return vm
     }

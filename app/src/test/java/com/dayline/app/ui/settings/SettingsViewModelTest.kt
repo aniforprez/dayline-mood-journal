@@ -2,6 +2,7 @@ package com.dayline.app.ui.settings
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.reminder.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -10,9 +11,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,12 +30,14 @@ class SettingsViewModelTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    @get:Rule
+    val main = MainDispatcherRule()
+
     private lateinit var scope: CoroutineScope
     private lateinit var store: SettingsStore
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         store = SettingsStore(createSettingsDataStore(File(folder.root, "s.preferences_pb"), scope))
     }
@@ -45,12 +45,11 @@ class SettingsViewModelTest {
     @After
     fun tearDown() {
         scope.cancel()
-        Dispatchers.resetMain()
     }
 
     private fun viewModel(sdk: Int = 34): SettingsViewModel {
         val context: Context = ApplicationProvider.getApplicationContext()
-        return SettingsViewModel(store, ReminderScheduler(context, store, Clock.systemUTC()), sdk)
+        return main.track(SettingsViewModel(store, ReminderScheduler(context, store, Clock.systemUTC()), sdk))
     }
 
     private suspend fun SettingsViewModel.await(done: (SettingsUi) -> Boolean): SettingsUi =

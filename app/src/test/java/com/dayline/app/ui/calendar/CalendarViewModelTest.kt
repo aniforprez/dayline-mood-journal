@@ -3,6 +3,7 @@ package com.dayline.app.ui.calendar
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.common.Granularity
@@ -21,8 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
@@ -31,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -58,6 +58,10 @@ class CalendarViewModelTest {
     private val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
 
     private val dispatcher = UnconfinedTestDispatcher()
+
+    @get:Rule
+    val main = MainDispatcherRule(dispatcher)
+
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
 
     /** Today's date moves with the test scheduler's virtual time. */
@@ -74,7 +78,6 @@ class CalendarViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = JournalRepository(db)
@@ -83,12 +86,12 @@ class CalendarViewModelTest {
     @After
     fun tearDown() {
         scope.cancel()
+        main.stopViewModels()
         db.close()
-        Dispatchers.resetMain()
     }
 
     private fun viewModel(firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY) =
-        CalendarViewModel(repo, clock, order, firstDayOfWeek)
+        main.track(CalendarViewModel(repo, clock, order, firstDayOfWeek))
 
     private suspend fun CalendarViewModel.awaitState(predicate: (CalendarUi) -> Boolean): CalendarUi =
         withContext(Dispatchers.Default) {
@@ -351,7 +354,7 @@ class CalendarViewModelTest {
             val on = viewModel().awaitState { it.selectedItems.isNotEmpty() && it.entryCount == 1 }
             assertEquals(listOf("e1", "c1"), on.selectedItems.map { it.key })
 
-            val off = CalendarViewModel(repo, clock, order, DayOfWeek.MONDAY, showCheckins = false)
+            val off = main.track(CalendarViewModel(repo, clock, order, DayOfWeek.MONDAY, showCheckins = false))
             assertEquals(listOf("e1"), off.awaitState { it.selectedItems.isNotEmpty() }.selectedItems.map { it.key })
         }
 
@@ -393,7 +396,7 @@ class CalendarViewModelTest {
     fun todayMovesOnAtMidnight() =
         runBlocking {
             val testClock = TestClock(dispatcher.scheduler, Instant.parse("2026-11-23T20:00:00Z"))
-            val vm = CalendarViewModel(repo, testClock, order, DayOfWeek.MONDAY)
+            val vm = main.track(CalendarViewModel(repo, testClock, order, DayOfWeek.MONDAY))
             val job = scope.launch { vm.state.collect {} }
             assertEquals(today, vm.awaitState { it.loaded }.today)
 

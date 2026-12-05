@@ -3,6 +3,7 @@ package com.dayline.app.ui.mood
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.common.Granularity
@@ -17,8 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
@@ -27,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -51,6 +51,10 @@ class MoodViewModelTest {
     private val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
 
     private val dispatcher = UnconfinedTestDispatcher()
+
+    @get:Rule
+    val main = MainDispatcherRule(dispatcher)
+
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
 
     /** Today's date moves with the test scheduler's virtual time. */
@@ -67,7 +71,6 @@ class MoodViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repo = JournalRepository(db)
@@ -76,11 +79,12 @@ class MoodViewModelTest {
     @After
     fun tearDown() {
         scope.cancel()
+        main.stopViewModels()
         db.close()
-        Dispatchers.resetMain()
     }
 
-    private fun viewModel(firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY) = MoodViewModel(repo, clock, firstDayOfWeek)
+    private fun viewModel(firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY) =
+        main.track(MoodViewModel(repo, clock, firstDayOfWeek))
 
     private suspend fun MoodViewModel.awaitState(predicate: (MoodUi) -> Boolean): MoodUi =
         withContext(Dispatchers.Default) {
@@ -251,7 +255,7 @@ class MoodViewModelTest {
     fun todayMovesOnAtMidnight() =
         runBlocking {
             val testClock = TestClock(dispatcher.scheduler, Instant.parse("2026-11-23T20:00:00Z"))
-            val vm = MoodViewModel(repo, testClock, DayOfWeek.MONDAY)
+            val vm = main.track(MoodViewModel(repo, testClock, DayOfWeek.MONDAY))
             val job = scope.launch { vm.state.collect {} }
             assertEquals(today, vm.awaitState { it.loaded }.today)
 

@@ -1,9 +1,9 @@
 package com.dayline.app.ui.search
 
 import androidx.lifecycle.SavedStateHandle
+import com.dayline.app.MainDispatcherRule
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.SearchResult
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -12,15 +12,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -46,16 +43,9 @@ class SearchViewModelTest {
         }
     }
 
-    @Before
-    fun setUp() {
-        // runTest picks up this dispatcher's scheduler, so viewModelScope and the test share virtual time.
-        Dispatchers.setMain(StandardTestDispatcher())
-    }
-
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
+    // runTest picks up this dispatcher's scheduler, so viewModelScope and the test share virtual time.
+    @get:Rule
+    val main = MainDispatcherRule(StandardTestDispatcher())
 
     private fun result(
         id: Long,
@@ -67,7 +57,7 @@ class SearchViewModelTest {
     )
 
     private fun TestScope.newViewModel(handle: SavedStateHandle = SavedStateHandle()): SearchViewModel {
-        val vm = SearchViewModel(fakeSearch, handle)
+        val vm = main.track(SearchViewModel(fakeSearch, handle))
         backgroundScope.launch { vm.state.collect {} }
         runCurrent() // the screen is showing before anything is typed
         return vm
@@ -124,7 +114,7 @@ class SearchViewModelTest {
             answers["ab"] = listOf(result(2, "from ab"))
             delays["a"] = 1_000
             val seen = mutableListOf<List<String>>()
-            val vm = SearchViewModel(fakeSearch, SavedStateHandle())
+            val vm = main.track(SearchViewModel(fakeSearch, SavedStateHandle()))
             backgroundScope.launch { vm.state.collect { state -> seen += state.texts() } }
             runCurrent()
 
@@ -192,7 +182,7 @@ class SearchViewModelTest {
     @Test
     fun theTypedQueryIsInTheFieldsStateAtOnceWithNothingRunning() {
         val handle = SavedStateHandle()
-        val vm = SearchViewModel(fakeSearch, handle)
+        val vm = main.track(SearchViewModel(fakeSearch, handle))
         assertEquals("", vm.query)
         vm.setQuery("r")
         vm.setQuery("ri")
@@ -203,7 +193,8 @@ class SearchViewModelTest {
 
     @Test
     fun theFieldsStateStartsFromTheSavedQuery() {
-        val vm = SearchViewModel(fakeSearch, SavedStateHandle(mapOf(SearchViewModel.QUERY_KEY to "moved")))
+        val vm =
+            main.track(SearchViewModel(fakeSearch, SavedStateHandle(mapOf(SearchViewModel.QUERY_KEY to "moved"))))
         assertEquals("moved", vm.query)
     }
 
@@ -211,7 +202,7 @@ class SearchViewModelTest {
     fun resultsAreStillThereWhenTheScreenComesBackAfterTheUpstreamStopped() =
         runTest {
             answers["moved"] = listOf(result(1, "Moved house"))
-            val vm = SearchViewModel(fakeSearch, SavedStateHandle())
+            val vm = main.track(SearchViewModel(fakeSearch, SavedStateHandle()))
             val first = launch { vm.state.collect {} }
             runCurrent()
             vm.setQuery("moved")
