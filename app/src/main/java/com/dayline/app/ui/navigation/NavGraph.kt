@@ -1,6 +1,7 @@
 package com.dayline.app.ui.navigation
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -146,7 +148,12 @@ fun NavGraph(
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
-    val showBar = showsBottomBar(currentDestination?.route)
+    // Tabs show their navigation as the notched bottom bar, or as a rail in the wide layout; it is the same
+    // navigation on the same destinations.
+    val appLayout = rememberAppLayout()
+    val showNavigation = showsBottomBar(currentDestination?.route)
+    val showBar = showNavigation && !appLayout.wide
+    val showRail = showNavigation && appLayout.wide
 
     // The day selected on the Calendar tab, and the past day shown on Home (null on today), which the + button opens
     // the editor for while that tab is shown.
@@ -193,110 +200,130 @@ fun NavGraph(
         if (from.isResumed() && drawer.open == null) drawer.openNew(date)
     }
 
-    FaceFlightHost(modifier) {
-        EditorDrawerHost(
-            drawer = drawer,
-            editor = editor,
-            sessions = sessions,
-        ) {
-            Scaffold(
-                bottomBar = {
-                    if (showBar) {
-                        NotchedBottomBar(
-                            labels = topLevelDestinations.map { stringResource(it.labelRes) },
-                            startTabs = { showAllLabels ->
-                                topLevelDestinations.take(2).forEach {
-                                    Tab(it, currentDestination, navController, showAllLabels)
-                                }
-                            },
-                            endTabs = { showAllLabels ->
-                                topLevelDestinations.drop(2).forEach {
-                                    Tab(it, currentDestination, navController, showAllLabels)
-                                }
-                            },
-                        )
-                    }
-                },
-            ) { innerPadding ->
-                val layoutDirection = LocalLayoutDirection.current
-                val animationsEnabled = rememberAnimationsEnabled()
-                // On a tab the content draws under the bar, so the notch around the + button shows it and not the
-                // plain page: the host takes everything but the bottom padding, which each tab screen gets through
-                // LocalBottomBarPadding and adds to its own bottom content padding. Elsewhere the content stops
-                // above the bar (or there is none), as before.
-                val hostPadding = hostPadding(showBar, innerPadding, layoutDirection)
-                val barPadding = if (showBar) innerPadding.calculateBottomPadding() else 0.dp
-                CompositionLocalProvider(LocalBottomBarPadding provides barPadding) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = if (startOnboarding) Routes.ONBOARDING else Routes.HOME,
-                        // consumeWindowInsets: the padding above already covers the system bars, so the Day screen
-                        // (which handles the keyboard with imePadding) must not add it again.
-                        enterTransition = { pageEnter(pop = false, animate = animationsEnabled()) },
-                        exitTransition = { pageExit(pop = false, animate = animationsEnabled()) },
-                        popEnterTransition = { pageEnter(pop = true, animate = animationsEnabled()) },
-                        popExitTransition = { pageExit(pop = true, animate = animationsEnabled()) },
-                        // A Back swipe moves like a Back press; the defaults would scale.
-                        predictivePopEnterTransition = { pageEnter(pop = true, animate = animationsEnabled()) },
-                        predictivePopExitTransition = { pageExit(pop = true, animate = animationsEnabled()) },
-                        modifier =
-                            Modifier
-                                .padding(hostPadding)
-                                .consumeWindowInsets(innerPadding),
-                    ) {
-                        composable(Routes.HOME) { entry ->
-                            home(
-                                { homeSelected = it },
-                                { openEntry(entry, it) },
-                                { open(entry, Routes.SEARCH) },
-                            )
-                        }
-                        composable(Routes.CALENDAR) { entry ->
-                            calendar(
-                                { open(entry, Routes.day(it)) },
-                                { openEntry(entry, it) },
-                                { openNew(entry, it) },
-                                { calendarSelected = it },
-                            )
-                        }
-                        composable(Routes.MOOD) { entry -> mood { open(entry, Routes.day(it)) } }
-                        composable(Routes.SETTINGS) { settings() }
-                        composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
-                            // A malformed or future date falls back to today instead of crashing.
-                            val date =
-                                parseDateArgument(entry.arguments?.getString(Routes.ARG_DATE), LocalDate.now(clock))
-                            day(date, { close(entry) }, { openEntry(entry, it) }, { openNew(entry, it) })
-                        }
-                        composable(Routes.SEARCH) { entry ->
-                            search({ close(entry) }, { open(entry, Routes.day(it)) })
-                        }
-                        // A placeholder; a later task replaces it.
-                        composable(Routes.LOCK) { EmptyScreen() }
-                        composable(Routes.ONBOARDING) { onboarding { navController.leaveOnboarding() } }
-                    }
+    // The + button of the bar and of the rail: the editor for the day the tab has selected, else today.
+    fun newEntry() {
+        navController.currentBackStackEntry?.let {
+            val date =
+                when (it.destination.route) {
+                    Routes.CALENDAR -> calendarSelected
+                    Routes.HOME -> homeSelected
+                    else -> null
                 }
-            }
-            if (showBar) {
-                // Drawn over the whole screen, not inside the bar, so the part of the button above the bar stays
-                // tappable.
-                NewEntryButton(
-                    onClick = {
-                        navController.currentBackStackEntry?.let {
-                            val date =
-                                when (it.destination.route) {
-                                    Routes.CALENDAR -> calendarSelected
-                                    Routes.HOME -> homeSelected
-                                    else -> null
-                                }
-                            openNew(it, date ?: LocalDate.now(clock))
+            openNew(it, date ?: LocalDate.now(clock))
+        }
+    }
+
+    CompositionLocalProvider(LocalAppLayout provides appLayout) {
+        FaceFlightHost(modifier) {
+            EditorDrawerHost(
+                drawer = drawer,
+                editor = editor,
+                sessions = sessions,
+            ) {
+                Scaffold(
+                    bottomBar = {
+                        if (showBar) {
+                            NotchedBottomBar(
+                                modifier = Modifier.testTag("bottomBar"),
+                                labels = topLevelDestinations.map { stringResource(it.labelRes) },
+                                startTabs = { showAllLabels ->
+                                    topLevelDestinations.take(2).forEach {
+                                        Tab(it, currentDestination, navController, showAllLabels)
+                                    }
+                                },
+                                endTabs = { showAllLabels ->
+                                    topLevelDestinations.drop(2).forEach {
+                                        Tab(it, currentDestination, navController, showAllLabels)
+                                    }
+                                },
+                            )
                         }
                     },
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-                            .padding(bottom = BottomBarMetrics.BUTTON_BOTTOM_OFFSET),
-                )
+                ) { innerPadding ->
+                    val layoutDirection = LocalLayoutDirection.current
+                    val animationsEnabled = rememberAnimationsEnabled()
+                    // On a tab the content draws under the bar, so the notch around the + button shows it and not the
+                    // plain page: the host takes everything but the bottom padding, which each tab screen gets through
+                    // LocalBottomBarPadding and adds to its own bottom content padding. Elsewhere the content stops
+                    // above the bar (or there is none), as before. Beside the rail (no bar) nothing is reserved at the
+                    // bottom, and the host starts where the rail ends.
+                    val hostPadding = hostPadding(showBar, showRail, innerPadding, layoutDirection)
+                    val barPadding = if (showBar) innerPadding.calculateBottomPadding() else 0.dp
+                    // The same Row in both layouts, with the host after the rail's `if`, so the host keeps its place in
+                    // the composition (and its back stack, saved state and animations) when the layout changes.
+                    Row(Modifier.fillMaxSize()) {
+                        if (showRail) {
+                            AppNavigationRail(onNewEntry = ::newEntry) {
+                                topLevelDestinations.forEach { RailTabFor(it, currentDestination, navController) }
+                            }
+                        }
+                        CompositionLocalProvider(LocalBottomBarPadding provides barPadding) {
+                            NavHost(
+                                navController = navController,
+                                startDestination = if (startOnboarding) Routes.ONBOARDING else Routes.HOME,
+                                // consumeWindowInsets: the padding above already covers the system bars, so the Day
+                                // screen (which handles the keyboard with imePadding) must not add it again.
+                                enterTransition = { pageEnter(pop = false, animate = animationsEnabled()) },
+                                exitTransition = { pageExit(pop = false, animate = animationsEnabled()) },
+                                popEnterTransition = { pageEnter(pop = true, animate = animationsEnabled()) },
+                                popExitTransition = { pageExit(pop = true, animate = animationsEnabled()) },
+                                // A Back swipe moves like a Back press; the defaults would scale.
+                                predictivePopEnterTransition = { pageEnter(pop = true, animate = animationsEnabled()) },
+                                predictivePopExitTransition = { pageExit(pop = true, animate = animationsEnabled()) },
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .padding(hostPadding)
+                                        .consumeWindowInsets(innerPadding),
+                            ) {
+                                composable(Routes.HOME) { entry ->
+                                    home(
+                                        { homeSelected = it },
+                                        { openEntry(entry, it) },
+                                        { open(entry, Routes.SEARCH) },
+                                    )
+                                }
+                                composable(Routes.CALENDAR) { entry ->
+                                    calendar(
+                                        { open(entry, Routes.day(it)) },
+                                        { openEntry(entry, it) },
+                                        { openNew(entry, it) },
+                                        { calendarSelected = it },
+                                    )
+                                }
+                                composable(Routes.MOOD) { entry -> mood { open(entry, Routes.day(it)) } }
+                                composable(Routes.SETTINGS) { settings() }
+                                composable(Routes.DAY_PATTERN, arguments = dateArguments) { entry ->
+                                    // A malformed or future date falls back to today instead of crashing.
+                                    val date =
+                                        parseDateArgument(
+                                            entry.arguments?.getString(Routes.ARG_DATE),
+                                            LocalDate.now(clock),
+                                        )
+                                    day(date, { close(entry) }, { openEntry(entry, it) }, { openNew(entry, it) })
+                                }
+                                composable(Routes.SEARCH) { entry ->
+                                    search({ close(entry) }, { open(entry, Routes.day(it)) })
+                                }
+                                // A placeholder; a later task replaces it.
+                                composable(Routes.LOCK) { EmptyScreen() }
+                                composable(Routes.ONBOARDING) { onboarding { navController.leaveOnboarding() } }
+                            }
+                        }
+                    }
+                }
+                if (showBar) {
+                    // Drawn over the whole screen, not inside the bar, so the part of the button above the bar stays
+                    // tappable.
+                    NewEntryButton(
+                        onClick = ::newEntry,
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                                .padding(bottom = BottomBarMetrics.BUTTON_BOTTOM_OFFSET),
+                    )
+                }
             }
         }
     }
@@ -318,6 +345,20 @@ private fun RowScope.Tab(
         icon = destination.icon,
         selected = currentDestination?.hierarchy?.any { it.route == destination.route } == true,
         showAllLabels = showAllLabels,
+        onClick = { navController.openTab(destination.route) },
+    )
+}
+
+@Composable
+private fun RailTabFor(
+    destination: TopLevelDestination,
+    currentDestination: NavDestination?,
+    navController: NavHostController,
+) {
+    RailTab(
+        label = stringResource(destination.labelRes),
+        icon = destination.icon,
+        selected = currentDestination?.hierarchy?.any { it.route == destination.route } == true,
         onClick = { navController.openTab(destination.route) },
     )
 }

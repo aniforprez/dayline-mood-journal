@@ -19,25 +19,31 @@ import androidx.compose.ui.unit.dp
 val LocalBottomBarPadding = compositionLocalOf { 0.dp }
 
 /**
- * The padding of the NavHost: all of the Scaffold's [inner] padding, except on a tab ([showBar]) where the bottom
- * is left out, because the tab's content draws under the bar.
+ * The padding of the NavHost: all of the Scaffold's [inner] padding, except on a tab with the bottom bar ([showBar])
+ * where the bottom is left out, because the tab's content draws under the bar, and beside the rail ([showRail])
+ * where the start is left out, because the rail takes the start insets itself.
  */
 internal fun hostPadding(
     showBar: Boolean,
+    showRail: Boolean,
     inner: PaddingValues,
     direction: LayoutDirection,
 ): PaddingValues =
-    if (showBar) {
-        PaddingValues(
-            start = inner.calculateStartPadding(direction),
-            top = inner.calculateTopPadding(),
-            end = inner.calculateEndPadding(direction),
-        )
-    } else {
-        inner
-    }
+    PaddingValues(
+        start = if (showRail) 0.dp else inner.calculateStartPadding(direction),
+        top = inner.calculateTopPadding(),
+        end = inner.calculateEndPadding(direction),
+        bottom = if (showBar) 0.dp else inner.calculateBottomPadding(),
+    )
 
-/** The space under a tab's last item: [margin], the button's rise above the bar, and the bar itself. */
+/**
+ * The space under a tab's last item: [margin], and with the bottom bar the button's rise above the bar and the bar
+ * itself. In the wide layout there is no bar and no button over the content, only [margin].
+ */
 @Composable
 internal fun tabBottomPadding(margin: Dp): Dp =
-    margin + BottomBarMetrics.BUTTON_PROTRUSION + LocalBottomBarPadding.current
+    if (LocalAppLayout.current.wide) {
+        margin
+    } else {
+        margin + BottomBarMetrics.BUTTON_PROTRUSION + LocalBottomBarPadding.current
+    }
