@@ -1231,6 +1231,12 @@ Added 2026-12-06 at the user's request. Mockup: `.superpowers/mockups/polish-tas
 - Tests: long press opens the drawer with the right title/state; picking a face sets the day mood and the strip/Home show it; Use check-ins clears it; future-day long press shows the toast and no drawer; TalkBack action; the face buttons' indication is bounded to a circle (check via a shared component's test or semantics/bounds as practical).
 - Commit `feat: set a day's mood from the week strip, and round press highlights on mood faces`.
 
+**19c: the editor suggests only free check-ins (added 2026-12-06 at the user's request).**
+- The editor's mood choices list only the day's check-ins that aren't tied to any entry. A check-in already linked to another entry is never offered (no more "· moves from another entry" chips, and no moving a check-in from one entry to another). The entry's own linked mood still shows through 19a's Clear row; after Clear, the cleared check-in isn't offered either (it will be deleted on save).
+- Remove what becomes unused: the "moves from another entry" string(s), the `linkedElsewhere` flag and the move-on-attach path, unless something else still needs them (say so if it does).
+- Tests: a day with a check-in linked to entry A — editing entry B doesn't offer it; free check-ins are offered; attaching a free one links it; existing editor tests updated where they relied on moving.
+- Commit `feat: the editor offers only check-ins not tied to another entry`.
+
 ---
 
 ## Before the first Play Store release
