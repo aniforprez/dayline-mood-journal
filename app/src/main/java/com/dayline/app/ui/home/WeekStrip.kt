@@ -1,7 +1,8 @@
 package com.dayline.app.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,20 +26,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +79,8 @@ private val FaceSize = 26.dp
 /**
  * The current week: weekday letter, mood face and entry pips for each day up to [today]. The days after it are
  * plain cells that cannot be tapped. The [selected] day is highlighted (tinted with its mood when it has one); a tap
- * on a day calls [onDayClick] to select it. Today's weekday letter stays bold. The plan fixes the plain List
+ * on a day calls [onDayClick] to select it, a long press (or TalkBack's "Set day mood") [onDayLongClick], also for a
+ * future day, which the caller answers with a message. Today's weekday letter stays bold. The plan fixes the plain List
  * signature; Kotlin 2's strong skipping already treats it as stable.
  */
 @Suppress("UnstableCollections")
@@ -84,6 +91,7 @@ fun WeekStrip(
     selected: LocalDate,
     onDayClick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
+    onDayLongClick: (LocalDate) -> Unit = {},
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
@@ -132,6 +140,7 @@ fun WeekStrip(
                     description =
                         if (isToday) stringResource(R.string.strip_today_prefix, description) else description,
                     onClick = { onDayClick(day.date) },
+                    onLongClick = { onDayLongClick(day.date) },
                     modifier = Modifier.width(metrics.cellWidth),
                     isFuture = day.isFuture,
                     isSelected = isSelected,
@@ -171,6 +180,7 @@ internal fun stripMetrics(
         }
     }
 
+@Suppress("LongParameterList") // One cell's look and its two gestures.
 @Composable
 private fun DayCell(
     weekday: String,
@@ -180,21 +190,27 @@ private fun DayCell(
     moodTint: Color?,
     description: String,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     isFuture: Boolean = false,
     isSelected: Boolean = false,
 ) {
     // The whole cell is the tap target; only the painted highlight (and its ripple) is inset from the cell edges.
-    // A future day is not a target at all: no click action, so TalkBack does not offer it as a button.
+    // A tap selects the day; a long press sets its mood (TalkBack: the "Set day mood" action). A future day is not a
+    // button: no click action, so TalkBack does not offer it; only its long press is heard, to say why it does nothing.
     val interactionSource = remember { MutableInteractionSource() }
+    val setMoodLabel = stringResource(R.string.strip_set_day_mood)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
     val tappable =
         if (isFuture) {
-            Modifier
+            Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { currentOnLongClick() }) }
         } else {
-            Modifier.clickable(
+            Modifier.combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
+                onLongClickLabel = setMoodLabel,
+                onLongClick = onLongClick,
                 onClick = onClick,
             )
         }
@@ -206,7 +222,16 @@ private fun DayCell(
                 .then(tappable)
                 .semantics {
                     contentDescription = description
-                    if (!isFuture) selected = isSelected
+                    if (!isFuture) {
+                        selected = isSelected
+                        customActions =
+                            listOf(
+                                CustomAccessibilityAction(setMoodLabel) {
+                                    onLongClick()
+                                    true
+                                },
+                            )
+                    }
                 },
     ) {
         // The selected day's cell is tinted with the day's mood when it has one, else the primary container; the text

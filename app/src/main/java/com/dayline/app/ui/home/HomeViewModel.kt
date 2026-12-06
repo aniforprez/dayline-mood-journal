@@ -92,6 +92,7 @@ data class CheckInConfirmation(
     val explicitDayMood: Int? = null,
 )
 
+@Suppress("TooManyFunctions") // Selection, check-in, day mood, delete/undo/dismiss: one small function each.
 class HomeViewModel(
     private val repository: JournalRepository,
     private val clock: Clock,
@@ -167,6 +168,15 @@ class HomeViewModel(
             val explicit = repository.dayMood(now.toLocalDate()).first()?.level
             confirmationChannel.send(CheckInConfirmation(id, level, time, explicit))
         }
+
+    /** Sets [date]'s mood by hand; it wins over the day's check-ins. */
+    fun setDayMood(
+        date: LocalDate,
+        level: Int,
+    ): Job = viewModelScope.launch { repository.setDayMood(date, level) }
+
+    /** Goes back to the day's mood following its check-ins. */
+    fun clearDayMood(date: LocalDate): Job = viewModelScope.launch { repository.clearDayMood(date) }
 
     /** Deletes the check-in with [id] only; does nothing if it is already gone. */
     fun undoCheckIn(id: Long): Job = viewModelScope.launch { repository.deleteCheckinById(id) }

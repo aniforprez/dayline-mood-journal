@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -172,6 +173,15 @@ class HomeTwoPaneTest {
         assertTrue("strip is shown whole: $strip in $side", strip.bottom <= side.bottom && header.top >= side.top)
         rule.onNodeWithText("Morning walk").assertIsDisplayed()
         assertTrue("the entry is in the right pane", bounds(rule.onNodeWithText("Morning walk")).left >= day.left)
+    }
+
+    @Test
+    fun aLongPressOnADayInTheSidePaneOpensTheDayMoodDrawer() {
+        show()
+        rule.onAllNodesWithTag("weekDay")[1].performTouchInput { longClick() }
+        rule.onNodeWithTag("quickMoodSheet").assertIsDisplayed()
+        rule.onNodeWithText("Tuesday, 24 November").assertIsDisplayed()
+        assertTrue("a long press must not select the day", selections.isEmpty())
     }
 
     @Test

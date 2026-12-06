@@ -2,12 +2,10 @@ package com.dayline.app.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -28,9 +25,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dayline.app.R
 import com.dayline.app.ui.day.TimelineGutter
@@ -38,13 +32,12 @@ import com.dayline.app.ui.day.TimelineLineCenter
 import com.dayline.app.ui.day.TimelinePosition
 import com.dayline.app.ui.day.timelineLine
 import com.dayline.app.ui.day.timelineLineColor
-import com.dayline.app.ui.mood.MoodFace
+import com.dayline.app.ui.mood.MoodFaceButton
 import com.dayline.app.ui.mood.MoodLevel
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.theme.DaylineType
 import com.dayline.app.ui.theme.Spacing
 
-private val MinTouchTarget = 48.dp
 private val RingSize = 14.dp
 private val RingStroke = 2.dp
 private val PromptTopGap = Spacing.Xs
@@ -124,24 +117,18 @@ private fun MoodButton(
     val description = stringResource(R.string.home_check_in_as, stringResource(mood.nameRes))
     val flights = LocalFaceFlights.current
     var disc by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    Box(
-        modifier =
-            modifier
-                .heightIn(min = MinTouchTarget)
-                .clickable(role = Role.Button) {
-                    // The flight starts from where this face is, once the check-in is written.
-                    disc?.takeIf { it.isAttached }?.let { flights?.faceTapped(mood.level, it.boundsInRoot()) }
-                    onClick()
-                }.semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        // Fixed size: a larger font setting must not push five faces past the width of the border. The row already
-        // says the mood, so the face is hidden from screen readers.
-        MoodFace(
-            mood.level,
-            FaceSize,
-            Modifier.testTag("nowFace${mood.level}").onGloballyPositioned { disc = it },
-            decorative = true,
-        )
-    }
+    // Fixed size: a larger font setting must not push five faces past the width of the border. The press highlight is
+    // a circle round the face, not the whole cell.
+    MoodFaceButton(
+        level = mood.level,
+        faceSize = FaceSize,
+        description = description,
+        onClick = {
+            // The flight starts from where this face is, once the check-in is written.
+            disc?.takeIf { it.isAttached }?.let { flights?.faceTapped(mood.level, it.boundsInRoot()) }
+            onClick()
+        },
+        modifier = modifier,
+        faceModifier = Modifier.testTag("nowFace${mood.level}").onGloballyPositioned { disc = it },
+    )
 }

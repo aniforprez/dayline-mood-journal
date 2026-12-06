@@ -1,5 +1,6 @@
 package com.dayline.app.ui.home
 
+import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +70,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
+import com.dayline.app.domain.DayOverview
 import com.dayline.app.services
 import com.dayline.app.ui.calendar.firstDay
 import com.dayline.app.ui.common.CenteredRemainder
@@ -162,6 +164,8 @@ fun HomeRoute(
         onDismissDelete = { viewModel.dismissDelete(it) },
         onSearch = onOpenSearch,
         modifier = modifier,
+        onSetDayMood = { date, level -> viewModel.setDayMood(date, level) },
+        onClearDayMood = { viewModel.clearDayMood(it) },
     )
 }
 
@@ -207,9 +211,13 @@ fun HomeContent(
     onDismissDelete: (DeletedItem) -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
+    onSetDayMood: (LocalDate, Int) -> Unit = { _, _ -> },
+    onClearDayMood: (LocalDate) -> Unit = {},
+    onFutureDayLongPress: (() -> Unit)? = null,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val timeFormat = rememberTimeFormatter()
+    val onDayLongClick = rememberDayMoodDrawer(state.week, onSetDayMood, onClearDayMood, onFutureDayLongPress)
     ConfirmationSnackbars(confirmations, snackbarHostState, timeFormat, onUndo)
     DeletionSnackbars(pendingDeletions, snackbarHostState, onUndoDelete, onDismissDelete)
 
@@ -226,7 +234,7 @@ fun HomeContent(
                 headerHeight <= with(LocalDensity.current) { (maxHeight * FIXED_HEADER_MAX_SHARE).roundToPx() }
         // Given the day it is drawn for: in the list, each day's page has its own header.
         val header: @Composable (HomeUi) -> Unit = { day ->
-            HomeHeader(day, onSelectDay, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
+            HomeHeader(day, onSelectDay, onDayLongClick, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
         }
         if (state.loaded) {
             DayPager(state, onSelectDay, pinHeader, header, Modifier.fillMaxSize(), split) { day ->
@@ -348,6 +356,7 @@ private fun EmptyHome(
 private fun HomeHeader(
     state: HomeUi,
     onSelectDay: (LocalDate) -> Unit,
+    onDayLongClick: (LocalDate) -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -373,7 +382,44 @@ private fun HomeHeader(
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.home_search))
             }
         }
-        WeekStrip(state.week, state.todayDate, state.selectedDate, onSelectDay)
+        WeekStrip(state.week, state.todayDate, state.selectedDate, onSelectDay, onDayLongClick = onDayLongClick)
+    }
+}
+
+/**
+ * Shows the day-mood drawer for the day last long-pressed in the strip (kept across rotation), and returns the strip's
+ * long-press handler: a day up to today opens the drawer; a future day says so with [onFutureDayLongPress] (a toast
+ * when null) and nothing else. The drawer reads the day from [week], so it follows the database while it is open.
+ */
+@Suppress("UnstableCollections")
+@Composable
+private fun rememberDayMoodDrawer(
+    week: List<DayOverview>,
+    onSetDayMood: (LocalDate, Int) -> Unit,
+    onClearDayMood: (LocalDate) -> Unit,
+    onFutureDayLongPress: (() -> Unit)?,
+): (LocalDate) -> Unit {
+    var openDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    val context = LocalContext.current
+    val futureMessage = stringResource(R.string.strip_future_day_mood)
+    val futureHandler = onFutureDayLongPress ?: { Toast.makeText(context, futureMessage, Toast.LENGTH_SHORT).show() }
+    val day = week.firstOrNull { it.date.toEpochDay() == openDay && !it.isFuture }
+    if (day != null) {
+        DayMoodDrawer(
+            day = day,
+            onMood = {
+                onSetDayMood(day.date, it)
+                openDay = null
+            },
+            onUseCheckins = {
+                onClearDayMood(day.date)
+                openDay = null
+            },
+            onDismiss = { openDay = null },
+        )
+    }
+    return { date ->
+        if (week.firstOrNull { it.date == date }?.isFuture == false) openDay = date.toEpochDay() else futureHandler()
     }
 }
 

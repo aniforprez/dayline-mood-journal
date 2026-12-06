@@ -14,6 +14,8 @@ data class DayOverview(
     val isExplicit: Boolean,
     /** After today: nothing to show, and nothing to open. */
     val isFuture: Boolean = false,
+    /** What the day's check-ins alone say (their latest), even when the user set the day mood. */
+    val checkinMood: Int? = null,
 )
 
 object DayOverviewBuilder {
@@ -32,6 +34,7 @@ object DayOverviewBuilder {
             entryCount = entries.size,
             moodLevel = MoodResolver.resolveDayMood(checkins, dayMood),
             isExplicit = dayMood != null,
+            checkinMood = MoodResolver.resolveDayMood(checkins, null),
         )
     }
 }
