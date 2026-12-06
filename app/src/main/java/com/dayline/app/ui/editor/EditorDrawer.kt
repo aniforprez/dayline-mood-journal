@@ -33,8 +33,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import com.dayline.app.R
 import com.dayline.app.ui.common.Motion
+import com.dayline.app.ui.navigation.LocalAppLayout
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -120,11 +122,17 @@ private fun Sheet(
             onClose = close,
             initialText = open.initialText,
         )
+    val short = LocalAppLayout.current.heightCompact
+    val bottomAndSides = WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
     ModalBottomSheet(
         onDismissRequest = { state.close() },
         modifier = modifier,
         sheetState = sheetState,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
+        // A phone on its side uses its whole width (the short editor needs it); the sheet's usual cap is for tablets.
+        sheetMaxWidth = if (short) Dp.Infinity else BottomSheetDefaults.SheetMaxWidth,
+        // No handle on a phone on its side: its 48 dp are too much of the little height there is (the scrim, Back and
+        // the editor's own Back button still close it).
+        dragHandle = if (short) null else ({ BottomSheetDefaults.DragHandle() }),
         contentWindowInsets = { WindowInsets(0) },
     ) {
         // Above the keyboard and the system bars, with the sheet itself running to the screen's edge.
@@ -133,8 +141,9 @@ private fun Sheet(
                 .testTag("drawerSheet")
                 .fillMaxHeight()
                 .windowInsetsPadding(
+                    // Without the handle, the content itself clears the status bar.
                     WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                        if (short) WindowInsetsSides.Vertical + WindowInsetsSides.Horizontal else bottomAndSides,
                     ),
                 )
                 // A pane of its own for a screen reader: announced when it appears, and read as one group.

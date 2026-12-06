@@ -1,6 +1,7 @@
 package com.dayline.app.ui.editor
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,10 +9,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -58,6 +61,7 @@ import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
 import com.dayline.app.ui.mood.MoodLevels
+import com.dayline.app.ui.navigation.LocalAppLayout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.time.Clock
@@ -69,6 +73,9 @@ import java.time.format.FormatStyle
 
 private val MinTouchTarget = 48.dp
 private val ScreenPadding = 16.dp
+
+/** The column of mood chips and faces beside the text box in the short layout. */
+private val ShortSideColumnWidth = 280.dp
 
 /** What the editor can do. */
 class EditorActions(
@@ -174,13 +181,19 @@ fun EditorContent(
     // While saving, back is swallowed: the screen closes by itself when the save is done.
     BackHandler(enabled = unsaved || ui.saving, onBack = leave)
 
+    // A phone on its side has no height to spare: the editor then has its own short layout.
+    val short = LocalAppLayout.current.heightCompact
     Column(modifier.fillMaxSize()) {
-        EditorTopBar(ui.isNew, onBack = leave)
         val body = Modifier.weight(1f)
-        when (ui.status) {
-            EditorStatus.LOADING -> Box(body)
-            EditorStatus.NOT_FOUND -> NotFound(actions.onClose, body)
-            EditorStatus.READY -> Form(ui, actions, clock, body)
+        if (short && ui.status == EditorStatus.READY) {
+            ShortForm(ui, actions, clock, onBack = leave, modifier = body)
+        } else {
+            EditorTopBar(ui.isNew, onBack = leave)
+            when (ui.status) {
+                EditorStatus.LOADING -> Box(body)
+                EditorStatus.NOT_FOUND -> NotFound(actions.onClose, body)
+                EditorStatus.READY -> Form(ui, actions, clock, body)
+            }
         }
     }
     if (askDiscard && !ui.saving) {
@@ -263,22 +276,8 @@ private fun Form(
             DateTimeRow(ui, actions, clock, timeFormat)
             MoodSection(ui, actions.onChoiceChange, timeFormat)
             EntryTextField(text = ui.text, onTextChange = actions.onTextChange, modifier = Modifier.fillMaxWidth())
-            if (ui.saveFailed) {
-                Text(
-                    text = stringResource(R.string.editor_save_error),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.testTag("saveError"),
-                )
-            }
-            if (ui.saveInFuture) {
-                Text(
-                    text = stringResource(R.string.editor_save_future),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.testTag("saveFutureError"),
-                )
-            }
+            SaveError(ui.saveFailed, R.string.editor_save_error, "saveError")
+            SaveError(ui.saveInFuture, R.string.editor_save_future, "saveFutureError")
         }
         Button(
             onClick = actions.onSave,
@@ -286,6 +285,73 @@ private fun Form(
             modifier = Modifier.fillMaxWidth().padding(ScreenPadding).heightIn(min = MinTouchTarget),
         ) {
             Text(stringResource(R.string.editor_save))
+        }
+    }
+}
+
+/** One message about the last Save, in the error colour, shown only when [show]. */
+@Composable
+private fun SaveError(
+    show: Boolean,
+    @StringRes message: Int,
+    tag: String,
+) {
+    if (show) {
+        Text(
+            text = stringResource(message),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag(tag),
+        )
+    }
+}
+
+/**
+ * The editor in a short window. Nothing stacks above the text box: it takes the whole height, with Back beside it on
+ * the left and a narrow column on the right (Save pinned on top, then the date and time, the mood chips and the
+ * check-in faces, scrolling if they do not fit). So the box stays on screen with the keyboard up, which can take two
+ * thirds of a phone on its side; its text scrolls inside it. (A bar across the top would leave one line.)
+ */
+@Composable
+private fun ShortForm(
+    ui: EditorUi,
+    actions: EditorActions,
+    clock: Clock,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val timeFormat = rememberTimeFormatter()
+    Row(
+        modifier.fillMaxWidth().padding(start = 4.dp, end = ScreenPadding, bottom = 8.dp).testTag("shortEditor"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+        }
+        EntryTextField(
+            text = ui.text,
+            onTextChange = actions.onTextChange,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            fillHeight = true,
+        )
+        Column(Modifier.width(ShortSideColumnWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Save stays pinned at the top; the rest scrolls when the keyboard leaves little height.
+            Button(
+                onClick = actions.onSave,
+                enabled = ui.canSave,
+                modifier = Modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
+            ) {
+                Text(stringResource(R.string.editor_save))
+            }
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                DateTimeRow(ui, actions, clock, timeFormat)
+                SaveError(ui.saveFailed, R.string.editor_save_error, "saveError")
+                SaveError(ui.saveInFuture, R.string.editor_save_future, "saveFutureError")
+                MoodSection(ui, actions.onChoiceChange, timeFormat)
+            }
         }
     }
 }
