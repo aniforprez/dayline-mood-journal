@@ -5,21 +5,28 @@ import android.content.Intent
 import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.DaylineApp
 import com.dayline.app.MainActivity
 import com.dayline.app.lock.FakeDeviceCredential
 import com.dayline.app.lock.SystemDeviceCredential
+import com.dayline.app.shortcut.DeepLinks
 import com.dayline.app.ui.settings.ColorTheme
+import com.dayline.app.ui.settings.RelockAfter
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import kotlinx.coroutines.runBlocking
@@ -29,6 +36,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
 
 class LockScreenTest {
     @get:Rule
@@ -89,7 +98,11 @@ class MainActivityLockTest {
     @After
     fun cleanUp() {
         scenario?.close()
-        runBlocking { services.settingsStore.setLockEnabled(false) }
+        runBlocking {
+            services.settingsStore.setLockEnabled(false)
+            services.settingsStore.setRelockAfter(RelockAfter.FIVE_MINUTES)
+            services.database.clearAllTables()
+        }
         services.appLock.credential = SystemDeviceCredential
     }
 
@@ -141,7 +154,117 @@ class MainActivityLockTest {
         rule.waitUntil(TIMEOUT_MILLIS) { !shown("lockInactiveDialog") && textShown("Today") }
     }
 
+    /** Whether [text] shows anywhere: in the activity's window or in any sheet or dialog window over it. */
+    private fun anywhere(text: String) =
+        runCatching {
+            rule.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }.getOrDefault(false)
+
+    /** Unlocked, on Home, with the editor open and [text] typed into it. */
+    private fun writing(text: String) {
+        givenLock(on = true)
+        launch()
+        rule.waitUntil(TIMEOUT_MILLIS) { credential.prompted }
+        credential.succeed()
+        rule.waitUntil(TIMEOUT_MILLIS) { textShown("Today") }
+        rule.onNodeWithContentDescription("New entry").performClick()
+        rule.waitUntil(TIMEOUT_MILLIS) { shown("entryText") }
+        rule.onNodeWithTag("entryText").performTextInput(text)
+        rule.waitUntil(TIMEOUT_MILLIS) { anywhere(text) }
+    }
+
+    /** Waits out the moment between the old window and the new one, which has no compose hierarchy at all. */
+    private fun awaitAcrossRecreate(condition: () -> Boolean) {
+        val until = System.currentTimeMillis() + TIMEOUT_MILLIS
+        while (!runCatching(condition).getOrDefault(false)) {
+            check(System.currentTimeMillis() < until) { "condition never met" }
+            Thread.sleep(POLL_MILLIS)
+        }
+    }
+
+    @Test
+    fun anOpenEditorIsGoneWhileLockedAndBackWithItsTextAfterTheUnlock() {
+        writing("secret words")
+        services.appLock.relock()
+        rule.waitUntil(TIMEOUT_MILLIS) { shown("lockScreen") && credential.prompted }
+        rule.waitForIdle()
+        assertFalse("the editor's text shows over the gate", anywhere("secret words"))
+        assertFalse(shown("entryText"))
+        credential.succeed()
+        rule.waitUntil(TIMEOUT_MILLIS) { !shown("lockScreen") && anywhere("secret words") }
+    }
+
+    @Test
+    fun aDeleteQuestionQuotingAnEntryIsGoneWhileLocked() {
+        runBlocking {
+            services.database.clearAllTables()
+            services.repository.addEntry(LocalDate.now(), LocalTime.of(0, 1), "a private line")
+        }
+        givenLock(on = true)
+        launch()
+        rule.waitUntil(TIMEOUT_MILLIS) { credential.prompted }
+        credential.succeed()
+        rule.waitUntil(TIMEOUT_MILLIS) { textShown("a private line") }
+        rule.onNodeWithText("a private line").performTouchInput { longClick() }
+        rule.waitUntil(TIMEOUT_MILLIS) { textShown("Delete this entry?") }
+        services.appLock.relock()
+        rule.waitUntil(TIMEOUT_MILLIS) { shown("lockScreen") }
+        rule.waitForIdle()
+        assertFalse(anywhere("Delete this entry?"))
+        assertFalse(anywhere("a private line"))
+        runBlocking { services.database.clearAllTables() }
+    }
+
+    @Test
+    fun aRestoredActivityStaysBehindTheGateAndGetsItsEditorBackAfterTheUnlock() {
+        writing("kept for later")
+        services.appLock.relock()
+        rule.waitUntil(TIMEOUT_MILLIS) { shown("lockScreen") && credential.prompted }
+        checkNotNull(scenario).recreate()
+        awaitAcrossRecreate { shown("lockScreen") && credential.prompted }
+        rule.waitForIdle()
+        assertFalse("the restored editor shows over the gate", anywhere("kept for later"))
+        credential.succeed()
+        awaitAcrossRecreate { !shown("lockScreen") && anywhere("kept for later") }
+    }
+
+    @Test
+    fun leavingTheAppAndComingBackLocksThroughTheRealProcessLifecycle() {
+        runBlocking {
+            services.database.clearAllTables()
+            services.repository.addEntry(LocalDate.now(), LocalTime.of(0, 1), "not for strangers")
+            services.settingsStore.setRelockAfter(RelockAfter.IMMEDIATELY)
+        }
+        givenLock(on = true)
+        launch()
+        rule.waitUntil(TIMEOUT_MILLIS) { credential.prompted }
+        credential.succeed()
+        rule.waitUntil(TIMEOUT_MILLIS) { textShown("not for strangers") }
+        // Home, as the user presses it; the process counts as gone a moment after its last activity stops.
+        context.startActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        awaitAcrossRecreate { checkNotNull(scenario).state == Lifecycle.State.CREATED }
+        Thread.sleep(PROCESS_STOP_DELAY_MILLIS)
+        // Back through the reminder's link, which must wait for the unlock.
+        context.startActivity(DeepLinks.newEntryIntent(context))
+        awaitAcrossRecreate { shown("lockScreen") && credential.prompted }
+        rule.waitForIdle()
+        assertFalse(anywhere("not for strangers"))
+        assertFalse(shown("entryText"))
+        credential.succeed()
+        rule.waitUntil(TIMEOUT_MILLIS) { !shown("lockScreen") && shown("entryText") }
+        runBlocking {
+            services.database.clearAllTables()
+            services.settingsStore.setRelockAfter(RelockAfter.FIVE_MINUTES)
+        }
+    }
+
     private companion object {
         const val TIMEOUT_MILLIS = 10_000L
+        const val POLL_MILLIS = 100L
+
+        // ProcessLifecycleOwner reports the stop 700 ms after the last activity stops.
+        const val PROCESS_STOP_DELAY_MILLIS = 1_500L
     }
 }

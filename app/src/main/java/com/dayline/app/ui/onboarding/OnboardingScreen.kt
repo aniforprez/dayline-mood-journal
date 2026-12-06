@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.R
 import com.dayline.app.data.backup.ContentResolverBackupFiles
+import com.dayline.app.lock.launchExternal
 import com.dayline.app.services
 import com.dayline.app.ui.settings.BackupEvent
 import com.dayline.app.ui.settings.IMPORT_MIME_TYPES
@@ -73,11 +74,7 @@ fun OnboardingRoute(
     ImportDialog(importState, onConfirm = backup::confirm, onDismiss = backup::dismiss)
     val appLock = LocalContext.current.services.appLock
     OnboardingContent(
-        onImport = {
-            // The picker stops the app's activity; coming back from it must not lock.
-            appLock.expectExternalActivity()
-            picker.launch(IMPORT_MIME_TYPES)
-        },
+        onImport = { launchExternal(appLock) { picker.launch(IMPORT_MIME_TYPES) } },
         onStartFresh = { finish() },
         modifier = modifier,
     )

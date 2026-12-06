@@ -1,5 +1,6 @@
 package com.dayline.app.lock
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
@@ -236,6 +237,60 @@ class AppLockManagerTest {
         assertFalse("back from the picker", lock.isLocked().value)
         lock.leaveFor(Duration.ofSeconds(1))
         assertTrue("the next time away", lock.isLocked().value)
+    }
+
+    @Test
+    fun anExemptionNotFollowedByLeavingDoesNotCoverALaterAbsence() {
+        relockAfter(RelockAfter.IMMEDIATELY)
+        val lock = manager()
+        lock.unlockNow()
+        // The picker closed before the app counted as gone, or it never opened.
+        lock.expectExternalActivity()
+        clock.advance(Duration.ofHours(2))
+        lock.leaveFor(Duration.ofSeconds(1))
+        assertTrue(lock.isLocked().value)
+    }
+
+    @Test
+    fun anExemptionEndsWhenTheAppIsBackOnScreen() {
+        relockAfter(RelockAfter.IMMEDIATELY)
+        val lock = manager()
+        lock.unlockNow()
+        lock.expectExternalActivity()
+        lock.onResumed()
+        lock.leaveFor(Duration.ofSeconds(1))
+        assertTrue(lock.isLocked().value)
+    }
+
+    @Test
+    fun aPickerThatCannotOpenLeavesNoExemptionBehind() {
+        relockAfter(RelockAfter.IMMEDIATELY)
+        val lock = manager()
+        lock.unlockNow()
+        launchExternal(lock) { throw ActivityNotFoundException("no picker") }
+        lock.leaveFor(Duration.ofSeconds(1))
+        assertTrue(lock.isLocked().value)
+    }
+
+    @Test
+    fun anAbsenceLongerThanThePickerAllowanceLocks() {
+        relockAfter(RelockAfter.IMMEDIATELY)
+        val lock = manager()
+        lock.unlockNow()
+        lock.expectExternalActivity()
+        lock.leaveFor(Duration.ofMinutes(10).plusSeconds(1))
+        assertTrue(lock.isLocked().value)
+    }
+
+    @Test
+    fun aPickerReturnWithinTheAllowanceStaysOpen() {
+        relockAfter(RelockAfter.IMMEDIATELY)
+        val lock = manager()
+        lock.unlockNow()
+        lock.expectExternalActivity()
+        clock.advance(Duration.ofSeconds(2))
+        lock.leaveFor(Duration.ofMinutes(10))
+        assertFalse(lock.isLocked().value)
     }
 
     @Test

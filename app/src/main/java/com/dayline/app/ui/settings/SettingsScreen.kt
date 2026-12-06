@@ -1,7 +1,6 @@
 package com.dayline.app.ui.settings
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -61,6 +60,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dayline.app.BuildConfig
 import com.dayline.app.R
 import com.dayline.app.data.backup.ContentResolverBackupFiles
+import com.dayline.app.lock.launchExternal
 import com.dayline.app.reminder.postReminderNotification
 import com.dayline.app.services
 import com.dayline.app.ui.common.TimePickerDialog
@@ -144,11 +144,11 @@ fun SettingsRoute(
     val appLock = context.services.appLock
     LaunchedEffect(viewModel) {
         viewModel.events.collect {
-            // The picker stops the app's activity; coming back from it must not lock.
-            appLock.expectExternalActivity()
-            when (it) {
-                SettingsEvent.OpenExport -> exportPicker.launch("dayline-backup-${LocalDate.now(clock)}.json")
-                SettingsEvent.OpenImport -> importPicker.launch(IMPORT_MIME_TYPES)
+            launchExternal(appLock) {
+                when (it) {
+                    SettingsEvent.OpenExport -> exportPicker.launch("dayline-backup-${LocalDate.now(clock)}.json")
+                    SettingsEvent.OpenImport -> importPicker.launch(IMPORT_MIME_TYPES)
+                }
             }
         }
     }
@@ -218,17 +218,12 @@ fun SettingsRoute(
 }
 
 private fun Context.openNotificationSettings() {
-    // A system screen that stops the app's activity; coming back from it must not lock.
-    services.appLock.expectExternalActivity()
     val intent =
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    try {
-        startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        // No settings app to show them in.
-    }
+    // With no settings app to show them in, nothing opens.
+    launchExternal(services.appLock) { startActivity(intent) }
 }
 
 private fun Context.canPostNotifications() =

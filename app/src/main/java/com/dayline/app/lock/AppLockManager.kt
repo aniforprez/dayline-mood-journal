@@ -1,5 +1,6 @@
 package com.dayline.app.lock
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -87,6 +88,22 @@ internal fun promptInfo(
         .setAllowedAuthenticators(authenticators)
         .build()
 
+/**
+ * Opens a screen of the system's own with [launch] (a file picker, a settings page), so that coming back from it
+ * does not lock. When nothing can open it, the expectation is dropped at once and nothing happens.
+ */
+fun launchExternal(
+    lock: AppLockManager,
+    launch: () -> Unit,
+) {
+    lock.expectExternalActivity()
+    try {
+        launch()
+    } catch (_: ActivityNotFoundException) {
+        lock.onResumed()
+    }
+}
+
 /** Time since the phone started, which, unlike the wall clock, the user cannot set back to dodge the lock. */
 internal object ElapsedRealtimeClock : Clock() {
     override fun getZone(): ZoneId = ZoneOffset.UTC
@@ -118,7 +135,8 @@ class AppLockManager(
 
     @Volatile private var current: AppSettings? = null
     private var leftAt: Instant? = null
-    private var exemptNextReturn = false
+    private var expectedAt: Instant? = null
+    private var absenceExpected = false
 
     init {
         scope.launch {
@@ -141,37 +159,54 @@ class AppLockManager(
         credential.authenticate(activity, authenticatorsFor(sdkInt)) { locked.value = false }
     }
 
-    /** Every activity of the app has stopped. */
+    /** Every activity of the app has stopped. The absence is the expected one when it starts soon after the call. */
     fun onBackground() {
-        leftAt = clock.instant()
+        val now = clock.instant()
+        leftAt = now
+        absenceExpected = expectedAt?.let { Duration.between(it, now) <= EXTERNAL_START_WINDOW } == true
+        expectedAt = null
     }
 
     /** An activity of the app has started after all of them had stopped. */
     fun onForeground() {
         val left = leftAt ?: return
+        val away = Duration.between(left, clock.instant())
+        val exempt = absenceExpected && away <= EXTERNAL_RETURN_ALLOWANCE
         leftAt = null
-        val exempt = exemptNextReturn
-        exemptNextReturn = false
+        absenceExpected = false
+        expectedAt = null
         val minutes = current?.takeIf { it.lockEnabled }?.relockAfter?.minutes
-        if (!exempt &&
-            minutes != null &&
-            Duration.between(left, clock.instant()) >= Duration.ofMinutes(minutes.toLong())
-        ) {
-            locked.value = true
-        }
+        if (!exempt && minutes != null && away >= Duration.ofMinutes(minutes.toLong())) locked.value = true
     }
 
     /**
      * Called right before the app opens a screen of the system's own (a file picker, a settings page), which stops
-     * the app's activity: the return from it does not lock. Only that one return.
+     * the app's activity: the return from it does not lock. Only that one return, only when the app leaves within
+     * [EXTERNAL_START_WINDOW] of the call, and only when it is back within [EXTERNAL_RETURN_ALLOWANCE].
      */
     fun expectExternalActivity() {
-        exemptNextReturn = true
+        expectedAt = clock.instant()
+    }
+
+    /**
+     * One of the app's screens is in front again: an expected screen that never opened, or closed before the app
+     * counted as gone, no longer covers a later absence. Also called when that screen failed to open.
+     */
+    fun onResumed() {
+        expectedAt = null
     }
 
     /** Locks as a new process would. Tests use it to start from a cold start's state. */
     @VisibleForTesting
     internal fun relock() {
         locked.value = true
+    }
+
+    companion object {
+        /** The app counts as gone 0.7 s after its last activity stops; a picker opens well within this. */
+        val EXTERNAL_START_WINDOW: Duration = Duration.ofSeconds(10)
+
+        /** Long enough to find a file in a picker; a longer absence is treated as any other. */
+        val EXTERNAL_RETURN_ALLOWANCE: Duration = Duration.ofMinutes(10)
     }
 }

@@ -10,7 +10,6 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.dayline.app.R
-import com.dayline.app.lock.LockUi
 import com.dayline.app.lock.LockViewModel
 import com.dayline.app.services
 import com.dayline.app.shortcut.DeepLinks
@@ -36,8 +35,7 @@ class QuickEntryActivity : FragmentActivity() {
         val settingsFlow = services.settingsStore.settings()
         setContent {
             val settings: AppSettings? by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
-            val lockUi: LockUi? by lock.state.collectAsStateWithLifecycle()
-            val gate = lockUi
+            val gate = lock.gate
             settings?.let {
                 DaylineTheme(themeMode = it.themeMode, colorTheme = it.colorTheme) {
                     // Behind the app lock like the app itself: the gate first, then the drawer. Back closes either.

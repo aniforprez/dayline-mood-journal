@@ -7,16 +7,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -57,7 +55,8 @@ class MainActivity : FragmentActivity() {
             // Null until the first value is read off the main thread; draw nothing (the window background
             // already matches the system light/dark setting) rather than a wrong-themed frame.
             val settings: AppSettings? by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
-            val lockUi: LockUi? by lock.state.collectAsStateWithLifecycle()
+            // Keeps the app's saved screen state (the back stack, an open editor) while the gate is up.
+            val appState = rememberSaveableStateHolder()
             // Decided once, on a first run, and kept across a rotation. A link at start skips onboarding without
             // marking it done.
             var startOnboarding: Boolean? by rememberSaveable { mutableStateOf(null) }
@@ -65,7 +64,8 @@ class MainActivity : FragmentActivity() {
                 if (startOnboarding == null) startOnboarding = deepLink == null && onboarding.shouldImport()
             }
             val onboardingFirst = startOnboarding
-            val gate = lockUi
+            // Read straight from the view model's snapshot state, which onResume sets before the first frame.
+            val gate = lock.gate
             settings?.let {
                 DaylineTheme(themeMode = it.themeMode, colorTheme = it.colorTheme) {
                     if (onboardingFirst != null && gate != null) {
@@ -74,13 +74,15 @@ class MainActivity : FragmentActivity() {
                             onUnlock = { lock.unlock(this) },
                             onLeave = { moveTaskToBack(true) },
                         ) {
-                            CompositionLocalProvider(LocalWeekStart provides it.weekStart) {
-                                NavGraph(
-                                    // Held back while locked, and carried out once unlocked.
-                                    deepLink = if (gate.locked) null else deepLink,
-                                    onConsumeDeepLink = { deepLink = null },
-                                    startOnboarding = onboardingFirst,
-                                )
+                            appState.SaveableStateProvider(APP_CONTENT_KEY) {
+                                CompositionLocalProvider(LocalWeekStart provides it.weekStart) {
+                                    // Composed only while unlocked, so a link waits here until the unlock.
+                                    NavGraph(
+                                        deepLink = deepLink,
+                                        onConsumeDeepLink = { deepLink = null },
+                                        startOnboarding = onboardingFirst,
+                                    )
+                                }
                             }
                         }
                     }
@@ -104,7 +106,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // After the process's own start (where the lock re-locks) and after onNewIntent, before the first frame.
         lock.refresh()
+        services.appLock.onResumed()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -113,9 +117,12 @@ class MainActivity : FragmentActivity() {
     }
 }
 
+private const val APP_CONTENT_KEY = "app"
+
 /**
- * The app behind the gate. The app stays composed under it, so that a re-lock keeps the screen the user was on;
- * while locked it is hidden from accessibility services and Back leaves the app ([onLeave]) instead of reaching it.
+ * The gate or the app, never both: while locked the app is not composed at all, so none of its windows (the editor
+ * sheet, a dialog quoting an entry) can show over the gate. [content] keeps its saved state through a
+ * `SaveableStateProvider`, so the unlock returns to the same screen. Back on the gate leaves the app ([onLeave]).
  */
 @Composable
 private fun LockedContent(
@@ -125,12 +132,11 @@ private fun LockedContent(
     content: @Composable () -> Unit,
 ) {
     var inactiveNoticeSeen by rememberSaveable { mutableStateOf(false) }
-    Box {
-        Box(if (gate.locked) Modifier.clearAndSetSemantics {} else Modifier) { content() }
-        if (gate.locked) {
-            BackHandler(onBack = onLeave)
-            LockScreen(onUnlock = onUnlock)
-        }
+    if (gate.locked) {
+        BackHandler(onBack = onLeave)
+        LockScreen(onUnlock = onUnlock)
+    } else {
+        content()
         if (gate.inactive && !inactiveNoticeSeen) LockInactiveDialog(onDismiss = { inactiveNoticeSeen = true })
     }
 }

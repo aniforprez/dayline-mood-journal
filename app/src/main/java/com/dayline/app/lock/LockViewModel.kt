@@ -1,6 +1,9 @@
 package com.dayline.app.lock
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * What a screen behind the lock shows. [enabled] is the setting (the window is then kept out of screenshots and
@@ -31,7 +35,7 @@ data class LockUi(
 /** The lock gate of one activity. Null [state] until the settings have been read. */
 class LockViewModel(
     settings: Flow<AppSettings>,
-    isLocked: StateFlow<Boolean>,
+    private val isLocked: StateFlow<Boolean>,
     private val isAvailable: () -> Boolean,
     private val unlocker: (FragmentActivity) -> Unit,
 ) : ViewModel() {
@@ -42,9 +46,25 @@ class LockViewModel(
             LockUi(enabled = on, locked = on && usable && locked, inactive = on && !usable)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** Checks the phone's screen lock again: the user may have set or removed one while away. */
+    /**
+     * [state] for the screen to draw from. It follows [state], and [refresh] also sets it at once from the lock
+     * itself, so that the first frame after a return from the background already has the gate up.
+     */
+    var gate: LockUi? by mutableStateOf(null)
+        private set
+
+    init {
+        viewModelScope.launch { state.collect { gate = it } }
+    }
+
+    /**
+     * Called as the screen resumes: reads the lock as it is now (it may have locked as the app came back), and checks
+     * the phone's screen lock again, which the user may have set or removed while away.
+     */
     fun refresh() {
-        available.value = isAvailable()
+        val usable = isAvailable()
+        available.value = usable
+        gate = gate?.let { it.copy(locked = it.enabled && usable && isLocked.value, inactive = it.enabled && !usable) }
     }
 
     fun unlock(activity: FragmentActivity) = unlocker(activity)

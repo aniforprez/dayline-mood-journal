@@ -11,7 +11,6 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.dayline.app.R
-import com.dayline.app.lock.LockUi
 import com.dayline.app.lock.LockViewModel
 import com.dayline.app.reminder.ReminderActions
 import com.dayline.app.services
@@ -42,8 +41,7 @@ class QuickMoodActivity : FragmentActivity() {
         val settingsFlow = services.settingsStore.settings()
         setContent {
             val settings: AppSettings? by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
-            val lockUi: LockUi? by lock.state.collectAsStateWithLifecycle()
-            val gate = lockUi
+            val gate = lock.gate
             settings?.let {
                 DaylineTheme(themeMode = it.themeMode, colorTheme = it.colorTheme) {
                     when {
@@ -65,7 +63,7 @@ class QuickMoodActivity : FragmentActivity() {
     // Android 10 and older that check is an activity of its own) and so lose the unlock.
     override fun onStop() {
         super.onStop()
-        val gateUp = behindLock && lock.state.value?.locked == true
+        val gateUp = behindLock && lock.gate?.locked == true
         if (!isChangingConfigurations && !gateUp) finish()
     }
 
