@@ -144,6 +144,7 @@ class MainActivityLockTest {
 
     @Test
     fun withoutAScreenLockTheAppOpensAndExplainsTheLockIsInactive() {
+        credential.secure = false
         credential.result = BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
         givenLock(on = true)
         launch()
@@ -152,6 +153,21 @@ class MainActivityLockTest {
         assertFalse(credential.prompted)
         rule.onNodeWithText("OK").performClick()
         rule.waitUntil(TIMEOUT_MILLIS) { !shown("lockInactiveDialog") && textShown("Today") }
+    }
+
+    @Test
+    fun anOddCredentialResultOnAPhoneWithAScreenLockKeepsTheGateUpWithNoJournalText() {
+        credential.result = BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE
+        runBlocking {
+            services.database.clearAllTables()
+            services.repository.addEntry(LocalDate.now(), LocalTime.of(0, 1), "not for strangers")
+        }
+        givenLock(on = true)
+        launch()
+        rule.waitUntil(TIMEOUT_MILLIS) { shown("lockScreen") && credential.prompted }
+        assertFalse(shown("lockInactiveDialog"))
+        assertFalse(anywhere("not for strangers"))
+        assertFalse(textShown("Today"))
     }
 
     /** Whether [text] shows anywhere: in the activity's window or in any sheet or dialog window over it. */

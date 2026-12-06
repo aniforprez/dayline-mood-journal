@@ -11,7 +11,10 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class FakeDeviceCredential(
     @Volatile var result: Int = BiometricManager.BIOMETRIC_SUCCESS,
+    @Volatile var secure: Boolean = true,
 ) : DeviceCredential {
+    override fun isDeviceSecure(context: Context): Boolean = secure
+
     private val pending = AtomicReference<(() -> Unit)?>(null)
 
     val prompted: Boolean get() = pending.get() != null

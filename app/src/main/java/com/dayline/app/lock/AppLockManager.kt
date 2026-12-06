@@ -1,5 +1,6 @@
 package com.dayline.app.lock
 
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.os.Build
@@ -34,6 +35,9 @@ interface DeviceCredential {
         authenticators: Int,
     ): Int
 
+    /** Whether the phone has a screen lock at all, whatever state its biometrics are in. */
+    fun isDeviceSecure(context: Context): Boolean
+
     /** Shows the system prompt over [activity] and calls [onSuccess] once the user has passed it. */
     fun authenticate(
         activity: FragmentActivity,
@@ -48,6 +52,9 @@ object SystemDeviceCredential : DeviceCredential {
         context: Context,
         authenticators: Int,
     ): Int = BiometricManager.from(context).canAuthenticate(authenticators)
+
+    override fun isDeviceSecure(context: Context): Boolean =
+        context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
     override fun authenticate(
         activity: FragmentActivity,
@@ -149,9 +156,11 @@ class AppLockManager(
 
     fun isLocked(): StateFlow<Boolean> = locked.asStateFlow()
 
-    /** Whether this phone has a screen lock (or biometrics) for the app lock to ask for. */
-    fun canEnable(context: Context): Boolean =
-        credential.canAuthenticate(context, authenticatorsFor(sdkInt)) == BiometricManager.BIOMETRIC_SUCCESS
+    /**
+     * Whether this phone has a screen lock for the app lock to ask for. Only that decides it: a biometric state that
+     * is odd right now (hardware busy, an update pending) must neither open a lock that is on nor stop one being set.
+     */
+    fun canEnable(context: Context): Boolean = credential.isDeviceSecure(context)
 
     /** Asks for the screen lock over [activity], and opens the journal once it is given. */
     fun unlock(activity: FragmentActivity) {
