@@ -142,7 +142,6 @@
   <string name="editor_mood_undo">Undo</string>
   <string name="editor_mood_cleared">%1$s at %2$s will be deleted when you save</string>
   <string name="editor_mood_option">%1$s at %2$s</string>
-  <string name="editor_mood_option_moves">%1$s at %2$s · moves from another entry</string>
   <string name="editor_not_found_title">Entry not found</string>
   <string name="editor_not_found_hint">It may have been deleted.</string>
   <string name="editor_discard_title">Discard these changes?</string>

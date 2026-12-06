@@ -179,7 +179,7 @@ class JournalRepositoryEditingTest {
         }
 
     @Test
-    fun savingWithAnotherCheckinAttachedMovesTheLinkAndLeavesTheOldOneInPlaceUnlinked() =
+    fun savingWithAnotherFreeCheckinAttachedLinksItAndLeavesTheOldOneInPlaceUnlinked() =
         runTest {
             val id = repo.addEntry(day, nine, "e")
             val own = repo.addCheckin(day, nine, 4, id)
@@ -188,6 +188,18 @@ class JournalRepositoryEditingTest {
             assertEquals(id, repo.getCheckin(picked)!!.entryId)
             assertNull(repo.getCheckin(own)!!.entryId)
             assertEquals(day, repo.getCheckin(own)!!.date)
+        }
+
+    @Test
+    fun savingWithACheckinOfAnotherEntryAttachedFailsAndChangesNothing() =
+        runTest {
+            val id = repo.addEntry(day, nine, "e")
+            val theirs = repo.addEntry(day, nine, "theirs")
+            val taken = repo.addCheckin(day, nine, 2, theirs)
+            runCatching { repo.saveEntry(id, day, nine, "changed", CheckinChoice.Attach(taken)) }
+                .onSuccess { throw AssertionError("expected the save to fail") }
+            assertEquals(theirs, repo.getCheckin(taken)!!.entryId)
+            assertEquals("e", repo.getEntry(id)!!.text)
         }
 
     @Test

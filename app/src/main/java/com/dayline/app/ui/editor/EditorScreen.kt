@@ -469,12 +469,7 @@ private fun MoodSection(
             ui.offeredOptions.forEach { option ->
                 val mood = MoodLevels.of(option.level)?.let { stringResource(it.nameRes) }.orEmpty()
                 val time = timeFormat.format(option.time)
-                val label =
-                    if (option.linkedElsewhere) {
-                        stringResource(R.string.editor_mood_option_moves, mood, time)
-                    } else {
-                        stringResource(R.string.editor_mood_option, mood, time)
-                    }
+                val label = stringResource(R.string.editor_mood_option, mood, time)
                 FilterChip(
                     selected = ui.choice == CheckinChoice.Attach(option.id),
                     onClick = { onChoice(CheckinChoice.Attach(option.id)) },

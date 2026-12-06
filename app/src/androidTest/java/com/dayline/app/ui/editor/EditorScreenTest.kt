@@ -271,21 +271,21 @@ class EditorScreenTest {
             newUi(
                 options =
                     listOf(
-                        CheckinOption(1, 4, LocalTime.of(9, 0), linkedElsewhere = false),
-                        CheckinOption(2, 2, LocalTime.of(10, 0), linkedElsewhere = true),
+                        CheckinOption(1, 4, LocalTime.of(9, 0)),
+                        CheckinOption(2, 2, LocalTime.of(10, 0)),
                     ),
                 choice = CheckinChoice.Attach(1),
             )
         show()
         rule.onNodeWithText("No mood").assertIsDisplayed()
-        rule.onNodeWithText("moves from another entry", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("moves from another entry", substring = true).assertDoesNotExist()
         // The options name their mood: "Good at 9:00 AM", where an emoji used to be.
         rule.onNodeWithText("Good at ", substring = true).assertIsSelected()
         rule.onNodeWithText("Low at ", substring = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("New check-in: Good").assertIsDisplayed()
         rule.assertNoEmoji()
 
-        rule.onNodeWithText("moves from another entry", substring = true).performClick()
+        rule.onNodeWithText("Low at ", substring = true).performClick()
         assertEquals(CheckinChoice.Attach(2), choice)
         rule.onNodeWithContentDescription("New check-in: Great").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals(CheckinChoice.New(5), choice)
@@ -294,7 +294,7 @@ class EditorScreenTest {
     private fun linkedUi() =
         newUi(
             isNew = false,
-            options = listOf(LINKED, CheckinOption(2, 2, LocalTime.of(8, 5), linkedElsewhere = false)),
+            options = listOf(LINKED, CheckinOption(2, 2, LocalTime.of(8, 5))),
             choice = CheckinChoice.Attach(LINKED.id),
             linkedMood = LINKED,
         )
@@ -344,6 +344,6 @@ class EditorScreenTest {
     }
 
     private companion object {
-        val LINKED = CheckinOption(1, 4, LocalTime.of(10, 30), linkedElsewhere = false)
+        val LINKED = CheckinOption(1, 4, LocalTime.of(10, 30))
     }
 }

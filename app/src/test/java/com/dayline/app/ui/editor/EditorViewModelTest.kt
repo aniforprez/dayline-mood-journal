@@ -25,7 +25,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -378,7 +377,7 @@ class EditorViewModelTest {
         }
 
     @Test
-    fun optionsListThatDaysCheckinsAndMarkThoseLinkedElsewhere() =
+    fun optionsAreThatDaysCheckinsNotTiedToAnotherEntry() =
         runBlocking {
             val mine = repo.addEntry(today, nine, "mine")
             val theirs = repo.addEntry(today, LocalTime.of(10, 0), "theirs")
@@ -388,24 +387,48 @@ class EditorViewModelTest {
             repo.addCheckin(past, nine, 1)
             val vm = vm(entryId = mine)
             ready(vm)
-            val options = vm.await { it.options.size == 3 }.options.associateBy { it.id }
-            assertFalse(options.getValue(a).linkedElsewhere)
-            assertTrue(options.getValue(b).linkedElsewhere)
-            assertFalse(options.getValue(c).linkedElsewhere)
+            val options = vm.await { it.options.isNotEmpty() }.options.map { it.id }
+            assertEquals(setOf(a, c), options.toSet())
+            assertFalse(b in options)
         }
 
     @Test
-    fun attachingAnotherEntrysCheckinMovesTheLink() =
+    fun aNewEntryIsNotOfferedACheckinLinkedToAnEntry() =
+        runBlocking {
+            val theirs = repo.addEntry(today, nine, "theirs")
+            repo.addCheckin(today, nine, 4, theirs)
+            val free = repo.addCheckin(today, LocalTime.of(11, 0), 5)
+            val vm = vm()
+            ready(vm)
+            assertEquals(listOf(free), vm.await { it.options.isNotEmpty() }.options.map { it.id })
+        }
+
+    @Test
+    fun attachingAFreeCheckinLinksItToTheEntry() =
+        runBlocking {
+            val mine = repo.addEntry(today, nine, "mine")
+            val free = repo.addCheckin(today, LocalTime.of(10, 0), 4)
+            val vm = vm(entryId = mine)
+            ready(vm)
+            vm.await { it.options.isNotEmpty() }
+            vm.onChoiceChange(CheckinChoice.Attach(free))
+            vm.save().join()
+            assertEquals(mine, repo.getCheckin(free)!!.entryId)
+        }
+
+    @Test
+    fun savingNeverMovesACheckinFromAnotherEntry() =
         runBlocking {
             val mine = repo.addEntry(today, nine, "mine")
             val theirs = repo.addEntry(today, LocalTime.of(10, 0), "theirs")
             val b = repo.addCheckin(today, LocalTime.of(10, 0), 4, theirs)
             val vm = vm(entryId = mine)
             ready(vm)
+            vm.await { it.options.isEmpty() }
             vm.onChoiceChange(CheckinChoice.Attach(b))
             vm.save().join()
-            assertEquals(mine, repo.getCheckin(b)!!.entryId)
-            assertNull(repo.checkinForEntry(theirs))
+            assertEquals(theirs, repo.getCheckin(b)!!.entryId)
+            assertEquals(mine, repo.getEntry(mine)!!.id)
         }
 
     @Test

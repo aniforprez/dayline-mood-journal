@@ -74,7 +74,7 @@ class EditorShortWindowTest {
         time = LocalTime.of(20, 0),
         text = text,
         choice = CheckinChoice.None,
-        options = listOf(CheckinOption(1, 4, LocalTime.of(9, 0), linkedElsewhere = false)),
+        options = listOf(CheckinOption(1, 4, LocalTime.of(9, 0))),
         hasChanges = hasChanges,
         saveFailed = saveFailed,
         saveInFuture = saveInFuture,
@@ -189,7 +189,7 @@ class EditorShortWindowTest {
 
     @Test
     fun anEntrysMoodShowsWithClearInAShortWindowAndClearBringsTheChoicesBack() {
-        val linked = CheckinOption(1, 4, LocalTime.of(9, 0), linkedElsewhere = false)
+        val linked = CheckinOption(1, 4, LocalTime.of(9, 0))
         ui = newUi().copy(isNew = false, linkedMood = linked, choice = CheckinChoice.Attach(1))
         show(LANDSCAPE)
         rule.onNodeWithTag("linkedMood").assertIsDisplayed()

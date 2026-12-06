@@ -28,12 +28,11 @@ import java.util.UUID
 
 enum class EditorStatus { LOADING, READY, NOT_FOUND }
 
-/** A check-in the entry can attach to. [linkedElsewhere] means attaching it moves it off another entry. */
+/** A check-in the entry can attach to: one tied to no entry, or the entry's own. */
 data class CheckinOption(
     val id: Long,
     val level: Int,
     val time: LocalTime,
-    val linkedElsewhere: Boolean,
 )
 
 data class EditorUi(
@@ -179,7 +178,7 @@ class EditorViewModel(
         val loaded =
             ui.copy(
                 status = EditorStatus.READY,
-                linkedMood = own?.let { CheckinOption(it.id, it.level, it.time, linkedElsewhere = false) },
+                linkedMood = own?.let { CheckinOption(it.id, it.level, it.time) },
                 date = entry.date,
                 time = entry.time,
                 text = entry.text,
@@ -205,8 +204,11 @@ class EditorViewModel(
                     // On its stored date the database is the truth, and a deleted one must not stay listed.
                     val movedOwn = own != null && own.date != day && checkins.none { it.id == own.id }
                     val all = if (movedOwn && own != null) listOf(own) + checkins else checkins
+                    // A check-in tied to another entry is never offered: check-ins do not move between entries.
                     val options =
-                        all.map { CheckinOption(it.id, it.level, it.time, it.entryId != null && it.entryId != entryId) }
+                        all
+                            .filter { it.entryId == null || it.entryId == entryId }
+                            .map { CheckinOption(it.id, it.level, it.time) }
                     dropVanishedChoice(options)
                 }
         }

@@ -152,8 +152,10 @@ class JournalRepository(
             CheckinChoice.None -> checkins.unlinkEntry(entryId)
             is CheckinChoice.Attach -> {
                 val target = checkins.get(choice.checkinId) ?: throw NoSuchElementException("No check-in")
-                // The entry's own check-in is kept as is; any other must be from the entry's day.
+                // The entry's own check-in is kept as is; any other must be free and from the entry's day: a
+                // check-in is never moved from one entry to another here.
                 if (target.entryId != entryId) {
+                    require(target.entryId == null) { "Check-in belongs to another entry" }
                     require(target.date == date) { "Check-in is from another day" }
                     linkInTransaction(entryId, target.id)
                 }
