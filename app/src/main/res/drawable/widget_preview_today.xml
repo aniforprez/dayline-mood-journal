@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The picker's preview of Today's entries, in the Dayline light palette: the header, the + and a timeline of four
+     rows. The text is drawn as bars, as a drawable cannot show text. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item
+    android:width="300dp"
+    android:height="148dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#FFFCF6" />
+      <corners android:radius="22dp" />
+    </shape>
+  </item>
+  <!-- The header: the day number, "Sunday · December" and the round + button. -->
+  <item
+    android:width="14dp"
+    android:height="22dp"
+    android:left="16dp"
+    android:top="14dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#1F1E1A" />
+      <corners android:radius="3dp" />
+    </shape>
+  </item>
+  <item
+    android:width="96dp"
+    android:height="8dp"
+    android:left="40dp"
+    android:top="22dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#B9B2A4" />
+      <corners android:radius="4dp" />
+    </shape>
+  </item>
+  <item
+    android:width="30dp"
+    android:height="30dp"
+    android:gravity="end|top"
+    android:right="14dp"
+    android:top="10dp">
+    <shape android:shape="oval">
+      <solid android:color="#D3E6E4" />
+    </shape>
+  </item>
+  <item
+    android:width="16dp"
+    android:height="16dp"
+    android:drawable="@drawable/ic_widget_plus"
+    android:gravity="end|top"
+    android:right="21dp"
+    android:top="17dp" />
+  <!-- The timeline's line. -->
+  <item
+    android:width="2dp"
+    android:height="84dp"
+    android:left="19dp"
+    android:top="48dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#DCD4C3" />
+    </shape>
+  </item>
+  <!-- Four rows: node, time, face and text. -->
+  <item
+    android:width="7dp"
+    android:height="7dp"
+    android:left="16dp"
+    android:top="52dp">
+    <shape android:shape="oval">
+      <solid android:color="#8A8476" />
+    </shape>
+  </item>
+  <item
+    android:width="32dp"
+    android:height="6dp"
+    android:left="34dp"
+    android:top="52dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#B9B2A4" />
+      <corners android:radius="3dp" />
+    </shape>
+  </item>
+  <item
+    android:width="16dp"
+    android:height="16dp"
+    android:drawable="@drawable/ic_widget_face_3"
+    android:left="74dp"
+    android:top="47dp" />
+  <item
+    android:width="140dp"
+    android:height="7dp"
+    android:left="98dp"
+    android:top="52dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#1F1E1A" />
+      <corners android:radius="3dp" />
+    </shape>
+  </item>
+  <item
+    android:width="7dp"
+    android:height="7dp"
+    android:left="16dp"
+    android:top="76dp">
+    <shape android:shape="oval">
+      <solid android:color="#8A8476" />
+    </shape>
+  </item>
+  <item
+    android:width="32dp"
+    android:height="6dp"
+    android:left="34dp"
+    android:top="76dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#B9B2A4" />
+      <corners android:radius="3dp" />
+    </shape>
+  </item>
+  <item
+    android:width="170dp"
+    android:height="7dp"
+    android:left="74dp"
+    android:top="76dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#1F1E1A" />
+      <corners android:radius="3dp" />
+    </shape>
+  </item>
+  <item
+    android:width="7dp"
+    android:height="7dp"
+    android:left="16dp"
+    android:top="100dp">
+    <shape android:shape="oval">
+      <solid android:color="#8A8476" />
+    </shape>
+  </item>
+  <item
+    android:width="32dp"
+    android:height="6dp"
+    android:left="34dp"
+    android:top="100dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#B9B2A4" />
+      <corners android:radius="3dp" />
+    </shape>
+  </item>
+  <item
+    android:width="16dp"
+    android:height="16dp"
+    android:drawable="@drawable/ic_widget_face_4"
+    android:left="74dp"
+    android:top="95dp" />
+  <item
+    android:width="64dp"
+    android:height="7dp"
+    android:left="98dp"
+    android:top="100dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#B9B2A4" />
+      <corners android:radius="3dp" />
+    </shape>
+  </item>
+  <item
+    android:width="7dp"
+    android:height="7dp"
+    android:left="16dp"
+    android:top="124dp">
+    <shape android:shape="oval">
+      <solid android:color="#8A8476" />
+    </shape>
+  </item>
+  <item
+    android:width="32dp"
+    android:height="6dp"
+    android:left="34dp"
+    android:top="124dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#B9B2A4" />
+      <corners android:radius="3dp" />
+    </shape>
+  </item>
+  <item
+    android:width="150dp"
+    android:height="7dp"
+    android:left="74dp"
+    android:top="124dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#1F1E1A" />
+      <corners android:radius="3dp" />
+    </shape>
+  </item>
+</layer-list>

@@ -12,7 +12,6 @@ import androidx.glance.LocalContext
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -42,7 +41,7 @@ class MoodWidget : GlanceAppWidget() {
     }
 }
 
-class MoodWidgetReceiver : GlanceAppWidgetReceiver() {
+class MoodWidgetReceiver : DaylineWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = MoodWidget()
 }
 

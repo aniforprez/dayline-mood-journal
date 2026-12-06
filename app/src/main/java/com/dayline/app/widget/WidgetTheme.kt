@@ -18,6 +18,7 @@ import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.colorSchemeFor
 import com.dayline.app.ui.theme.effectiveColorTheme
+import com.dayline.app.ui.theme.mutedOnMoodTint
 
 /** Whether the widgets take the wallpaper's colours: Material You is picked in Settings and the phone has it. */
 internal fun usesDynamicColors(
@@ -25,10 +26,15 @@ internal fun usesDynamicColors(
     sdkInt: Int,
 ): Boolean = effectiveColorTheme(colorTheme, sdkInt) == ColorTheme.WALLPAPER
 
-/** The two roles the mockup uses that Glance's own colour set lacks: the widget surface, and the thin lines on it. */
+/**
+ * The roles the mockup uses that Glance's own colour set lacks: the widget surface, the thin lines on it, the
+ * highlighted cell of the week strip and the neutral entry pip.
+ */
 internal class WidgetPalette(
     val surfaceContainer: ColorProvider,
     val outlineVariant: ColorProvider,
+    val selected: ColorProvider,
+    val pip: ColorProvider,
 )
 
 // Glance has no theme slot for these two roles, so they travel as a local, set in one place (WidgetTheme).
@@ -42,6 +48,10 @@ internal object WidgetColors {
         @Composable get() = LocalWidgetPalette.current.surfaceContainer
     val outlineVariant: ColorProvider
         @Composable get() = LocalWidgetPalette.current.outlineVariant
+    val selected: ColorProvider
+        @Composable get() = LocalWidgetPalette.current.selected
+    val pip: ColorProvider
+        @Composable get() = LocalWidgetPalette.current.pip
 }
 
 private fun schemes(
@@ -87,6 +97,8 @@ internal fun WidgetTheme(
         WidgetPalette(
             surfaceContainer = ColorProvider(day = light.surfaceContainer, night = dark.surfaceContainer),
             outlineVariant = ColorProvider(day = light.outlineVariant, night = dark.outlineVariant),
+            selected = ColorProvider(day = light.surfaceContainerHighest, night = dark.surfaceContainerHighest),
+            pip = ColorProvider(day = mutedOnMoodTint(light), night = mutedOnMoodTint(dark)),
         )
     CompositionLocalProvider(LocalWidgetPalette provides palette) {
         GlanceTheme(colors = ColorProviders(light = light, dark = dark), content = content)

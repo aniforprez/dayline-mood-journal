@@ -69,7 +69,13 @@ class ServiceLocator(
     val draftStore: DraftStore by lazy { DraftStore(File(appContext.noBackupFilesDir, "drafts")) }
 
     /** What the home screen widgets show; with the app lock on it reads and shows nothing of the journal. */
-    val widgetData: WidgetData by lazy { WidgetData(repository) { settingsStore.settings().first().lockEnabled } }
+    val widgetData: WidgetData by lazy {
+        WidgetData(
+            repository,
+            timelineOrder = { settingsStore.settings().first().timelineOrder },
+            isLocked = { settingsStore.settings().first().lockEnabled },
+        )
+    }
 
     val widgetUpdater: WidgetUpdater by lazy { WidgetUpdater(appContext, clock) }
 

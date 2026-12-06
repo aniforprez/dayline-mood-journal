@@ -8,6 +8,7 @@ import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.settings.AppSettings
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
+import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -104,6 +105,12 @@ class WidgetUpdaterTest {
         settings.value = settings.value.copy(themeMode = ThemeMode.DARK)
         awaitRefresh()
         settings.value = settings.value.copy(themeMode = ThemeMode.LIGHT)
+        awaitRefresh()
+    }
+
+    @Test
+    fun aNewTimelineOrderRefreshesTheWidgets() {
+        settings.value = settings.value.copy(timelineOrder = TimelineOrder.NEWEST_FIRST)
         awaitRefresh()
     }
 

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The picker's preview of the Week strip, in the Dayline light palette: seven days, each with a face and a pip. The
+     weekday letters and numbers are text, which a drawable cannot show, so the preview leaves them out. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item
+    android:width="300dp"
+    android:height="72dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#FFFCF6" />
+      <corners android:radius="22dp" />
+    </shape>
+  </item>
+  <item
+    android:width="40dp"
+    android:height="60dp"
+    android:gravity="start|center_vertical"
+    android:left="252dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#EAE3D5" />
+      <corners android:radius="14dp" />
+    </shape>
+  </item>
+  <item
+    android:width="22dp"
+    android:height="22dp"
+    android:drawable="@drawable/ic_widget_face_4"
+    android:gravity="start|center_vertical"
+    android:left="17dp" />
+  <item
+    android:width="22dp"
+    android:height="22dp"
+    android:drawable="@drawable/ic_widget_face_3"
+    android:gravity="start|center_vertical"
+    android:left="58dp" />
+  <item
+    android:width="22dp"
+    android:height="22dp"
+    android:drawable="@drawable/ic_widget_face_2"
+    android:gravity="start|center_vertical"
+    android:left="139dp" />
+  <item
+    android:width="22dp"
+    android:height="22dp"
+    android:drawable="@drawable/ic_widget_face_4"
+    android:gravity="start|center_vertical"
+    android:left="179dp" />
+  <item
+    android:width="22dp"
+    android:height="22dp"
+    android:drawable="@drawable/ic_widget_face_5"
+    android:gravity="start|center_vertical"
+    android:left="220dp" />
+  <item
+    android:width="22dp"
+    android:height="22dp"
+    android:drawable="@drawable/ic_widget_face_4"
+    android:gravity="start|center_vertical"
+    android:left="261dp" />
+  <item
+    android:width="5dp"
+    android:height="5dp"
+    android:gravity="start|bottom"
+    android:left="25dp"
+    android:bottom="9dp">
+    <shape android:shape="oval">
+      <solid android:color="#8A8476" />
+    </shape>
+  </item>
+  <item
+    android:width="5dp"
+    android:height="5dp"
+    android:gravity="start|bottom"
+    android:left="66dp"
+    android:bottom="9dp">
+    <shape android:shape="oval">
+      <solid android:color="#8A8476" />
+    </shape>
+  </item>
+  <item
+    android:width="5dp"
+    android:height="5dp"
+    android:gravity="start|bottom"
+    android:left="147dp"
+    android:bottom="9dp">
+    <shape android:shape="oval">
+      <solid android:color="#8A8476" />
+    </shape>
+  </item>
+  <item
+    android:width="5dp"
+    android:height="5dp"
+    android:gravity="start|bottom"
+    android:left="228dp"
+    android:bottom="9dp">
+    <shape android:shape="oval">
+      <solid android:color="#8A8476" />
+    </shape>
+  </item>
+  <item
+    android:width="5dp"
+    android:height="5dp"
+    android:gravity="start|bottom"
+    android:left="269dp"
+    android:bottom="9dp">
+    <shape android:shape="oval">
+      <solid android:color="#8A8476" />
+    </shape>
+  </item>
+</layer-list>

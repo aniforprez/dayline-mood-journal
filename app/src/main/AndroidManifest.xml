@@ -58,7 +58,8 @@
       android:taskAffinity=""
       android:theme="@style/Theme.Dayline.QuickDrawer"
       android:windowSoftInputMode="adjustResize" />
-    <!-- The home screen widgets (Glance). They only show today's mood and start the quick drawers or add a check-in. -->
+    <!-- The home screen widgets (Glance). They show the mood and the journal's days and entries (nothing while the app lock is on), start the quick
+         drawers, open a day or an entry through the app lock's gate, or add a check-in. -->
     <receiver
       android:name=".widget.WriteWidgetReceiver"
       android:exported="true"
@@ -91,6 +92,28 @@
       <meta-data
         android:name="android.appwidget.provider"
         android:resource="@xml/widget_mood_write" />
+    </receiver>
+    <receiver
+      android:name=".widget.WeekWidgetReceiver"
+      android:exported="true"
+      android:label="@string/widget_label_week">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/widget_week" />
+    </receiver>
+    <receiver
+      android:name=".widget.TodayWidgetReceiver"
+      android:exported="true"
+      android:label="@string/widget_label_today">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/widget_today" />
     </receiver>
     <!-- Today rolls over at midnight: MidnightAlarm's alarm fires this receiver (ACTION_DATE_CHANGED is not delivered
          to manifest receivers from Android 8, so it is not in the filter). The filter covers a changed clock or zone,

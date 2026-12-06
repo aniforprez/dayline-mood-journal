@@ -12,7 +12,6 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -34,7 +33,7 @@ class WriteWidget : GlanceAppWidget() {
     }
 }
 
-class WriteWidgetReceiver : GlanceAppWidgetReceiver() {
+class WriteWidgetReceiver : DaylineWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = WriteWidget()
 }
 

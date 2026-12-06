@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.glance.appwidget.updateAll
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.settings.AppSettings
+import com.dayline.app.ui.settings.ColorTheme
+import com.dayline.app.ui.settings.ThemeMode
+import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -41,14 +44,25 @@ class WidgetUpdater(
     }
 
     /**
-     * Watches the journal's tables (every write goes through the one database, whoever makes it) and the lock and
-     * colour theme settings, refreshing the widgets on each change. Call once per process.
+     * Sets the midnight alarm without refreshing anything. The widgets' receivers call it when a widget is placed
+     * and on every update, and [start] does when the app starts, so that the alarm is back after a force-stop or a
+     * reboot even if nothing is written before midnight.
+     */
+    fun armMidnight() {
+        midnight?.arm()
+    }
+
+    /**
+     * Watches the journal's tables (every write goes through the one database, whoever makes it) and the lock,
+     * colour theme, light/dark and timeline order settings, refreshing the widgets on each change. Arms the midnight
+     * alarm. Call once per process.
      */
     fun start(
         scope: CoroutineScope,
         database: AppDatabase,
         settings: Flow<AppSettings>,
     ) {
+        armMidnight()
         scope.launch {
             database.invalidationTracker
                 .createFlow("entries", "mood_checkins", "day_moods", emitInitialState = false)
@@ -56,7 +70,7 @@ class WidgetUpdater(
         }
         scope.launch {
             settings
-                .map { Triple(it.lockEnabled, it.colorTheme, it.themeMode) }
+                .map { WidgetSettings(it.lockEnabled, it.colorTheme, it.themeMode, it.timelineOrder) }
                 .distinctUntilChanged()
                 .drop(1) // What is stored at the start is what the widgets already show.
                 .collect { refreshQuietly() }
@@ -76,8 +90,18 @@ class WidgetUpdater(
     }
 }
 
+/** The settings that change what a widget shows. */
+private data class WidgetSettings(
+    val lock: Boolean,
+    val colorTheme: ColorTheme,
+    val themeMode: ThemeMode,
+    val timelineOrder: TimelineOrder,
+)
+
 private suspend fun updateEveryWidget(context: Context) {
     WriteWidget().updateAll(context)
     MoodWidget().updateAll(context)
     MoodWriteWidget().updateAll(context)
+    WeekWidget().updateAll(context)
+    TodayWidget().updateAll(context)
 }

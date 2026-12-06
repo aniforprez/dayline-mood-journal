@@ -40,5 +40,17 @@ class WidgetProvidersTest {
     fun theMoodWidgetIsFourCellsWideAndOneTall() = assertWidget("widget_mood", 4, 1)
 
     @Test
+    fun theWeekWidgetIsFourCellsWideAndOneTall() = assertWidget("widget_week", 4, 1)
+
+    @Test
+    fun theTodayWidgetIsFourByTwoAndResizable() {
+        assertWidget("widget_today", 4, 2)
+        val info = provider("widget_today")
+        assertEquals("horizontal|vertical", info.attr("resizeMode"))
+        assertTrue("it can shrink in height", info.attr("minResizeHeight").endsWith("dp"))
+        assertTrue("it can shrink in width", info.attr("minResizeWidth").endsWith("dp"))
+    }
+
+    @Test
     fun theMoodAndWriteWidgetIsOneCellWideAndTwoTall() = assertWidget("widget_mood_write", 1, 2)
 }

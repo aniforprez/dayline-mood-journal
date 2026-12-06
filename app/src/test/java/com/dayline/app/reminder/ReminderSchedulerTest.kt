@@ -46,7 +46,21 @@ class ReminderSchedulerTest {
     private lateinit var scope: CoroutineScope
     private lateinit var store: SettingsStore
     private lateinit var scheduler: ReminderScheduler
-    private val alarms get() = shadowOf(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+    private val alarms get() = ReminderAlarms(shadowOf(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager))
+
+    /**
+     * The reminder's alarms only. The AlarmManager is shared with whatever else the app arms as it starts (the home
+     * screen widgets' midnight alarm), so the reminder's are told apart by the receiver they fire.
+     */
+    private class ReminderAlarms(
+        shadow: ShadowAlarmManager,
+    ) {
+        val scheduledAlarms =
+            shadow.scheduledAlarms.filter {
+                shadowOf(it.operation).savedIntent.component?.className == ReminderReceiver::class.java.name
+            }
+    }
+
     private val notifications
         get() = shadowOf(context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
 

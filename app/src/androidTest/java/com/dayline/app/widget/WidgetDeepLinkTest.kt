@@ -19,6 +19,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * What a widget tap does on the phone: the intents the widgets fire (see WidgetLockTest for which widget fires which)
@@ -75,6 +76,47 @@ class WidgetDeepLinkTest {
                 // The mood half of Mood + write.
                 DeepLinks.quickMoodIntent(context) to "quickMoodSheet",
             )
+
+    /** What the Week strip and Today's entries open, with an entry each on yesterday and today to open them on. */
+    private fun screenIntents(): List<Pair<Intent, String>> {
+        val today = LocalDate.now(services.clock)
+        val entry =
+            runBlocking {
+                services.repository.addEntry(today.minusDays(1), LocalTime.of(9, 0), "yesterday")
+                services.repository.addEntry(today, LocalTime.of(9, 0), "today")
+            }
+        return listOf(
+            DeepLinks.dayIntent(context, today.minusDays(1)) to "dayList", // A day in the Week strip.
+            DeepLinks.entryIntent(context, entry) to "entryText", // A row of Today's entries.
+            DeepLinks.homeIntent(context) to "homeList", // Today's header.
+        )
+    }
+
+    @Test
+    fun withTheLockOffTheWeekAndTodayIntentsOpenTheirScreens() {
+        givenLock(on = false)
+        screenIntents().forEach { (intent, tag) ->
+            launch(intent)
+            await { shown(tag) }
+            assertFalse(shown("lockScreen"))
+            scenarios.removeAt(0).close()
+        }
+        assertFalse(credential.prompted)
+    }
+
+    @Test
+    fun withTheLockOnTheWeekAndTodayIntentsShowTheGateAndThenTheirScreens() {
+        givenLock(on = true)
+        screenIntents().forEach { (intent, tag) ->
+            launch(intent)
+            await { shown("lockScreen") && credential.prompted }
+            assertFalse("$tag shows while locked", shown(tag))
+            credential.succeed()
+            await { !shown("lockScreen") && shown(tag) }
+            scenarios.removeAt(0).close()
+            services.appLock.relock()
+        }
+    }
 
     @Test
     fun withTheLockOffEachWidgetIntentOpensItsDrawer() {
