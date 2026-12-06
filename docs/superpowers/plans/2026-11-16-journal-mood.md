@@ -1202,7 +1202,13 @@ Four passes on branch `task-18-landscape`, each reviewed. Portrait phones must l
 - In the wide layout Calendar and Mood each have a left column with the Week/Month/Year switch, the period title and arrows, and the stat cards (stacked), and the right pane gets the content: Calendar's grid (and the chosen day's entries below it, as today); Mood's trend and grid side by side, and the mood mix in the left column.
 - Tests: at 800 × 360 the grid (Calendar) and the trend (Mood) are displayed without scrolling; switching period and paging still work; portrait unchanged.
 
-**Each pass:** tests first; `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest` plus focused `connectedDebugAndroidTest` runs of the touched classes; real landscape screenshots on the emulator next to the mockup. Commits: `feat: navigation rail in wide windows`, `feat: the editor fits a landscape phone`, `feat: Home in two panes in wide windows`, `feat: Calendar and Mood in two panes in wide windows`.
+**18e: tablets and foldables (added 2026-12-06 at the user's request, the cheap parts only).**
+- Check every screen with the rail (Home, Calendar, Mood, Settings, Day, Search, the editor) at tablet and unfolded sizes, e.g. 840 × 900, 1280 × 800 and 840 × 700, and fix what looks off: pane proportions, content that stretches too wide (cap reading widths), and Calendar and Mood using the extra height (e.g. the chosen day's entries beside or under the grid).
+- **Foldables:** read the fold with `androidx.window` (`WindowInfoTracker` / `FoldingFeature`; add the latest stable version). In book posture (a vertical fold that separates or occludes), two-pane screens split exactly at the fold so nothing sits across the hinge. In tabletop posture (a horizontal fold), no content sits across the fold (pad or split around it). Without a fold, nothing changes.
+- Tests: forced tablet sizes (inject `AppLayout` as in 18b/18c) checking bounds; fold cases with the `androidx.window:window-testing` library (`WindowLayoutInfoPublisherRule` / a fake `FoldingFeature`), since there's no foldable emulator here.
+- Not in this task: the editor as a side panel on tablets (backlog).
+
+**Each pass:** tests first; `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest` plus focused `connectedDebugAndroidTest` runs of the touched classes; real landscape screenshots on the emulator next to the mockup. Commits: `feat: navigation rail in wide windows`, `feat: the editor fits a landscape phone`, `feat: Home in two panes in wide windows`, `feat: Calendar and Mood in two panes in wide windows`, `feat: tablet sizes and fold-aware panes`.
 
 ---
 
