@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation.compose.rememberNavController
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowMetricsCalculator
@@ -50,25 +53,32 @@ class FoldNavGraphTest {
 
     private val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
 
-    private fun start() {
+    private fun start(rtl: Boolean = false) {
         compose.setContent {
-            DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
-                NavGraph(
-                    navController = rememberNavController(),
-                    clock = clock,
-                    home = { _, _, _ -> Text("home tab", Modifier.testTag("homeStub")) },
-                    mood = { Text("mood tab") },
-                    settings = {
-                        ReadingColumn { Box(Modifier.fillMaxSize().testTag("settingsStub")) { Text("settings tab") } }
-                    },
-                    editor = { session ->
-                        Column(Modifier.testTag("editorStub")) {
-                            val target = session.target
-                            if (target is EditorTarget.New) Text("editor ${target.date}")
-                            Button(onClick = session.onClose) { Text("close editor") }
-                        }
-                    },
-                )
+            val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                    NavGraph(
+                        navController = rememberNavController(),
+                        clock = clock,
+                        home = { _, _, _ -> Text("home tab", Modifier.testTag("homeStub")) },
+                        mood = { Text("mood tab") },
+                        settings = {
+                            ReadingColumn {
+                                Box(
+                                    Modifier.fillMaxSize().testTag("settingsStub"),
+                                ) { Text("settings tab") }
+                            }
+                        },
+                        editor = { session ->
+                            Column(Modifier.testTag("editorStub")) {
+                                val target = session.target
+                                if (target is EditorTarget.New) Text("editor ${target.date}")
+                                Button(onClick = session.onClose) { Text("close editor") }
+                            }
+                        },
+                    )
+                }
             }
         }
         compose.waitForIdle()
@@ -88,7 +98,8 @@ class FoldNavGraphTest {
             ) {
                 bounds.height() / 2
             } else {
-                bounds.width() / 2
+                // Off centre, so the two sides differ and the larger one is not the same in both directions.
+                bounds.width() * 2 / 5
             }
         return fakeFoldingFeature(compose.activity, center, size, FoldingFeature.State.HALF_OPENED, orientation)
     }
@@ -159,8 +170,13 @@ class FoldNavGraphTest {
     }
 
     @Test
-    fun aBookKeepsAOnePaneScreenAndTheEditorOnOneSideOfTheHinge() {
-        start()
+    fun aBookKeepsAOnePaneScreenAndTheEditorOnOneSideOfTheHinge() = assertBookKeepsOneSide(rtl = false)
+
+    @Test
+    fun rtlABookKeepsAOnePaneScreenAndTheEditorOnOneSideOfTheHinge() = assertBookKeepsOneSide(rtl = true)
+
+    private fun assertBookKeepsOneSide(rtl: Boolean) {
+        start(rtl)
         val feature = fold(FoldingFeature.Orientation.VERTICAL)
         publish(feature)
         val hinge = feature.bounds

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -26,11 +27,67 @@ class FoldPanesTest {
 
     private fun show(
         hinge: Hinge,
+        rtl: Boolean = false,
+        rail: Dp = 0.dp,
         screen: @Composable (DpSize) -> Unit,
     ) {
-        rule.setContent { ForcedWindow(window, facts, hinge = hinge) { screen(window) } }
+        rule.setContent {
+            ForcedWindow(window, facts, hinge = hinge, rtl = rtl, railWidth = rail) {
+                screen(DpSize(window.width - rail, window.height))
+            }
+        }
         rule.waitForIdle()
         rule.waitForIdle()
+    }
+
+    /** Right to left: the side pane is the right one, so it starts at the fold's right edge. */
+    private fun assertSplitAtTheFoldRtl(
+        sideTag: String,
+        mainTag: String,
+    ) {
+        val fold = hinge()
+        val side = bounds(sideTag)
+        val main = bounds(mainTag)
+        assertEquals(
+            "the side pane starts at the fold's right edge: $side, $fold",
+            fold.right.toFloat(),
+            side.left,
+            1.5f,
+        )
+        assertTrue("the main pane ends at the fold's left edge: $main, $fold", main.right <= fold.left + 1.5f)
+        assertTrue("the main pane is not cut: $main", main.width > 100f)
+    }
+
+    private val offCentre = Hinge(left = 408.dp, width = 24.dp)
+
+    @Test
+    fun rtlCalendarSplitsAtTheFoldBesideARail() {
+        show(offCentre, rtl = true, rail = 200.dp) { Screens.Calendar(it) }
+        assertSplitAtTheFoldRtl("sidePane", "calendarList")
+    }
+
+    @Test
+    fun rtlMoodSplitsAtTheFoldBesideARail() {
+        show(offCentre, rtl = true, rail = 200.dp) { Screens.Mood(it) }
+        assertSplitAtTheFoldRtl("sidePane", "moodList")
+    }
+
+    @Test
+    fun rtlHomeSplitsAtTheFoldBesideARail() {
+        show(offCentre, rtl = true, rail = 200.dp) { Screens.Home(it) }
+        assertSplitAtTheFoldRtl("homeSidePane", "homeDay")
+    }
+
+    @Test
+    fun rtlSettingsStaysOnOneSideOfTheFoldBesideARail() {
+        show(offCentre, rtl = true, rail = 200.dp) { Screens.Settings(it) }
+        assertOneSide("settingsList")
+    }
+
+    @Test
+    fun ltrSettingsStaysOnOneSideOfTheFoldBesideARail() {
+        show(offCentre, rail = 200.dp) { Screens.Settings(it) }
+        assertOneSide("settingsList")
     }
 
     private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow

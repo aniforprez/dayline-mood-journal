@@ -1,7 +1,11 @@
 package com.dayline.app.ui.tablet
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -12,12 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.window.core.layout.WindowSizeClass
@@ -52,6 +58,8 @@ fun ForcedWindow(
     facts: WindowFacts,
     modifier: Modifier = Modifier,
     hinge: Hinge? = null,
+    rtl: Boolean = false,
+    railWidth: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) {
@@ -76,8 +84,15 @@ fun ForcedWindow(
                     WindowSizeClass(size.width.value.toInt(), size.height.value.toInt()),
                     fold?.let { AppFold(it, vertical = true) },
                 )
+            val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             Box(modifier.size(size).onGloballyPositioned { origin = it.positionInWindow().round() }) {
-                CompositionLocalProvider(LocalAppLayout provides layout, content = content)
+                CompositionLocalProvider(LocalAppLayout provides layout, LocalLayoutDirection provides direction) {
+                    // Like the rail: a strip at the start edge (the right in RTL) that the content sits beside.
+                    Row(Modifier.fillMaxSize()) {
+                        Spacer(Modifier.width(railWidth))
+                        Box(Modifier.weight(1f)) { content() }
+                    }
+                }
             }
         }
     }

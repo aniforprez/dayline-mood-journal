@@ -17,7 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dayline.app.ui.navigation.LocalAppLayout
 import kotlin.math.roundToInt
@@ -86,8 +88,8 @@ class PaneSplit(
 
 /**
  * The split of a two-pane screen over [span]: [preferredSide] wide with no gap, or, in a book posture with the fold
- * inside the screen, the side pane up to the fold's left edge and the hinge's width as the gap, so nothing is across
- * the hinge.
+ * inside the screen, the side pane up to the fold (its left edge; in a right-to-left layout the side pane is on the
+ * right and starts at the fold's right edge) and the hinge's width as the gap, so nothing is across the hinge.
  */
 @Composable
 fun rememberPaneSplit(
@@ -96,8 +98,12 @@ fun rememberPaneSplit(
 ): PaneSplit {
     val fold = LocalAppLayout.current.bookFold
     val density = LocalDensity.current
-    val sidePx = fold?.let { it.left - span.left } ?: 0
-    val mainPx = fold?.let { span.left + span.width - it.right } ?: 0
+    // The side pane is the first pane of the row: on the left, or on the right in a right-to-left layout.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val leftPx = fold?.let { it.left - span.left } ?: 0
+    val rightPx = fold?.let { span.left + span.width - it.right } ?: 0
+    val sidePx = if (rtl) rightPx else leftPx
+    val mainPx = if (rtl) leftPx else rightPx
     return if (fold != null && sidePx > 0 && mainPx > 0) {
         with(density) { PaneSplit(sidePx.toDp(), fold.width.toDp()) }
     } else {
@@ -107,23 +113,24 @@ fun rememberPaneSplit(
 
 /**
  * The padding that keeps a one-pane view over [span] off the hinge of a book posture: it takes the larger side of the
- * fold (the end side when they are as large). None without a fold, or when the fold is not inside the view.
+ * fold (the right one when they are as large). None without a fold, or when the fold is not inside the view.
  */
 @Composable
 fun foldSidePadding(span: WindowSpan): PaddingValues {
     val fold = LocalAppLayout.current.bookFold
     val density = LocalDensity.current
-    var start = 0.dp
-    var end = 0.dp
+    // The fold is in physical pixels, so the padding is too (left and right, whatever the layout direction).
+    var left = 0.dp
+    var right = 0.dp
     if (fold != null && span.width > 0) {
         val before = fold.left - span.left
         val after = span.left + span.width - fold.right
         with(density) {
-            if (after >= before && after > 0) start = (fold.right - span.left).coerceAtLeast(0).toDp()
-            if (after < before && before > 0) end = (span.left + span.width - fold.left).coerceAtLeast(0).toDp()
+            if (after >= before && after > 0) left = (fold.right - span.left).coerceAtLeast(0).toDp()
+            if (after < before && before > 0) right = (span.left + span.width - fold.left).coerceAtLeast(0).toDp()
         }
     }
-    return PaddingValues(start = start, end = end)
+    return PaddingValues.Absolute(left = left, right = right)
 }
 
 /**
