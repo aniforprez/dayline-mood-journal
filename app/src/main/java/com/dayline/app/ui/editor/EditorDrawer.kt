@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -122,7 +123,7 @@ private fun Sheet(
             onClose = close,
             initialText = open.initialText,
         )
-    val short = LocalAppLayout.current.heightCompact
+    val short = LocalAppLayout.current.shortEditor
     val bottomAndSides = WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
     ModalBottomSheet(
         onDismissRequest = { state.close() },
@@ -150,6 +151,14 @@ private fun Sheet(
                 .semantics {
                     paneTitle = paneTitleText
                     isTraversalGroup = true
+                    // The handle gave a screen reader its dismiss action; without it the pane has its own, which asks
+                    // the editor like every other close (so unsaved text is still asked about).
+                    if (short) {
+                        dismiss {
+                            requests.trySend(Unit)
+                            true
+                        }
+                    }
                 },
         ) {
             ProvideKeyboardDismissal(gate)

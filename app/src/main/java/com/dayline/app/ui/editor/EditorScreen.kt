@@ -182,7 +182,7 @@ fun EditorContent(
     BackHandler(enabled = unsaved || ui.saving, onBack = leave)
 
     // A phone on its side has no height to spare: the editor then has its own short layout.
-    val short = LocalAppLayout.current.heightCompact
+    val short = LocalAppLayout.current.shortEditor
     Column(modifier.fillMaxSize()) {
         val body = Modifier.weight(1f)
         if (short && ui.status == EditorStatus.READY) {
@@ -343,13 +343,14 @@ private fun ShortForm(
             ) {
                 Text(stringResource(R.string.editor_save))
             }
+            // Pinned under Save, outside the scrolling part: they explain why Save did nothing, so never scrolled away.
+            SaveError(ui.saveFailed, R.string.editor_save_error, "saveError")
+            SaveError(ui.saveInFuture, R.string.editor_save_future, "saveFutureError")
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 DateTimeRow(ui, actions, clock, timeFormat)
-                SaveError(ui.saveFailed, R.string.editor_save_error, "saveError")
-                SaveError(ui.saveInFuture, R.string.editor_save_future, "saveFutureError")
                 MoodSection(ui, actions.onChoiceChange, timeFormat)
             }
         }

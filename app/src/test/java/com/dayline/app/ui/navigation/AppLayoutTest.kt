@@ -12,6 +12,16 @@ class AppLayoutTest {
     ) = AppLayout(WindowSizeClass(minWidthDp = widthDp, minHeightDp = heightDp))
 
     @Test
+    fun theShortEditorNeedsAShortAndAtLeastMediumWideWindow() {
+        assertTrue(layout(800, 360).shortEditor)
+        assertTrue(layout(600, 479).shortEditor)
+        assertFalse(layout(599, 360).shortEditor)
+        assertFalse(layout(411, 400).shortEditor)
+        assertFalse(layout(800, 480).shortEditor)
+        assertFalse(AppLayout.Portrait.shortEditor)
+    }
+
+    @Test
     fun aPortraitPhoneIsNotWide() {
         assertFalse(layout(411, 914).wide)
         assertFalse(layout(360, 640).wide)

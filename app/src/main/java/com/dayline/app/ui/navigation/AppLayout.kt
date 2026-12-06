@@ -26,6 +26,14 @@ class AppLayout(
     val wide: Boolean
         get() = widthAtLeastMedium || heightCompact
 
+    /**
+     * The editor's short layout (a side column of 280 dp beside the text box) needs a short window that is also wide
+     * enough for it: at least medium wide. A narrow short window (split screen, a small freeform window) keeps the
+     * ordinary editor, which scrolls.
+     */
+    val shortEditor: Boolean
+        get() = heightCompact && widthAtLeastMedium
+
     override fun equals(other: Any?): Boolean = other is AppLayout && other.sizeClass == sizeClass
 
     override fun hashCode(): Int = sizeClass.hashCode()

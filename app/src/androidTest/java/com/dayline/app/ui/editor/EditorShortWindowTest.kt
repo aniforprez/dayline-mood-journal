@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -64,6 +65,8 @@ class EditorShortWindowTest {
     private fun newUi(
         text: String = "",
         hasChanges: Boolean = false,
+        saveFailed: Boolean = false,
+        saveInFuture: Boolean = false,
     ) = EditorUi(
         status = EditorStatus.READY,
         isNew = true,
@@ -73,6 +76,8 @@ class EditorShortWindowTest {
         choice = CheckinChoice.None,
         options = listOf(CheckinOption(1, 4, LocalTime.of(9, 0), linkedElsewhere = false)),
         hasChanges = hasChanges,
+        saveFailed = saveFailed,
+        saveInFuture = saveInFuture,
     )
 
     private fun show(
@@ -211,6 +216,45 @@ class EditorShortWindowTest {
         rule.onNodeWithTag("shortEditor").assertIsDisplayed()
         rule.onNodeWithTag("entryText").assertIsDisplayed()
         rule.onNodeWithText("Save").assertIsDisplayed()
+    }
+
+    @Test
+    fun aFailedSaveMessageIsFullyVisibleWithTheKeyboardUp() {
+        ui = newUi(saveFailed = true)
+        show(LANDSCAPE, KEYBOARD)
+        assertWhollyAbove("saveError", LANDSCAPE.height - KEYBOARD)
+        rule.onNodeWithText("Save").assertIsDisplayed()
+    }
+
+    @Test
+    fun aFutureDateMessageIsFullyVisibleWithTheKeyboardUp() {
+        ui = newUi(saveInFuture = true)
+        show(LANDSCAPE, KEYBOARD)
+        assertWhollyAbove("saveFutureError", LANDSCAPE.height - KEYBOARD)
+        rule.onNodeWithText("Save").assertIsDisplayed()
+    }
+
+    @Test
+    fun aNarrowShortWindowKeepsTheOrdinaryEditorWithAUsableTextBox() {
+        // A phone in split screen: short, but not wide enough for a side column.
+        val narrow = DpSize(411.dp, 400.dp)
+        show(narrow)
+        rule.onNodeWithTag("shortEditor").assertDoesNotExist()
+        val box = rule.onNodeWithTag("entryText").getUnclippedBoundsInRoot()
+        assertTrue("the text box is only ${box.width} wide", box.width >= 370.dp)
+        assertTrue("the text box is only ${box.height} high", box.height >= 200.dp)
+        // Save is pinned; the date, chips and faces are reached by scrolling the form.
+        rule.onNodeWithText("Save").assertIsDisplayed()
+        rule.onNodeWithTag("entryText").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("dateButton").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("No mood").performScrollTo().assertIsDisplayed()
+        rule
+            .onAllNodesWithContentDescription(
+                "New check-in: ",
+                substring = true,
+            )[4]
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test
