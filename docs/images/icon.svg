@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 12 84 84" width="128" height="128" role="img" aria-label="Dayline icon">
+  <!-- The launcher icon (res/drawable/ic_launcher_*.xml) on a rounded square. -->
+  <rect x="12" y="12" width="84" height="84" rx="20" fill="#2F5D62"/>
+  <g transform="translate(54 54) scale(0.9) translate(-54 -54)">
+    <path transform="rotate(8 55 54)" fill="#E8C99A" d="M43,27h24a9,9 0,0 1,9 9v36a9,9 0,0 1,-9 9h-24a9,9 0,0 1,-9 -9v-36a9,9 0,0 1,9 -9z"/>
+    <path fill="#F5EFE3" d="M40,30h24a9,9 0,0 1,9 9v36a9,9 0,0 1,-9 9h-24a9,9 0,0 1,-9 -9v-36a9,9 0,0 1,9 -9z"/>
+    <path fill="#E0A85A" d="M58,41a5,5 0,1 0,10 0a5,5 0,1 0,-10 0z"/>
+    <path fill="none" stroke="#2F5D62" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M37,41q3,-2 6,0t6,0M37,52q3,-2 6,0t6,0t6,0t6,0t6,0M37,62q3,-2 6,0t6,0t6,0t6,0t6,0M37,72q3,-2 6,0t6,0t6,0"/>
+  </g>
+</svg>
