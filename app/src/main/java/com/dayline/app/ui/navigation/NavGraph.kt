@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -52,6 +53,7 @@ import com.dayline.app.R
 import com.dayline.app.shortcut.DeepLinkRequest
 import com.dayline.app.ui.calendar.CalendarRoute
 import com.dayline.app.ui.common.rememberAnimationsEnabled
+import com.dayline.app.ui.common.rememberWindowSpan
 import com.dayline.app.ui.day.DayRoute
 import com.dayline.app.ui.day.parseDateArgument
 import com.dayline.app.ui.editor.EditorDrawerState
@@ -256,7 +258,16 @@ fun NavGraph(
                     val barPadding = if (showBar) innerPadding.calculateBottomPadding() else 0.dp
                     // The same Row in both layouts, with the host after the rail's `if`, so the host keeps its place in
                     // the composition (and its back stack, saved state and animations) when the layout changes.
-                    Row(Modifier.fillMaxSize()) {
+                    // In a tabletop posture (a horizontal fold) everything stays in the half above the fold; the layout
+                    // already counts only that height (see appLayoutFor).
+                    val span = rememberWindowSpan()
+                    val belowFold = span.belowFold(appLayout.tabletopFold?.top)
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .then(span.modifier)
+                            .padding(bottom = with(LocalDensity.current) { belowFold.toDp() }),
+                    ) {
                         if (showRail) {
                             AppNavigationRail(onNewEntry = ::newEntry) {
                                 topLevelDestinations.forEach { RailTabFor(it, currentDestination, navController) }

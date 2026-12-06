@@ -57,6 +57,7 @@ import com.dayline.app.R
 import com.dayline.app.data.db.SearchResult
 import com.dayline.app.services
 import com.dayline.app.ui.common.CenteredRemainder
+import com.dayline.app.ui.common.ReadingColumn
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodFace
@@ -101,13 +102,16 @@ fun SearchContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxSize().imePadding()) {
-        SearchBar(state.query, onQueryChange, onBack)
-        when {
-            state.results.isNotEmpty() -> Results(state.results, state.query, onOpenResult)
-            state.query.isBlank() -> EmptyMessage("searchHint", R.string.search_hint_title, R.string.search_hint_body)
-            state.loaded ->
-                EmptyMessage("searchNoResults", R.string.search_no_results_title, R.string.search_no_results_body)
+    ReadingColumn(modifier.imePadding()) {
+        Column(Modifier.fillMaxSize()) {
+            SearchBar(state.query, onQueryChange, onBack)
+            when {
+                state.results.isNotEmpty() -> Results(state.results, state.query, onOpenResult)
+                state.query.isBlank() ->
+                    EmptyMessage("searchHint", R.string.search_hint_title, R.string.search_hint_body)
+                state.loaded ->
+                    EmptyMessage("searchNoResults", R.string.search_no_results_title, R.string.search_no_results_body)
+            }
         }
     }
 }

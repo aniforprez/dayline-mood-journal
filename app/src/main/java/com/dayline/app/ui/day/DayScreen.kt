@@ -55,6 +55,7 @@ import com.dayline.app.R
 import com.dayline.app.services
 import com.dayline.app.ui.common.CenteredRemainder
 import com.dayline.app.ui.common.DateHeader
+import com.dayline.app.ui.common.ReadingColumn
 import com.dayline.app.ui.common.TimePickerDialog
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
@@ -149,45 +150,47 @@ fun DayContent(
     var showMoodPicker by rememberSaveable { mutableStateOf(false) }
     var showAddCheckin by rememberSaveable { mutableStateOf(false) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        // The navigation host already pads for the system bars.
-        contentWindowInsets = WindowInsets(0),
-        topBar = { BackBar(actions.onBack) },
-        floatingActionButton = {
-            FloatingActionButton(onClick = actions.onNewEntry) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_entry))
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            if (state.loaded && state.items.isEmpty()) {
-                // Nothing yet: the message is centered in the space below the date and the mood row.
-                CenteredRemainder(
-                    bottomInset = FabClearance,
-                    message = { EmptyDay() },
-                    modifier = Modifier.testTag("dayList").padding(horizontal = Spacing.Md),
-                ) {
-                    DateHeader(state.date, Modifier.padding(bottom = Spacing.Md))
-                    MoodRow(state, { showMoodPicker = true }, { showAddCheckin = true })
+    ReadingColumn(modifier) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            // The navigation host already pads for the system bars.
+            contentWindowInsets = WindowInsets(0),
+            topBar = { BackBar(actions.onBack) },
+            floatingActionButton = {
+                FloatingActionButton(onClick = actions.onNewEntry) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_entry))
                 }
-            } else {
-                // Opens at the top in either order. The bottom padding clears the + button.
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().testTag("dayList"),
-                    contentPadding = PaddingValues(start = Spacing.Md, end = Spacing.Md, bottom = FabClearance),
-                ) {
-                    item { DateHeader(state.date, Modifier.padding(bottom = Spacing.Md)) }
-                    item {
-                        MoodRow(
-                            state = state,
-                            onChange = { showMoodPicker = true },
-                            onCheckIn = { showAddCheckin = true },
-                            modifier = Modifier.padding(bottom = Spacing.Md),
-                        )
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { padding ->
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                if (state.loaded && state.items.isEmpty()) {
+                    // Nothing yet: the message is centered in the space below the date and the mood row.
+                    CenteredRemainder(
+                        bottomInset = FabClearance,
+                        message = { EmptyDay() },
+                        modifier = Modifier.testTag("dayList").padding(horizontal = Spacing.Md),
+                    ) {
+                        DateHeader(state.date, Modifier.padding(bottom = Spacing.Md))
+                        MoodRow(state, { showMoodPicker = true }, { showAddCheckin = true })
                     }
-                    if (state.loaded) timelineItems(state.items, timeFormat, actions.timeline)
+                } else {
+                    // Opens at the top in either order. The bottom padding clears the + button.
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().testTag("dayList"),
+                        contentPadding = PaddingValues(start = Spacing.Md, end = Spacing.Md, bottom = FabClearance),
+                    ) {
+                        item { DateHeader(state.date, Modifier.padding(bottom = Spacing.Md)) }
+                        item {
+                            MoodRow(
+                                state = state,
+                                onChange = { showMoodPicker = true },
+                                onCheckIn = { showAddCheckin = true },
+                                modifier = Modifier.padding(bottom = Spacing.Md),
+                            )
+                        }
+                        if (state.loaded) timelineItems(state.items, timeFormat, actions.timeline)
+                    }
                 }
             }
         }

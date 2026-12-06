@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.BottomSheetDefaults
@@ -37,6 +38,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import com.dayline.app.R
 import com.dayline.app.ui.common.Motion
+import com.dayline.app.ui.common.foldSidePadding
+import com.dayline.app.ui.common.rememberWindowSpan
 import com.dayline.app.ui.navigation.LocalAppLayout
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
@@ -130,17 +133,29 @@ private fun Sheet(
         modifier = modifier,
         sheetState = sheetState,
         // A phone on its side uses its whole width (the short editor needs it); the sheet's usual cap is for tablets.
-        sheetMaxWidth = if (short) Dp.Infinity else BottomSheetDefaults.SheetMaxWidth,
+        // Over a hinge (a book posture) it is as wide as the window and its content takes one side of the fold.
+        sheetMaxWidth =
+            if (short || LocalAppLayout.current.bookFold != null) Dp.Infinity else BottomSheetDefaults.SheetMaxWidth,
         // No handle on a phone on its side: its 48 dp are too much of the little height there is (the scrim, Back and
         // the editor's own Back button still close it).
         dragHandle = if (short) null else ({ BottomSheetDefaults.DragHandle() }),
         contentWindowInsets = { WindowInsets(0) },
     ) {
+        // In a tabletop posture the content stays above the fold (the sheet is a window of its own, and so is
+        // measured here); what the system bars or the keyboard already take of that is not taken twice.
+        val span = rememberWindowSpan()
+        val density = LocalDensity.current
+        val belowFold = span.belowFold(LocalAppLayout.current.tabletopFold?.top)
+        val clearance =
+            with(density) { (belowFold - WindowInsets.safeDrawing.getBottom(density)).coerceAtLeast(0).toDp() }
         // Above the keyboard and the system bars, with the sheet itself running to the screen's edge.
         Box(
             Modifier
                 .testTag("drawerSheet")
                 .fillMaxHeight()
+                .then(span.modifier)
+                .padding(foldSidePadding(span))
+                .padding(bottom = clearance)
                 .windowInsetsPadding(
                     // Without the handle, the content itself clears the status bar.
                     WindowInsets.safeDrawing.only(

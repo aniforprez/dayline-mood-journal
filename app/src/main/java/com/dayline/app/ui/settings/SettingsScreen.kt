@@ -63,6 +63,7 @@ import com.dayline.app.data.backup.ContentResolverBackupFiles
 import com.dayline.app.lock.launchExternal
 import com.dayline.app.reminder.postReminderNotification
 import com.dayline.app.services
+import com.dayline.app.ui.common.ReadingColumn
 import com.dayline.app.ui.common.TimePickerDialog
 import com.dayline.app.ui.navigation.BottomBarMetrics
 import com.dayline.app.ui.navigation.LocalBottomBarPadding
@@ -243,20 +244,22 @@ fun SettingsContent(
 ) {
     var pickingReminder by remember { mutableStateOf(false) }
     var pickingRelock by remember { mutableStateOf(false) }
-    Box(modifier.fillMaxSize()) {
-        SettingsList(
-            state,
-            actions,
-            version,
-            notificationsEnabled,
-            lockAvailable,
-            onPickRelock = { pickingRelock = true },
-        ) { pickingReminder = true }
-        // Floats over the list, so a bar never changes the list's size or scroll; the gap starts at the bar's top.
-        SnackbarHost(
-            snackbarHostState,
-            Modifier.align(Alignment.BottomCenter).padding(bottom = SnackbarGap + LocalBottomBarPadding.current),
-        )
+    ReadingColumn(modifier) {
+        Box(Modifier.fillMaxSize()) {
+            SettingsList(
+                state,
+                actions,
+                version,
+                notificationsEnabled,
+                lockAvailable,
+                onPickRelock = { pickingRelock = true },
+            ) { pickingReminder = true }
+            // Floats over the list, so a bar never changes the list's size or scroll; the gap starts at the bar's top.
+            SnackbarHost(
+                snackbarHostState,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = SnackbarGap + LocalBottomBarPadding.current),
+            )
+        }
     }
     if (pickingReminder) {
         val initial = (state.reminderMinuteOfDay ?: DEFAULT_REMINDER_MINUTE).toLocalTime()

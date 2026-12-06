@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -71,8 +73,13 @@ import com.dayline.app.services
 import com.dayline.app.ui.calendar.firstDay
 import com.dayline.app.ui.common.CenteredRemainder
 import com.dayline.app.ui.common.DateHeader
+import com.dayline.app.ui.common.MainPaneMaxWidth
 import com.dayline.app.ui.common.Motion
+import com.dayline.app.ui.common.PaneSplit
 import com.dayline.app.ui.common.rememberAnimationsEnabled
+import com.dayline.app.ui.common.rememberPaneSplit
+import com.dayline.app.ui.common.rememberWindowSpan
+import com.dayline.app.ui.common.sidePaneWidth
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
 import com.dayline.app.ui.day.TimelineActions
@@ -107,8 +114,12 @@ private val FeedGap = Spacing.Sm
 /** Below this share of the screen's height the header stays put; above it, it scrolls with the list. */
 private const val FIXED_HEADER_MAX_SHARE = 0.4f
 
-/** The wide layout's left pane is this wide at most, and never more than this share of the width. */
-private val SIDE_PANE_MAX_WIDTH = 360.dp
+/**
+ * The wide layout's left pane is at least as wide as the week strip needs, grows with a big window to at most this
+ * wide, and is never more than this share of the width.
+ */
+private val SIDE_PANE_MIN_WIDTH = 360.dp
+private val SIDE_PANE_MAX_WIDTH = 480.dp
 private const val SIDE_PANE_MAX_SHARE = 0.5f
 
 /** The list's first item is always the header, so the item indexes do not depend on whether it is pinned. */
@@ -202,31 +213,27 @@ fun HomeContent(
     ConfirmationSnackbars(confirmations, snackbarHostState, timeFormat, onUndo)
     DeletionSnackbars(pendingDeletions, snackbarHostState, onUndoDelete, onDismissDelete)
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    val span = rememberWindowSpan()
+    BoxWithConstraints(modifier.fillMaxSize().then(span.modifier)) {
         var headerHeight by remember { mutableIntStateOf(0) }
-        // In the wide layout the header has a pane of its own, so it is never part of the list.
-        val sideWidth =
-            if (LocalAppLayout.current.wide) {
-                minOf(
-                    SIDE_PANE_MAX_WIDTH,
-                    maxWidth * SIDE_PANE_MAX_SHARE,
-                )
-            } else {
-                null
-            }
+        // In the wide layout the header has a pane of its own, so it is never part of the list. Over a fold (a book
+        // posture) the panes meet at the hinge.
+        val preferred = sidePaneWidth(maxWidth, SIDE_PANE_MIN_WIDTH, SIDE_PANE_MAX_WIDTH, SIDE_PANE_MAX_SHARE)
+        val paneSplit = rememberPaneSplit(span, preferred)
+        val split = if (LocalAppLayout.current.wide) paneSplit else null
         val pinHeader =
-            sideWidth != null ||
+            split != null ||
                 headerHeight <= with(LocalDensity.current) { (maxHeight * FIXED_HEADER_MAX_SHARE).roundToPx() }
         // Given the day it is drawn for: in the list, each day's page has its own header.
         val header: @Composable (HomeUi) -> Unit = { day ->
             HomeHeader(day, onSelectDay, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
         }
         if (state.loaded) {
-            DayPager(state, onSelectDay, pinHeader, header, Modifier.fillMaxSize(), sideWidth) { day ->
+            DayPager(state, onSelectDay, pinHeader, header, Modifier.fillMaxSize(), split) { day ->
                 HomeDay(day, pinHeader, header, timeFormat, actions, onCheckIn)
             }
-        } else if (sideWidth != null) {
-            SidePane(sideWidth) { header(state) }
+        } else if (split != null) {
+            SidePane(split.side) { header(state) }
         } else if (pinHeader) {
             header(state)
         }
@@ -515,7 +522,7 @@ private fun DayPager(
     pinHeader: Boolean,
     header: @Composable (HomeUi) -> Unit,
     modifier: Modifier = Modifier,
-    sideWidth: Dp? = null,
+    split: PaneSplit? = null,
     page: @Composable (HomeUi) -> Unit,
 ) {
     val days = state.selectableDays
@@ -559,11 +566,14 @@ private fun DayPager(
             page(state.forDay(days[index]))
         }
     }
-    if (sideWidth != null) {
-        // The header and strip on the left, the days on the right at the full height.
+    if (split != null) {
+        // The header and strip on the left, the days on the right at the full height (stopping at a reading width).
         Row(modifier) {
-            SidePane(sideWidth) { header(state.forDay(shownDay)) }
-            DayRegion(state, onSelectDay, Modifier.weight(1f).fillMaxHeight(), pager)
+            SidePane(split.side) { header(state.forDay(shownDay)) }
+            Spacer(Modifier.width(split.gap))
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                DayRegion(state, onSelectDay, Modifier.widthIn(max = MainPaneMaxWidth).fillMaxSize(), pager)
+            }
         }
     } else {
         Column(modifier) {
