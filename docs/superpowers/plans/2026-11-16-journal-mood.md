@@ -1212,6 +1212,27 @@ Four passes on branch `task-18-landscape`, each reviewed. Portrait phones must l
 
 ---
 
+### Task 19: Mood polish
+
+Added 2026-12-06 at the user's request. Mockup: `.superpowers/mockups/polish-task19.html` (local). Two passes on branch `task-19-polish`, then one review of both (the user asked for one review).
+
+**19a: the editor's mood, and two time-format fixes.**
+- **Entry with a linked mood:** the editor's mood section shows only that mood (its face, its name and time) with a **Clear** button, instead of the day's check-in chips and the five new faces. Works in the tall editor and in 18b's short (landscape) layout. Keep it inside the self-contained `MoodSection`.
+- **Clear:** shows the usual choices again (No mood selected, the day's other check-ins, five new faces) and a note "‹Mood› at ‹time› will be deleted when you save" with **Undo**, which restores the linked mood. On **Save**, the cleared check-in is deleted (whatever else is chosen: no mood, another check-in, or a new face); discarding the edit keeps it. The deletion and the entry update happen in one transaction.
+- **New entries and entries without a mood:** unchanged.
+- **Time format:** Settings → reminder time follows the phone's 24-hour switch (use `TimeOfDayFormatter` / `rememberTimeFormatter`, not `ofLocalizedTime`); the Today's entries widget re-reads the 24-hour switch on each render instead of keeping its formatter until the locale changes.
+- Tests: unit (EditorViewModel: clear → save deletes the check-in and keeps the entry; clear → undo; clear → discard keeps it; clear → pick another check-in or a new face) and UI (linked mood row with Clear; after Clear the warning and Undo; short layout too); time format in 12- and 24-hour modes for Settings and the widget.
+- Commit `feat: the editor shows an entry's mood with Clear, and times follow the 24-hour switch`.
+
+**19b: day mood from the week strip, and the press highlight.**
+- **Long press a day in Home's week strip** (today or a past day of the strip's week, in portrait and in the two-pane layout) opens the day-mood drawer, which reuses the existing mood drawer's sheet (`ui/quickmood/QuickMoodSheet.kt`) shown in-app over Home (not the separate `QuickMoodActivity`): title "‹Weekday›, ‹d› ‹Month›", the five faces, and a line saying where the day's mood comes from — "From its check-ins: ‹Mood›. Pick a face to set the day's mood yourself." when automatic, or "You set this day's mood. Its check-ins said ‹Mood›." when set by hand (omit the check-ins part when there are none). Picking a face sets the day mood (`setDayMood`) and closes; **Use check-ins** (only when set by hand) clears it (`clearDayMood`). A tap still just selects the day. TalkBack: the strip cell gets a "Set day mood" custom action doing the same.
+- **Future days:** a long press shows a toast "You can't set a mood for a future day." and nothing else.
+- **Press highlight:** every mood face that's a button (Home's now prompt, the editor's new-check-in faces, the Day screen, the mood drawers including the new day-mood one, the mood check-in widget if Glance allows) shows its pressed/hold highlight as a circle just around the face, not the whole cell; touch targets stay ≥ 48 dp. Prefer one shared modifier or component.
+- Tests: long press opens the drawer with the right title/state; picking a face sets the day mood and the strip/Home show it; Use check-ins clears it; future-day long press shows the toast and no drawer; TalkBack action; the face buttons' indication is bounded to a circle (check via a shared component's test or semantics/bounds as practical).
+- Commit `feat: set a day's mood from the week strip, and round press highlights on mood faces`.
+
+---
+
 ## Before the first Play Store release
 
 "Dayline" and `com.dayline.app` are working names. These steps are blocking: the application ID is permanent once the app is published. Needs the user's decision; not part of the Task 1–17 run.
