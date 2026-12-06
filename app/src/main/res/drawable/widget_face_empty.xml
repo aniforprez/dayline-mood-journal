@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dashed empty circle for a day with no mood: ten dashes, drawn as arcs because a tinted dashed shape renders
+     filled in a widget. Black here; the widget tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="30dp"
+  android:height="30dp"
+  android:viewportWidth="24"
+  android:viewportHeight="24">
+  <path
+    android:pathData="M22.40,12.00A10.4,10.4 0 0,1 21.89,15.21M20.41,18.11A10.4,10.4 0 0,1 18.11,20.41M15.21,21.89A10.4,10.4 0 0,1 12.00,22.40M8.79,21.89A10.4,10.4 0 0,1 5.89,20.41M3.59,18.11A10.4,10.4 0 0,1 2.11,15.21M1.60,12.00A10.4,10.4 0 0,1 2.11,8.79M3.59,5.89A10.4,10.4 0 0,1 5.89,3.59M8.79,2.11A10.4,10.4 0 0,1 12.00,1.60M15.21,2.11A10.4,10.4 0 0,1 18.11,3.59M20.41,5.89A10.4,10.4 0 0,1 21.89,8.79"
+    android:strokeColor="#FF000000"
+    android:strokeWidth="1.2" />
+</vector>

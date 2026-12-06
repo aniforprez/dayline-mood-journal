@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mood face 1 for the widgets, which cannot draw on a Canvas. The shape and colours are MoodLevels' (WidgetDrawablesTest). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="24dp"
+  android:height="24dp"
+  android:viewportWidth="24"
+  android:viewportHeight="24">
+  <path
+    android:fillColor="#FBCFC5"
+    android:pathData="M1.7,12a10.3,10.3 0 1,0 20.6,0a10.3,10.3 0 1,0 -20.6,0z" />
+  <path
+    android:fillColor="#B02E1A"
+    android:pathData="M7.95,10.2a1.15,1.15 0 1,0 2.3,0a1.15,1.15 0 1,0 -2.3,0z" />
+  <path
+    android:fillColor="#B02E1A"
+    android:pathData="M13.75,10.2a1.15,1.15 0 1,0 2.3,0a1.15,1.15 0 1,0 -2.3,0z" />
+  <path
+    android:pathData="M8.2 16.4 q3.8 -3.6 7.6 0"
+    android:strokeColor="#B02E1A"
+    android:strokeLineCap="round"
+    android:strokeLineJoin="round"
+    android:strokeWidth="1.5" />
+</vector>

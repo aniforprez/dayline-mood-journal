@@ -14,9 +14,12 @@ import com.dayline.app.reminder.ReminderScheduler
 import com.dayline.app.ui.editor.DraftStore
 import com.dayline.app.ui.settings.SettingsStore
 import com.dayline.app.ui.settings.createSettingsDataStore
+import com.dayline.app.widget.WidgetData
+import com.dayline.app.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.time.Clock
 
@@ -26,6 +29,12 @@ class DaylineApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Every write to the journal, and a new lock or colour setting, refreshes the home screen widgets.
+        services.widgetUpdater.start(
+            CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            services.database,
+            services.settingsStore.settings(),
+        )
         // The whole process, not one activity: moving between the app's own activities is not leaving the app.
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
@@ -58,6 +67,11 @@ class ServiceLocator(
 
     /** Unsaved editor text, in the no-backup directory so it is never backed up or transferred. */
     val draftStore: DraftStore by lazy { DraftStore(File(appContext.noBackupFilesDir, "drafts")) }
+
+    /** What the home screen widgets show; with the app lock on it reads and shows nothing of the journal. */
+    val widgetData: WidgetData by lazy { WidgetData(repository) { settingsStore.settings().first().lockEnabled } }
+
+    val widgetUpdater: WidgetUpdater by lazy { WidgetUpdater(appContext) }
 
     val reminderScheduler: ReminderScheduler by lazy { ReminderScheduler(appContext, settingsStore, clock) }
 

@@ -248,6 +248,15 @@
   <string name="shortcut_mood_short">Mood</string>
   <string name="shortcut_mood_long">Check in your mood</string>
   <string name="tile_new_entry">New entry</string>
+  <string name="widget_label_write">Write</string>
+  <string name="widget_label_mood">Mood check-in</string>
+  <string name="widget_label_mood_write">Mood and write</string>
+  <string name="widget_description_write">Opens a new entry for today.</string>
+  <string name="widget_description_mood">Today\'s mood, and five faces to check in with one tap.</string>
+  <string name="widget_description_mood_write">Today\'s mood, which opens the mood sheet, and a button to write.</string>
+  <string name="widget_today_mood">Today: %1$s</string>
+  <string name="widget_no_mood">No mood yet today</string>
+  <string name="widget_locked">Locked</string>
   <string name="onboarding_title">Welcome to Dayline</string>
   <string name="onboarding_text">A private journal and mood diary. Everything stays on this device.</string>
   <string name="onboarding_import">Import a backup</string>

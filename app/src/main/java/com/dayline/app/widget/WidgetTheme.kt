@@ -1,0 +1,76 @@
+package com.dayline.app.widget
+
+import android.content.Context
+import android.os.Build
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.glance.GlanceComposable
+import androidx.glance.GlanceTheme
+import androidx.glance.LocalContext
+import androidx.glance.color.ColorProvider
+import androidx.glance.material3.ColorProviders
+import androidx.glance.unit.ColorProvider
+import com.dayline.app.ui.settings.ColorTheme
+import com.dayline.app.ui.theme.colorSchemeFor
+import com.dayline.app.ui.theme.effectiveColorTheme
+
+/** Whether the widgets take the wallpaper's colours: Material You is picked in Settings and the phone has it. */
+internal fun usesDynamicColors(
+    colorTheme: ColorTheme,
+    sdkInt: Int,
+): Boolean = effectiveColorTheme(colorTheme, sdkInt) == ColorTheme.WALLPAPER
+
+/** The two roles the mockup uses that Glance's own colour set lacks: the widget surface, and the thin lines on it. */
+internal class WidgetPalette(
+    val surfaceContainer: ColorProvider,
+    val outlineVariant: ColorProvider,
+)
+
+// Glance has no theme slot for these two roles, so they travel as a local, set in one place (WidgetTheme).
+@Suppress("CompositionLocalAllowlist")
+internal val LocalWidgetPalette =
+    staticCompositionLocalOf<WidgetPalette> { error("WidgetTheme is not around this widget") }
+
+/** The widget's own colours, besides [GlanceTheme]'s. */
+internal object WidgetColors {
+    val surfaceContainer: ColorProvider
+        @Composable get() = LocalWidgetPalette.current.surfaceContainer
+    val outlineVariant: ColorProvider
+        @Composable get() = LocalWidgetPalette.current.outlineVariant
+}
+
+private fun schemes(
+    context: Context,
+    dynamic: Boolean,
+): Pair<ColorScheme, ColorScheme> =
+    if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        dynamicLightColorScheme(context) to dynamicDarkColorScheme(context)
+    } else {
+        colorSchemeFor(ColorTheme.DAYLINE, dark = false) to colorSchemeFor(ColorTheme.DAYLINE, dark = true)
+    }
+
+/**
+ * The widgets' colours: the Dayline palette, or Material You when [colorTheme] asks for it and the phone has it. Light
+ * or dark follows the system, as the widget cannot see the app's own light/dark choice.
+ */
+@Composable
+@GlanceComposable
+internal fun WidgetTheme(
+    colorTheme: ColorTheme,
+    content: @Composable () -> Unit,
+) {
+    val dynamic = usesDynamicColors(colorTheme, Build.VERSION.SDK_INT)
+    val (light, dark) = schemes(LocalContext.current, dynamic)
+    val palette =
+        WidgetPalette(
+            surfaceContainer = ColorProvider(day = light.surfaceContainer, night = dark.surfaceContainer),
+            outlineVariant = ColorProvider(day = light.outlineVariant, night = dark.outlineVariant),
+        )
+    CompositionLocalProvider(LocalWidgetPalette provides palette) {
+        GlanceTheme(colors = ColorProviders(light = light, dark = dark), content = content)
+    }
+}

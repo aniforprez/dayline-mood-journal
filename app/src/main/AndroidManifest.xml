@@ -58,6 +58,51 @@
       android:taskAffinity=""
       android:theme="@style/Theme.Dayline.QuickDrawer"
       android:windowSoftInputMode="adjustResize" />
+    <!-- The home screen widgets (Glance). They only show today's mood and start the quick drawers or add a check-in. -->
+    <receiver
+      android:name=".widget.WriteWidgetReceiver"
+      android:exported="true"
+      android:label="@string/widget_label_write">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/widget_write" />
+    </receiver>
+    <receiver
+      android:name=".widget.MoodWidgetReceiver"
+      android:exported="true"
+      android:label="@string/widget_label_mood">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/widget_mood" />
+    </receiver>
+    <receiver
+      android:name=".widget.MoodWriteWidgetReceiver"
+      android:exported="true"
+      android:label="@string/widget_label_mood_write">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/widget_mood_write" />
+    </receiver>
+    <!-- Today rolls over at midnight (and when the clock or zone changes): the widgets show the new day. -->
+    <receiver
+      android:name=".widget.WidgetDayReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.DATE_CHANGED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
     <receiver
       android:name=".reminder.ReminderReceiver"
       android:exported="false" />

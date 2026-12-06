@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The picker's preview of the Mood and write widget, in the Dayline light palette: today's face over the write button. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item
+    android:width="72dp"
+    android:height="148dp">
+    <shape android:shape="rectangle">
+      <solid android:color="#FFFCF6" />
+      <corners android:radius="22dp" />
+    </shape>
+  </item>
+  <item
+    android:width="72dp"
+    android:height="74dp"
+    android:gravity="bottom">
+    <shape android:shape="rectangle">
+      <solid android:color="#D3E6E4" />
+      <corners
+        android:bottomLeftRadius="22dp"
+        android:bottomRightRadius="22dp" />
+    </shape>
+  </item>
+  <item
+    android:width="40dp"
+    android:height="40dp"
+    android:drawable="@drawable/ic_widget_face_4"
+    android:gravity="top|center_horizontal"
+    android:top="17dp" />
+  <item
+    android:width="40dp"
+    android:height="40dp"
+    android:drawable="@drawable/ic_widget_write"
+    android:gravity="bottom|center_horizontal"
+    android:bottom="17dp" />
+</layer-list>
