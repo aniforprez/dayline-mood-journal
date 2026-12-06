@@ -20,7 +20,8 @@ class WidgetDayReceiver : BroadcastReceiver() {
     private companion object {
         val ACTIONS =
             setOf(
-                Intent.ACTION_DATE_CHANGED,
+                Intent.ACTION_DATE_CHANGED, // Only as the action of MidnightAlarm's own intent.
+                Intent.ACTION_BOOT_COMPLETED,
                 Intent.ACTION_TIME_CHANGED,
                 Intent.ACTION_TIMEZONE_CHANGED,
                 Intent.ACTION_MY_PACKAGE_REPLACED,

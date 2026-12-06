@@ -7,6 +7,7 @@ import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.ui.settings.AppSettings
 import com.dayline.app.ui.settings.ColorTheme
+import com.dayline.app.ui.settings.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -95,6 +96,14 @@ class WidgetUpdaterTest {
     @Test
     fun aNewColourThemeRefreshesTheWidgets() {
         settings.value = settings.value.copy(colorTheme = ColorTheme.WALLPAPER)
+        awaitRefresh()
+    }
+
+    @Test
+    fun aNewLightOrDarkSettingRefreshesTheWidgets() {
+        settings.value = settings.value.copy(themeMode = ThemeMode.DARK)
+        awaitRefresh()
+        settings.value = settings.value.copy(themeMode = ThemeMode.LIGHT)
         awaitRefresh()
     }
 

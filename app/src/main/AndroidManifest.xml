@@ -92,12 +92,14 @@
         android:name="android.appwidget.provider"
         android:resource="@xml/widget_mood_write" />
     </receiver>
-    <!-- Today rolls over at midnight (and when the clock or zone changes): the widgets show the new day. -->
+    <!-- Today rolls over at midnight: MidnightAlarm's alarm fires this receiver (ACTION_DATE_CHANGED is not delivered
+         to manifest receivers from Android 8, so it is not in the filter). The filter covers a changed clock or zone,
+         an update of the app and a reboot, which clears the alarm. -->
     <receiver
       android:name=".widget.WidgetDayReceiver"
       android:exported="false">
       <intent-filter>
-        <action android:name="android.intent.action.DATE_CHANGED" />
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
         <action android:name="android.intent.action.TIME_SET" />
         <action android:name="android.intent.action.TIMEZONE_CHANGED" />
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

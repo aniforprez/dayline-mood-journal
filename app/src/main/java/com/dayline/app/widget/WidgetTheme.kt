@@ -15,6 +15,7 @@ import androidx.glance.color.ColorProvider
 import androidx.glance.material3.ColorProviders
 import androidx.glance.unit.ColorProvider
 import com.dayline.app.ui.settings.ColorTheme
+import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.colorSchemeFor
 import com.dayline.app.ui.theme.effectiveColorTheme
 
@@ -54,17 +55,34 @@ private fun schemes(
     }
 
 /**
- * The widgets' colours: the Dayline palette, or Material You when [colorTheme] asks for it and the phone has it. Light
- * or dark follows the system, as the widget cannot see the app's own light/dark choice.
+ * The (day, night) schemes for [themeMode]: the app's own light or dark setting forces one for both, and SYSTEM
+ * keeps both so that the system's light/dark picks.
+ */
+internal fun schemesFor(
+    themeMode: ThemeMode,
+    light: ColorScheme,
+    dark: ColorScheme,
+): Pair<ColorScheme, ColorScheme> =
+    when (themeMode) {
+        ThemeMode.LIGHT -> light to light
+        ThemeMode.DARK -> dark to dark
+        ThemeMode.SYSTEM -> light to dark
+    }
+
+/**
+ * The widgets' colours: the Dayline palette, or Material You when [colorTheme] asks for it and the phone has it; light
+ * or dark as the app's [themeMode] says, following the system for SYSTEM.
  */
 @Composable
 @GlanceComposable
 internal fun WidgetTheme(
     colorTheme: ColorTheme,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     content: @Composable () -> Unit,
 ) {
     val dynamic = usesDynamicColors(colorTheme, Build.VERSION.SDK_INT)
-    val (light, dark) = schemes(LocalContext.current, dynamic)
+    val (systemLight, systemDark) = schemes(LocalContext.current, dynamic)
+    val (light, dark) = schemesFor(themeMode, systemLight, systemDark)
     val palette =
         WidgetPalette(
             surfaceContainer = ColorProvider(day = light.surfaceContainer, night = dark.surfaceContainer),

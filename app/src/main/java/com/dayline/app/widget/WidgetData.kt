@@ -11,6 +11,7 @@ import com.dayline.app.data.JournalRepository
 import com.dayline.app.domain.DayOverviewBuilder
 import com.dayline.app.services
 import com.dayline.app.ui.settings.ColorTheme
+import com.dayline.app.ui.settings.ThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
@@ -48,17 +49,18 @@ class WidgetData(
 /** What one widget needs to draw itself: the colour theme setting and the snapshot of today. */
 class WidgetState(
     val colorTheme: ColorTheme,
+    val themeMode: ThemeMode,
     val snapshot: WidgetSnapshot,
 )
 
 internal suspend fun Context.loadWidgetState(): WidgetState {
     val services = services
-    val colorTheme =
-        services.settingsStore
-            .settings()
-            .first()
-            .colorTheme
-    return WidgetState(colorTheme, services.widgetData.load(LocalDate.now(services.clock)))
+    val settings = services.settingsStore.settings().first()
+    return WidgetState(
+        settings.colorTheme,
+        settings.themeMode,
+        services.widgetData.load(LocalDate.now(services.clock)),
+    )
 }
 
 /**
@@ -78,6 +80,6 @@ internal suspend fun GlanceAppWidget.provideWidgetContent(
                     .map { context.loadWidgetState() }
             }
         val state by states.collectAsState(initial)
-        WidgetTheme(state.colorTheme) { content(state.snapshot) }
+        WidgetTheme(state.colorTheme, state.themeMode) { content(state.snapshot) }
     }
 }

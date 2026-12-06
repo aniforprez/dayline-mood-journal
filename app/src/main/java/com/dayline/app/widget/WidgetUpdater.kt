@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Clock
 
 /**
  * Brings every widget up to date. [refreshAll] is called after a check-in from a widget, at midnight
@@ -20,9 +21,13 @@ import kotlinx.coroutines.launch
  * theme changes.
  */
 class WidgetUpdater(
+    private val midnight: MidnightAlarm?,
     private val updateAll: suspend () -> Unit,
 ) {
-    constructor(context: Context) : this({ updateEveryWidget(context.applicationContext) })
+    constructor(updateAll: suspend () -> Unit) : this(null, updateAll)
+
+    constructor(context: Context, clock: Clock) :
+        this(MidnightAlarm(context, clock), { updateEveryWidget(context.applicationContext) })
 
     private val version = MutableStateFlow(0)
 
@@ -31,6 +36,7 @@ class WidgetUpdater(
 
     suspend fun refreshAll() {
         version.update { it + 1 }
+        midnight?.arm()
         updateAll()
     }
 
@@ -50,7 +56,7 @@ class WidgetUpdater(
         }
         scope.launch {
             settings
-                .map { it.lockEnabled to it.colorTheme }
+                .map { Triple(it.lockEnabled, it.colorTheme, it.themeMode) }
                 .distinctUntilChanged()
                 .drop(1) // What is stored at the start is what the widgets already show.
                 .collect { refreshQuietly() }
