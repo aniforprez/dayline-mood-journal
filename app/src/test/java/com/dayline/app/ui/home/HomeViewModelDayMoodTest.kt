@@ -18,7 +18,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -63,23 +62,20 @@ class HomeViewModelDayMoodTest {
         }.week.first()
 
     @Test
-    fun settingADayMoodWinsOverItsCheckinsAndRemembersWhatTheyAreAndClearingGoesBack() =
+    fun settingADayMoodWinsOverItsCheckinsAndClearingGoesBack() =
         runBlocking {
             repo.addCheckin(monday, LocalTime.of(9, 0), 2)
             val vm = main.track(HomeViewModel(repo, clock))
             val automatic = vm.awaitMonday { it.moodLevel == 2 }
             assertFalse(automatic.isExplicit)
-            assertEquals(2, automatic.checkinMood)
 
             vm.setDayMood(monday, 5).join()
             val set = vm.awaitMonday { it.isExplicit }
             assertEquals(5, set.moodLevel)
-            assertEquals(2, set.checkinMood)
 
             vm.clearDayMood(monday).join()
             val cleared = vm.awaitMonday { !it.isExplicit }
             assertEquals(2, cleared.moodLevel)
             assertNull(repo.dayMood(monday).first())
-            assertTrue(cleared.checkinMood == 2)
         }
 }

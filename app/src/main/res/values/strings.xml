@@ -243,10 +243,6 @@
   <string name="reminder_action_write">Write</string>
   <string name="reminder_action_mood">How are you feeling?</string>
   <string name="quick_mood_title">How are you feeling?</string>
-  <string name="day_mood_drawer_auto">From its check-ins: %1$s. Pick a face to set the day\'s mood yourself.</string>
-  <string name="day_mood_drawer_auto_none">Pick a face to set the day\'s mood yourself.</string>
-  <string name="day_mood_drawer_set">You set this day\'s mood.</string>
-  <string name="day_mood_drawer_set_checkins">You set this day\'s mood. Its check-ins said %1$s.</string>
   <string name="day_mood_drawer_use_checkins">Use check-ins</string>
   <string name="strip_set_day_mood">Set day mood</string>
   <string name="strip_future_day_mood">You can\'t set a mood for a future day.</string>

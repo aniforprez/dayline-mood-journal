@@ -79,7 +79,14 @@ class DeepLinkThroughLockTest {
         scenarios += ActivityScenario.launch<android.app.Activity>(intent.setFlags(0))
     }
 
-    private fun shown(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    // During an activity hand-off there is briefly no Compose hierarchy; that is "not shown yet", not a failure.
+    private fun shown(tag: String) =
+        try {
+            rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        } catch (e: IllegalStateException) {
+            if (e.message?.contains("No compose hierarchies found") != true) throw e
+            false
+        }
 
     private fun await(condition: () -> Boolean) = rule.waitUntil(TIMEOUT_MILLIS, condition)
 

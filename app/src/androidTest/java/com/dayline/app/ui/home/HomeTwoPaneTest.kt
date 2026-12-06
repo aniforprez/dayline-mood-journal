@@ -180,7 +180,11 @@ class HomeTwoPaneTest {
         show()
         rule.onAllNodesWithTag("weekDay")[1].performTouchInput { longClick() }
         rule.onNodeWithTag("quickMoodSheet").assertIsDisplayed()
-        rule.onNodeWithText("Tuesday, 24 November").assertIsDisplayed()
+        val locale =
+            androidx.test.platform.app.InstrumentationRegistry
+                .getInstrumentation()
+                .targetContext.resources.configuration.locales[0]
+        rule.onNodeWithText(dayMoodTitle(java.time.LocalDate.of(2026, 11, 24), locale)).assertIsDisplayed()
         assertTrue("a long press must not select the day", selections.isEmpty())
     }
 

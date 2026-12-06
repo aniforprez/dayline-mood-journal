@@ -209,7 +209,6 @@ private fun DayCell(
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
-                onLongClickLabel = setMoodLabel,
                 onLongClick = onLongClick,
                 onClick = onClick,
             )

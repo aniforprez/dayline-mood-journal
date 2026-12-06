@@ -82,16 +82,7 @@ class MoodResolverTest {
                 listOf(checkin(1, 9, 2), checkin(2, 18, 4)),
                 DayMoodEntity(day, 5),
             )
-        assertEquals(DayOverview(day, 2, 5, true, checkinMood = 4), overview)
-    }
-
-    @Test
-    fun builderKeepsWhatTheCheckinsSayEvenWhenTheDayMoodIsSet() {
-        val set = DayOverviewBuilder.build(day, emptyList(), listOf(checkin(1, 9, 2)), DayMoodEntity(day, 5))
-        assertEquals(2, set.checkinMood)
-        assertEquals(5, set.moodLevel)
-        val none = DayOverviewBuilder.build(day, emptyList(), emptyList(), DayMoodEntity(day, 5))
-        assertNull(none.checkinMood)
+        assertEquals(DayOverview(day, 2, 5, true), overview)
     }
 
     @Test
