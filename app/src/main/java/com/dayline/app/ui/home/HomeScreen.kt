@@ -8,16 +8,20 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -55,6 +59,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -75,6 +80,7 @@ import com.dayline.app.ui.day.TimelinePosition
 import com.dayline.app.ui.day.timelineItems
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.navigation.BottomBarMetrics
+import com.dayline.app.ui.navigation.LocalAppLayout
 import com.dayline.app.ui.navigation.LocalBottomBarPadding
 import com.dayline.app.ui.navigation.tabBottomPadding
 import com.dayline.app.ui.settings.TimelineOrder
@@ -100,6 +106,10 @@ private val FeedGap = Spacing.Sm
 
 /** Below this share of the screen's height the header stays put; above it, it scrolls with the list. */
 private const val FIXED_HEADER_MAX_SHARE = 0.4f
+
+/** The wide layout's left pane is this wide at most, and never more than this share of the width. */
+private val SIDE_PANE_MAX_WIDTH = 360.dp
+private const val SIDE_PANE_MAX_SHARE = 0.5f
 
 /** The list's first item is always the header, so the item indexes do not depend on whether it is pinned. */
 private const val HEADER_KEY = "header"
@@ -194,15 +204,29 @@ fun HomeContent(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         var headerHeight by remember { mutableIntStateOf(0) }
-        val pinHeader = headerHeight <= with(LocalDensity.current) { (maxHeight * FIXED_HEADER_MAX_SHARE).roundToPx() }
+        // In the wide layout the header has a pane of its own, so it is never part of the list.
+        val sideWidth =
+            if (LocalAppLayout.current.wide) {
+                minOf(
+                    SIDE_PANE_MAX_WIDTH,
+                    maxWidth * SIDE_PANE_MAX_SHARE,
+                )
+            } else {
+                null
+            }
+        val pinHeader =
+            sideWidth != null ||
+                headerHeight <= with(LocalDensity.current) { (maxHeight * FIXED_HEADER_MAX_SHARE).roundToPx() }
         // Given the day it is drawn for: in the list, each day's page has its own header.
         val header: @Composable (HomeUi) -> Unit = { day ->
             HomeHeader(day, onSelectDay, onSearch, Modifier.onSizeChanged { headerHeight = it.height })
         }
         if (state.loaded) {
-            DayPager(state, onSelectDay, pinHeader, header, Modifier.fillMaxSize()) { day ->
+            DayPager(state, onSelectDay, pinHeader, header, Modifier.fillMaxSize(), sideWidth) { day ->
                 HomeDay(day, pinHeader, header, timeFormat, actions, onCheckIn)
             }
+        } else if (sideWidth != null) {
+            SidePane(sideWidth) { header(state) }
         } else if (pinHeader) {
             header(state)
         }
@@ -483,6 +507,7 @@ private fun EmptyState(
  * the pager is heading for: never changed mid-drag, it switches as the finger lifts or a slide starts. Each page is
  * [page] for its day, with its own scroll state.
  */
+@Suppress("ContentSlotReused") // The pager slot is composed in one of the two layouts at a time, never both.
 @Composable
 private fun DayPager(
     state: HomeUi,
@@ -490,6 +515,7 @@ private fun DayPager(
     pinHeader: Boolean,
     header: @Composable (HomeUi) -> Unit,
     modifier: Modifier = Modifier,
+    sideWidth: Dp? = null,
     page: @Composable (HomeUi) -> Unit,
 ) {
     val days = state.selectableDays
@@ -524,17 +550,43 @@ private fun DayPager(
             .filterNotNull()
             .collect { target -> current.selectableDays.getOrNull(target)?.let { shownDay = it } }
     }
-    Column(modifier) {
-        if (pinHeader) header(state.forDay(shownDay))
-        DayRegion(state, onSelectDay, Modifier.weight(1f).fillMaxWidth()) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                key = { days[it].toEpochDay() },
-            ) { index ->
-                page(state.forDay(days[index]))
-            }
+    val pager: @Composable () -> Unit = {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            key = { days[it].toEpochDay() },
+        ) { index ->
+            page(state.forDay(days[index]))
         }
+    }
+    if (sideWidth != null) {
+        // The header and strip on the left, the days on the right at the full height.
+        Row(modifier) {
+            SidePane(sideWidth) { header(state.forDay(shownDay)) }
+            DayRegion(state, onSelectDay, Modifier.weight(1f).fillMaxHeight(), pager)
+        }
+    } else {
+        Column(modifier) {
+            if (pinHeader) header(state.forDay(shownDay))
+            DayRegion(state, onSelectDay, Modifier.weight(1f).fillMaxWidth(), pager)
+        }
+    }
+}
+
+/** The wide layout's left pane: fixed, never scrolled away with the days; it scrolls only if it cannot fit. */
+@Composable
+private fun SidePane(
+    width: Dp,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .width(width)
+            .fillMaxHeight()
+            .verticalScroll(rememberScrollState())
+            .testTag("homeSidePane"),
+    ) {
+        content()
     }
 }
 
