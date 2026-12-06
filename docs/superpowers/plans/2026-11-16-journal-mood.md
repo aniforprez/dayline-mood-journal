@@ -1125,6 +1125,31 @@ git commit -m "feat: device-credential app lock"
 
 ---
 
+### Task 16a: The reminder's Write opens the quick-entry drawer
+
+Added 2026-12-06 at the user's request ("typing in the notification is a little cumbersome"). Runs after Task 16 and before Task 15.
+
+**Files:**
+- Modify: `reminder/ReminderActions.kt` (Write action), `ui/quickentry/QuickEntryActivity.kt` (lock rule by source), `AndroidManifest.xml`
+- Delete: `reminder/QuickReplyReceiver.kt`, `app/src/test/java/com/dayline/app/reminder/QuickReplyReceiverTest.kt`, and strings or resources only they use
+- Test: `app/src/test/java/com/dayline/app/reminder/ReminderActionsTest.kt` (create or extend), `app/src/androidTest/java/com/dayline/app/lock/DeepLinkThroughLockTest.kt`, the existing `QuickEntryTest`
+
+**Behaviour:**
+- The reminder's **Write** action no longer has an inline text box (`RemoteInput`). Tapping it opens the quick-entry drawer (`QuickEntryActivity`) for today, the same drawer the "New entry" shortcut and the tile open. The notification is dismissed when the drawer opens.
+- The **mood** action is unchanged (it already opens the mood drawer).
+- **Lock:** opened from the reminder's Write, the drawer does not ask for unlock, like the mood action. It shows no journal data. The drawer's "More" link into the full editor still goes through the lock gate, and the draft is carried over after unlock. Opened from the shortcut or the tile, the drawer stays behind the gate (Task 16). Mark the reminder's intent with its own action, `ReminderActions.ACTION_WRITE`, as Task 16 did with `ACTION_MOOD`. `QuickEntryActivity` is not exported, so only the app can set it.
+- `QuickReplyReceiver`, its manifest entry and its tests are removed.
+
+- [ ] **Step 1: Write the failing tests**
+  - The Write action's `PendingIntent` targets `QuickEntryActivity` with `ACTION_WRITE` and has no `RemoteInput`.
+  - With the lock on: the reminder's Write opens the drawer with no gate; saving writes the entry for today; "More" shows the gate, then the editor with the text after unlock. The shortcut's and tile's drawer still shows the gate first.
+- [ ] **Step 2: Run them and watch them fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest` and focused `connectedDebugAndroidTest` runs of `DeepLinkThroughLockTest`, `QuickEntryTest` and any reminder test touched.
+- [ ] **Step 5: Commit** `feat: the reminder's Write opens the quick-entry drawer`
+
+---
+
 ### Task 17: Opt-in Android cloud backup (run after Tasks 11 and 16)
 
 **Goal:** a "Back up to Google account" setting, off by default, using Android's own Auto Backup. Needs its own detailed plan and on-device testing.
