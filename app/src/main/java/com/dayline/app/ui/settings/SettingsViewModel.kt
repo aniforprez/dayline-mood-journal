@@ -25,6 +25,8 @@ data class SettingsUi(
     val timelineOrder: TimelineOrder = TimelineOrder.OLDEST_FIRST,
     val weekStart: WeekStart = WeekStart.SYSTEM,
     val colorThemes: List<ColorTheme> = ColorTheme.entries,
+    val lockEnabled: Boolean = false,
+    val relockAfter: RelockAfter = RelockAfter.FIVE_MINUTES,
 )
 
 /** One-shot requests to the screen. */
@@ -56,6 +58,8 @@ class SettingsViewModel(
                     it.timelineOrder,
                     it.weekStart,
                     colorThemes,
+                    it.lockEnabled,
+                    it.relockAfter,
                 )
             }.stateIn(
                 viewModelScope,
@@ -85,6 +89,15 @@ class SettingsViewModel(
 
     fun setWeekStart(value: WeekStart) {
         viewModelScope.launch { store.setWeekStart(value) }
+    }
+
+    /** Only the setting: turning the lock on never asks for the screen lock here. */
+    fun setLockEnabled(enabled: Boolean) {
+        viewModelScope.launch { store.setLockEnabled(enabled) }
+    }
+
+    fun setRelockAfter(value: RelockAfter) {
+        viewModelScope.launch { store.setRelockAfter(value) }
     }
 
     fun export() {

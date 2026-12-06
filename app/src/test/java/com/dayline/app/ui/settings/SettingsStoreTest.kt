@@ -143,6 +143,14 @@ class SettingsStoreTest {
         }
 
     @Test
+    fun theLockSettingIsAFlowOfItsOwn() =
+        runTest {
+            assertEquals(false, store.lockEnabled().first())
+            store.setLockEnabled(true)
+            assertEquals(true, store.lockEnabled().first())
+        }
+
+    @Test
     fun unknownStoredEnumValuesFallBackToDefaults() =
         runTest {
             dataStore.edit {

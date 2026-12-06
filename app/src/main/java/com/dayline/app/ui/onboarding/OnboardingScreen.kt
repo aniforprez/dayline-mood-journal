@@ -71,8 +71,13 @@ fun OnboardingRoute(
         backup.events.collect { if (it is BackupEvent.Imported) finish() }
     }
     ImportDialog(importState, onConfirm = backup::confirm, onDismiss = backup::dismiss)
+    val appLock = LocalContext.current.services.appLock
     OnboardingContent(
-        onImport = { picker.launch(IMPORT_MIME_TYPES) },
+        onImport = {
+            // The picker stops the app's activity; coming back from it must not lock.
+            appLock.expectExternalActivity()
+            picker.launch(IMPORT_MIME_TYPES)
+        },
         onStartFresh = { finish() },
         modifier = modifier,
     )

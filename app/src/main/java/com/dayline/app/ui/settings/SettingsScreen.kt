@@ -11,21 +11,31 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +97,8 @@ data class SettingsActions(
     val onOpenNotificationSettings: () -> Unit = {},
     /** Debug builds only: posts the reminder at once, to try its actions. Null hides the row. */
     val onSendTestReminder: (() -> Unit)? = null,
+    val onLockEnabled: (Boolean) -> Unit = {},
+    val onRelockAfter: (RelockAfter) -> Unit = {},
 )
 
 /** Whether to warn that the reminder cannot show: it is set, but the app's notifications are off. */
@@ -129,8 +141,11 @@ fun SettingsRoute(
             if (uri != null) backup.startImport(uri)
         }
     val clock = context.services.clock
+    val appLock = context.services.appLock
     LaunchedEffect(viewModel) {
         viewModel.events.collect {
+            // The picker stops the app's activity; coming back from it must not lock.
+            appLock.expectExternalActivity()
             when (it) {
                 SettingsEvent.OpenExport -> exportPicker.launch("dayline-backup-${LocalDate.now(clock)}.json")
                 SettingsEvent.OpenImport -> importPicker.launch(IMPORT_MIME_TYPES)
@@ -177,20 +192,34 @@ fun SettingsRoute(
                     } else {
                         null
                     },
+                onLockEnabled = viewModel::setLockEnabled,
+                onRelockAfter = viewModel::setRelockAfter,
             )
         }
-    // Read again on resume: the user may turn notifications on in the system settings and come back.
+    // Read again on resume: the user may turn notifications on, or set a screen lock, in the system settings.
     var notificationsEnabled by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
+    var lockAvailable by remember { mutableStateOf(appLock.canEnable(context)) }
     LifecycleResumeEffect(Unit) {
         notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        lockAvailable = appLock.canEnable(context)
         onPauseOrDispose {}
     }
-    SettingsContent(state, actions, BuildConfig.VERSION_NAME, modifier, notificationsEnabled, snackbarHostState)
+    SettingsContent(
+        state,
+        actions,
+        BuildConfig.VERSION_NAME,
+        modifier,
+        notificationsEnabled,
+        snackbarHostState,
+        lockAvailable,
+    )
 }
 
 private fun Context.openNotificationSettings() {
+    // A system screen that stops the app's activity; coming back from it must not lock.
+    services.appLock.expectExternalActivity()
     val intent =
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
@@ -215,10 +244,19 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     notificationsEnabled: Boolean = true,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    lockAvailable: Boolean = true,
 ) {
     var pickingReminder by remember { mutableStateOf(false) }
+    var pickingRelock by remember { mutableStateOf(false) }
     Box(modifier.fillMaxSize()) {
-        SettingsList(state, actions, version, notificationsEnabled) { pickingReminder = true }
+        SettingsList(
+            state,
+            actions,
+            version,
+            notificationsEnabled,
+            lockAvailable,
+            onPickRelock = { pickingRelock = true },
+        ) { pickingReminder = true }
         // Floats over the list, so a bar never changes the list's size or scroll; the gap starts at the bar's top.
         SnackbarHost(
             snackbarHostState,
@@ -242,14 +280,27 @@ fun SettingsContent(
             },
         )
     }
+    if (pickingRelock) {
+        RelockDialog(
+            selected = state.relockAfter,
+            onSelect = {
+                pickingRelock = false
+                actions.onRelockAfter(it)
+            },
+            onDismiss = { pickingRelock = false },
+        )
+    }
 }
 
+@Suppress("LongParameterList") // The list's state, each piece from a different source.
 @Composable
 private fun SettingsList(
     state: SettingsUi,
     actions: SettingsActions,
     version: String,
     notificationsEnabled: Boolean,
+    lockAvailable: Boolean,
+    onPickRelock: () -> Unit,
     onPickReminder: () -> Unit,
 ) {
     LazyColumn(
@@ -330,6 +381,17 @@ private fun SettingsList(
                 tag = "weekStart",
             )
         }
+        item { SectionLabel(R.string.settings_section_privacy) }
+        item { AppLockRow(on = state.lockEnabled && lockAvailable, available = lockAvailable, actions.onLockEnabled) }
+        if (state.lockEnabled && lockAvailable) {
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_relock_after)) },
+                    supportingContent = { Text(stringResource(relockLabel(state.relockAfter))) },
+                    modifier = Modifier.testTag("relockRow").clickable(role = Role.Button, onClick = onPickRelock),
+                )
+            }
+        }
         item { SectionLabel(R.string.settings_section_data) }
         item {
             ActionRow(R.string.settings_import, R.string.settings_import_hint, "importRow", actions.onImport)
@@ -357,6 +419,76 @@ private fun SettingsList(
         }
     }
 }
+
+/**
+ * The app lock's switch. Without a screen lock on the phone it cannot work: it shows off, cannot be turned on, and
+ * says why. Turning it on only changes the setting; it never asks for the screen lock here.
+ */
+@Composable
+private fun AppLockRow(
+    on: Boolean,
+    available: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_app_lock)) },
+        supportingContent = {
+            Text(
+                stringResource(
+                    if (available) R.string.settings_app_lock_hint else R.string.settings_app_lock_unavailable,
+                ),
+            )
+        },
+        trailingContent = { Switch(checked = on, onCheckedChange = null, enabled = available) },
+        modifier =
+            Modifier
+                .testTag("appLockRow")
+                .toggleable(value = on, enabled = available, role = Role.Switch, onValueChange = onChange),
+    )
+}
+
+/** The re-lock period: one choice of the four, picked with a tap. */
+@Composable
+private fun RelockDialog(
+    selected: RelockAfter,
+    onSelect: (RelockAfter) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(stringResource(R.string.settings_relock_after)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                RelockAfter.entries.forEach { option ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = option == selected,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelect(option) },
+                                ).padding(vertical = Spacing.Sm),
+                    ) {
+                        RadioButton(selected = option == selected, onClick = null)
+                        Text(stringResource(relockLabel(option)), Modifier.padding(start = Spacing.Md))
+                    }
+                }
+            }
+        },
+        modifier = Modifier.testTag("relockDialog"),
+    )
+}
+
+private fun relockLabel(value: RelockAfter) =
+    when (value) {
+        RelockAfter.IMMEDIATELY -> R.string.settings_relock_immediately
+        RelockAfter.FIVE_MINUTES -> R.string.settings_relock_five_minutes
+        RelockAfter.FIFTEEN_MINUTES -> R.string.settings_relock_fifteen_minutes
+        RelockAfter.APP_RESTART -> R.string.settings_relock_app_restart
+    }
 
 private fun Int.toLocalTime(): LocalTime = LocalTime.of(this / MINUTES_PER_HOUR, this % MINUTES_PER_HOUR)
 

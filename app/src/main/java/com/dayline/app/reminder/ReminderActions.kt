@@ -45,13 +45,21 @@ object ReminderActions {
             .build()
     }
 
+    /** Marks the mood drawer as opened from the reminder, which keeps it outside the app lock. */
+    const val ACTION_MOOD = "com.dayline.app.action.REMINDER_MOOD"
+
+    /** The mood drawer as the reminder's action opens it. */
+    fun moodIntent(context: Context): Intent =
+        Intent(ACTION_MOOD)
+            .setClass(context, QuickMoodActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY)
+
     private fun mood(context: Context): NotificationCompat.Action {
         val open =
             PendingIntent.getActivity(
                 context,
                 MOOD_REQUEST_CODE,
-                Intent(context, QuickMoodActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY),
+                moodIntent(context),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         return NotificationCompat.Action

@@ -42,12 +42,12 @@
         <action android:name="android.service.quicksettings.action.QS_TILE" />
       </intent-filter>
     </service>
-    <!-- The mood drawer, opened from the shortcut and the reminder's action: its own empty task, never in Recents. -->
+    <!-- The mood drawer, opened from the shortcut and the reminder's action: its own empty task, never in Recents.
+         It ends itself when it stops (in place of noHistory, which would end it under the screen-lock check). -->
     <activity
       android:name=".ui.quickmood.QuickMoodActivity"
       android:excludeFromRecents="true"
       android:exported="false"
-      android:noHistory="true"
       android:taskAffinity=""
       android:theme="@style/Theme.Dayline.QuickDrawer" />
     <!-- The quick-entry drawer, opened from the shortcut and the tile: its own empty task, never in Recents. -->

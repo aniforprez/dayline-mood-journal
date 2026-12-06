@@ -107,6 +107,22 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun theLockAndItsRelockPeriodRoundTrip() =
+        runBlocking {
+            val vm = viewModel()
+            assertEquals(false, vm.state.value.lockEnabled)
+            assertEquals(RelockAfter.FIVE_MINUTES, vm.state.value.relockAfter)
+            vm.setLockEnabled(true)
+            vm.setRelockAfter(RelockAfter.APP_RESTART)
+            val ui = vm.await { it.lockEnabled && it.relockAfter == RelockAfter.APP_RESTART }
+            assertEquals(true, ui.lockEnabled)
+            assertEquals(true, store.settings().first().lockEnabled)
+            assertEquals(RelockAfter.APP_RESTART, store.settings().first().relockAfter)
+            vm.setLockEnabled(false)
+            assertEquals(false, vm.await { !it.lockEnabled }.lockEnabled)
+        }
+
+    @Test
     fun exportAndImportAreOneShotEvents() =
         runBlocking {
             val vm = viewModel()

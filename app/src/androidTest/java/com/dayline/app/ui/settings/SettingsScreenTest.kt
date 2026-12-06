@@ -1,7 +1,13 @@
 package com.dayline.app.ui.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -33,10 +39,13 @@ class SettingsScreenTest {
     private var imported = false
 
     private var testReminders = 0
+    private var lockEnabled: Boolean? = null
+    private var relockAfter: RelockAfter? = null
 
     private fun show(
         state: SettingsUi,
         debug: Boolean = false,
+        lockAvailable: Boolean = true,
     ) {
         rule.setContent {
             DaylineTheme(themeMode = ThemeMode.LIGHT, colorTheme = ColorTheme.DAYLINE) {
@@ -51,8 +60,11 @@ class SettingsScreenTest {
                         onImport = { imported = true },
                         onExport = { exported = true },
                         onSendTestReminder = if (debug) ({ testReminders++ }) else null,
+                        onLockEnabled = { lockEnabled = it },
+                        onRelockAfter = { relockAfter = it },
                     ),
                     version = "9.9.9",
+                    lockAvailable = lockAvailable,
                 )
             }
         }
@@ -159,5 +171,52 @@ class SettingsScreenTest {
         scrollTo("9.9.9")
         rule.onNodeWithText("9.9.9").assertExists()
         assertEquals(true, exported && imported)
+    }
+
+    @Test
+    fun turningTheLockOnOnlyChangesTheSetting() {
+        show(SettingsUi())
+        scrollTo("App lock")
+        rule.onNodeWithTag("appLockRow").assertIsOff()
+        rule.onNodeWithTag("appLockRow").performClick()
+        assertEquals(true, lockEnabled)
+        // No prompt or lock screen: only the setting changed.
+        rule.onNodeWithTag("lockScreen").assertDoesNotExist()
+    }
+
+    @Test
+    fun theRelockPeriodShowsOnlyWhileTheLockIsOn() {
+        show(SettingsUi(lockEnabled = false))
+        scrollTo("App lock")
+        rule.onNodeWithTag("relockRow").assertDoesNotExist()
+    }
+
+    @Test
+    fun theRelockPeriodIsASingleChoiceDialog() {
+        show(SettingsUi(lockEnabled = true, relockAfter = RelockAfter.FIVE_MINUTES))
+        scrollTo("Re-lock after")
+        rule.onNodeWithTag("appLockRow").assertIsOn()
+        rule.onNodeWithTag("relockRow").assertTextContains("After 5 minutes").performClick()
+        rule
+            .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            .assertCountEquals(RelockAfter.entries.size)
+        rule.onNodeWithTag("relockDialog").assertIsDisplayed()
+        rule.onNodeWithText("Immediately").assertExists()
+        rule.onNodeWithText("After 15 minutes").assertExists()
+        rule.onNodeWithText("Only when the app restarts").performClick()
+        assertEquals(RelockAfter.APP_RESTART, relockAfter)
+        rule.onNodeWithTag("relockDialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun withoutAScreenLockTheLockStaysOffAndSaysWhy() {
+        show(SettingsUi(lockEnabled = true), lockAvailable = false)
+        scrollTo("App lock")
+        rule.onNodeWithTag("appLockRow").assertIsOff()
+        rule.onNodeWithTag("appLockRow").assertIsNotEnabled()
+        rule.onNodeWithText("Set a screen lock on your phone to use this.").assertExists()
+        rule.onNodeWithTag("relockRow").assertDoesNotExist()
+        rule.onNodeWithTag("appLockRow").performClick()
+        assertEquals(null, lockEnabled)
     }
 }
