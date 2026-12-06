@@ -32,13 +32,27 @@ class Stat(
 
 private val CardCorner = 16.dp
 
-/** Two outlined figures side by side, sharing the width; at a large font they grow taller together. */
+/**
+ * Two outlined figures side by side, sharing the width; at a large font they grow taller together. [stacked] puts
+ * them one above the other, each as wide as the whole (the wide layout's side pane).
+ */
 @Composable
 fun StatCards(
     first: Stat,
     second: Stat,
     modifier: Modifier = Modifier,
+    stacked: Boolean = false,
 ) {
+    if (stacked) {
+        Column(
+            modifier.fillMaxWidth().padding(horizontal = Spacing.Md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
+        ) {
+            StatCard(first, Modifier.fillMaxWidth().testTag("stat_first"))
+            StatCard(second, Modifier.fillMaxWidth().testTag("stat_second"))
+        }
+        return
+    }
     Row(
         modifier.fillMaxWidth().padding(horizontal = Spacing.Md).height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),

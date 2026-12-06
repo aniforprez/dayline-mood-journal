@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +33,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,8 +45,10 @@ import com.dayline.app.ui.common.Granularity
 import com.dayline.app.ui.common.PeriodHeader
 import com.dayline.app.ui.common.Stat
 import com.dayline.app.ui.common.StatCards
+import com.dayline.app.ui.common.TwoPane
 import com.dayline.app.ui.common.YearGrid
 import com.dayline.app.ui.common.periodLabel
+import com.dayline.app.ui.navigation.LocalAppLayout
 import com.dayline.app.ui.navigation.tabBottomPadding
 import com.dayline.app.ui.theme.DaylineType
 import com.dayline.app.ui.theme.Spacing
@@ -55,6 +60,8 @@ import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** The trend's line height in the wide layout, where the pane is as tall as the window. */
+private val WideTrendHeight = 180.dp
 private val LegendSquare = 10.dp
 
 /** The labelMedium (12sp) emoji's visible size. */
@@ -111,35 +118,86 @@ fun MoodContent(
     modifier: Modifier = Modifier,
     firstDay: DayOfWeek = currentFirstDay(),
 ) {
+    if (LocalAppLayout.current.wide) {
+        // Two panes: the header, the stats and the mix stay on the left, the trend (or the year) is on the right.
+        TwoPane(
+            modifier = modifier,
+            side = {
+                MoodHeader(state, actions)
+                Spacer(Modifier.height(Spacing.Sm))
+                MoodStats(state, stacked = true)
+                Spacer(Modifier.height(Spacing.Md))
+                MoodMixSection(state)
+                Spacer(Modifier.height(Spacing.Md))
+            },
+            main = {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().testTag("moodList"),
+                    contentPadding = PaddingValues(vertical = Spacing.Md),
+                ) {
+                    item { MoodBodySection(state, firstDay, actions, wide = true) }
+                }
+            },
+        )
+        return
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("moodList"),
         // The bottom padding clears the + button and the bar, which the content draws under.
         contentPadding = PaddingValues(bottom = tabBottomPadding(Spacing.Md)),
         verticalArrangement = Arrangement.spacedBy(Spacing.Md),
     ) {
-        item {
-            PeriodHeader(
-                title = stringResource(R.string.nav_mood),
-                period = state.period,
-                today = state.today,
-                canGoNext = state.canGoNext,
-                onGranularity = actions.onGranularity,
-                onPrevious = actions.onPrevious,
-                onNext = actions.onNext,
-            )
-        }
-        item {
-            val ofDays = stringResource(R.string.stat_of, state.recorded, state.counted)
-            val recorded = Stat(ofDays, stringResource(R.string.mood_days_recorded))
-            val run = Stat(state.run.toString(), pluralStringResource(R.plurals.mood_run_stat, state.run))
-            StatCards(recorded, run)
-        }
-        when (val body = state.body) {
-            is MoodBody.Trend -> item { Trend(state, body, actions) }
-            is MoodBody.Year -> item { Year(state, body, firstDay, actions) }
-        }
-        item { Section(stringResource(R.string.mood_mix_title)) { MoodMix(state.mix) } }
+        item { MoodHeader(state, actions) }
+        item { MoodStats(state) }
+        item { MoodBodySection(state, firstDay, actions, wide = false) }
+        item { MoodMixSection(state) }
     }
+}
+
+@Composable
+private fun MoodHeader(
+    state: MoodUi,
+    actions: MoodActions,
+) {
+    PeriodHeader(
+        title = stringResource(R.string.nav_mood),
+        period = state.period,
+        today = state.today,
+        canGoNext = state.canGoNext,
+        onGranularity = actions.onGranularity,
+        onPrevious = actions.onPrevious,
+        onNext = actions.onNext,
+    )
+}
+
+@Composable
+private fun MoodStats(
+    state: MoodUi,
+    stacked: Boolean = false,
+) {
+    val ofDays = stringResource(R.string.stat_of, state.recorded, state.counted)
+    val recorded = Stat(ofDays, stringResource(R.string.mood_days_recorded))
+    val run = Stat(state.run.toString(), pluralStringResource(R.plurals.mood_run_stat, state.run))
+    StatCards(recorded, run, stacked = stacked)
+}
+
+/** The trend (Week, Month) or the year in squares (Year). */
+@Composable
+private fun MoodBodySection(
+    state: MoodUi,
+    firstDay: DayOfWeek,
+    actions: MoodActions,
+    wide: Boolean,
+) {
+    when (val body = state.body) {
+        is MoodBody.Trend -> Trend(state, body, actions, if (wide) WideTrendHeight else null)
+        is MoodBody.Year -> Year(state, body, firstDay, actions)
+    }
+}
+
+@Composable
+private fun MoodMixSection(state: MoodUi) {
+    Section(stringResource(R.string.mood_mix_title)) { MoodMix(state.mix) }
 }
 
 @Composable
@@ -163,6 +221,7 @@ private fun Trend(
     state: MoodUi,
     body: MoodBody.Trend,
     actions: MoodActions,
+    plotHeight: Dp? = null,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val recorded = state.recorded
@@ -174,14 +233,15 @@ private fun Trend(
         )
     val labels = remember(body, locale) { trendLabels(body.dates, state.period.granularity, locale) }
     Section(stringResource(R.string.mood_trend_title)) {
-        TrendLine(
-            levels = body.levels,
-            labels = labels,
-            // Said only once the period is known, so nothing reads "0 days recorded" while it is still loading.
-            description = description.takeIf { state.loaded },
-            onPointTap = { actions.onOpenDay(body.dates[it]) },
-            modifier = Modifier.padding(horizontal = Spacing.Md).testTag("moodTrend"),
-        )
+        val modifier = Modifier.padding(horizontal = Spacing.Md).testTag("moodTrend")
+        val onPointTap = { index: Int -> actions.onOpenDay(body.dates[index]) }
+        // Said only once the period is known, so nothing reads "0 days recorded" while it is still loading.
+        val said = description.takeIf { state.loaded }
+        if (plotHeight == null) {
+            TrendLine(body.levels, labels, said, onPointTap, modifier)
+        } else {
+            TrendLine(body.levels, labels, said, onPointTap, modifier, plotHeight)
+        }
     }
 }
 

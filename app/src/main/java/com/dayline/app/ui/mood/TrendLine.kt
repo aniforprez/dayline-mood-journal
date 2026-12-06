@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dayline.app.ui.theme.moodPalette
 import kotlin.math.roundToInt
@@ -89,7 +90,8 @@ fun trendPoints(
  * It breaks at days with no mood and shows no averages. Points and the line between them take the mood colours
  * (a stretch fades from one level's colour to the next). [labels] go under the days that have one. A tap near a
  * point calls [onPointTap] with its index. [description] is what a screen reader says for it, in place of
- * per-point semantics; null (before the period has loaded) says nothing.
+ * per-point semantics; null (before the period has loaded) says nothing. [plotHeight] is the line's height, without
+ * the labels.
  */
 @Suppress("UnstableCollections") // One entry per day of a period.
 @Composable
@@ -99,6 +101,7 @@ fun TrendLine(
     description: String?,
     onPointTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    plotHeight: Dp = TrendHeight,
 ) {
     val palette = moodPalette()
     val guide = MaterialTheme.colorScheme.outlineVariant
@@ -112,7 +115,7 @@ fun TrendLine(
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(TrendHeight + LabelHeight)
+            .height(plotHeight + LabelHeight)
             .semantics { description?.let { contentDescription = it } }
             .pointerInput(levels) {
                 detectTapGestures { tap ->
@@ -124,7 +127,7 @@ fun TrendLine(
     ) {
         val radius = DotRadius.toPx()
         val width = size.width - 2 * radius
-        val height = TrendHeight.toPx() - 2 * radius
+        val height = plotHeight.toPx() - 2 * radius
         // The dots are drawn around their points, so the plot is inset by their radius.
         translate(left = radius, top = radius) {
             for (level in LOWEST_LEVEL..HIGHEST_LEVEL) {

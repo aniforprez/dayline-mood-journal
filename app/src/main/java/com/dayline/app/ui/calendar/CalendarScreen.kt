@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,6 +52,7 @@ import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.common.PeriodHeader
 import com.dayline.app.ui.common.Stat
 import com.dayline.app.ui.common.StatCards
+import com.dayline.app.ui.common.TwoPane
 import com.dayline.app.ui.common.rememberAnimationsEnabled
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.DeletedItem
@@ -61,6 +64,7 @@ import com.dayline.app.ui.home.Pips
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.navigation.BottomBarMetrics
+import com.dayline.app.ui.navigation.LocalAppLayout
 import com.dayline.app.ui.navigation.LocalBottomBarPadding
 import com.dayline.app.ui.navigation.tabBottomPadding
 import com.dayline.app.ui.theme.Spacing
@@ -158,9 +162,26 @@ fun CalendarContent(
     val snackbarHostState = remember { SnackbarHostState() }
     val timeFormat = rememberTimeFormatter()
     DeletionSnackbars(pendingDeletions, snackbarHostState, actions.onUndoDelete, actions.onDismissDelete)
+    val wide = LocalAppLayout.current.wide
     Box(modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            CalendarList(state, actions, timeFormat, firstDay, viewportHeight = maxHeight)
+        if (wide) {
+            // Two panes: the header and the stats stay on the left, the body scrolls on the right.
+            TwoPane(
+                side = {
+                    CalendarHeader(state, actions)
+                    Spacer(Modifier.height(Spacing.Sm))
+                    CalendarStats(state, stacked = true)
+                },
+                main = {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        CalendarList(state, actions, timeFormat, firstDay, viewportHeight = maxHeight, wide = true)
+                    }
+                },
+            )
+        } else {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                CalendarList(state, actions, timeFormat, firstDay, viewportHeight = maxHeight, wide = false)
+            }
         }
         // Floats over the list, so a bar never changes the list's size or scroll; the gap starts at the bar's top.
         SnackbarHost(
@@ -170,7 +191,47 @@ fun CalendarContent(
     }
 }
 
-/** The header, the stats and the period's body, as one scrolling list [viewportHeight] tall. */
+@Composable
+private fun CalendarHeader(
+    state: CalendarUi,
+    actions: CalendarActions,
+    modifier: Modifier = Modifier,
+) {
+    PeriodHeader(
+        title = stringResource(R.string.nav_calendar),
+        period = state.period,
+        today = state.today,
+        canGoNext = state.canGoNext,
+        onGranularity = actions.onGranularity,
+        onPrevious = actions.onPrevious,
+        onNext = actions.onNext,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun CalendarStats(
+    state: CalendarUi,
+    modifier: Modifier = Modifier,
+    stacked: Boolean = false,
+) {
+    val written =
+        Stat(
+            stringResource(R.string.stat_of, state.daysWritten, state.daysCounted),
+            stringResource(R.string.calendar_days_written),
+        )
+    val entries =
+        Stat(
+            state.entryCount.toString(),
+            pluralStringResource(R.plurals.calendar_entries_stat, state.entryCount),
+        )
+    StatCards(written, entries, modifier, stacked)
+}
+
+/**
+ * The header, the stats and the period's body, as one scrolling list [viewportHeight] tall. In the [wide] layout the
+ * header and the stats are in the side pane, and the list holds only the body.
+ */
 @Composable
 private fun CalendarList(
     state: CalendarUi,
@@ -178,6 +239,7 @@ private fun CalendarList(
     timeFormat: TimeOfDayFormatter,
     firstDay: DayOfWeek,
     viewportHeight: Dp,
+    wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
     // The bottom padding clears the + button and the bar, which the content draws under.
@@ -187,14 +249,16 @@ private fun CalendarList(
     var statsPx by remember { mutableIntStateOf(0) }
     var gridPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val measured = headerPx > 0 && statsPx > 0 && gridPx > 0
+    val measured = gridPx > 0 && (wide || (headerPx > 0 && statsPx > 0))
     val minBlockHeight =
         if (measured) {
             // In whole pixels, rounded the way the layout rounds each of them, so the content fits to the pixel.
             with(density) {
+                val above = if (wide) 0 else headerPx + statsPx
+                val items = if (wide) 1 else ITEMS_ABOVE_BLOCK
                 val left =
-                    viewportHeight.roundToPx() - headerPx - statsPx - gridPx -
-                        Spacing.Md.roundToPx() * ITEMS_ABOVE_BLOCK - bottomPadding.roundToPx()
+                    viewportHeight.roundToPx() - above - gridPx -
+                        Spacing.Md.roundToPx() * items - bottomPadding.roundToPx()
                 left.coerceAtLeast(0).toDp()
             }
         } else {
@@ -205,31 +269,9 @@ private fun CalendarList(
         contentPadding = PaddingValues(bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(Spacing.Md),
     ) {
-        item {
-            Box(Modifier.onSizeChanged { headerPx = it.height }) {
-                PeriodHeader(
-                    title = stringResource(R.string.nav_calendar),
-                    period = state.period,
-                    today = state.today,
-                    canGoNext = state.canGoNext,
-                    onGranularity = actions.onGranularity,
-                    onPrevious = actions.onPrevious,
-                    onNext = actions.onNext,
-                )
-            }
-        }
-        item {
-            val written =
-                Stat(
-                    stringResource(R.string.stat_of, state.daysWritten, state.daysCounted),
-                    stringResource(R.string.calendar_days_written),
-                )
-            val entries =
-                Stat(
-                    state.entryCount.toString(),
-                    pluralStringResource(R.plurals.calendar_entries_stat, state.entryCount),
-                )
-            StatCards(written, entries, Modifier.onSizeChanged { statsPx = it.height })
+        if (!wide) {
+            item { CalendarHeader(state, actions, Modifier.onSizeChanged { headerPx = it.height }) }
+            item { CalendarStats(state, Modifier.onSizeChanged { statsPx = it.height }) }
         }
         when (val body = state.body) {
             is CalendarBody.Week -> weekItems(body, state.today, actions)
