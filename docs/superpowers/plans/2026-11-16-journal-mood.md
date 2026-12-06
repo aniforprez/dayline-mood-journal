@@ -1237,6 +1237,21 @@ Added 2026-12-06 at the user's request. Mockup: `.superpowers/mockups/polish-tas
 - Tests: a day with a check-in linked to entry A — editing entry B doesn't offer it; free check-ins are offered; attaching a free one links it; existing editor tests updated where they relied on moving.
 - Commit `feat: the editor offers only check-ins not tied to another entry`.
 
+**19d (merged 2026-12-07):** the day-mood drawer highlights the day's effective mood instead of explaining it ("Use check-ins" only when set by hand); its title follows the locale's date order; the strip offers "Set day mood" once to TalkBack.
+
+---
+
+### Task 20: Calendar polish
+
+Added 2026-12-07 at the user's request. One implementation pass (two if it grows), one review. Calendar code: `ui/calendar/` (CalendarScreen, MonthGrid, CalendarViewModel, CalendarPeriods), shared period pieces in `ui/common/`. Portrait, the two-pane layout (Task 18d) and tablets keep working.
+
+- **Swipe between days:** the chosen day's section (its date heading and timeline under or beside the grid) can be swiped left/right to the next/previous day, like Home's day pager (Task 14f): the day follows the finger, the neighbour slides in, it snaps; RTL mirrored; no days after today. Moving to a day in another week/month moves the grid's period with it. The grid's selected day follows.
+- **Jumps fade (Calendar only):** a change of more than one day (tapping a far day in the grid, the Today button, changing period) crossfades the day section in `Motion.PAGE_MILLIS` instead of sliding through the days in between; a one-day change (swipe, or tapping an adjacent day) slides. Animations off → instant. Home's strip is unchanged (it keeps sliding through days).
+- **Day cell press highlight:** pressing/holding a day cell in the grid (Week, Month and Year views where cells are tappable) shows its indication in the same rounded shape and size as the selected-day indicator, not the whole rectangular cell; touch targets stay ≥ 48 dp.
+- **Today button:** a "Today" text button next to the period arrows, shown only when the screen isn't on today's period or today isn't the chosen day; it moves the period and the chosen day to today (with the fade rule above). Hidden when already on today. Calendar only (not Mood, not Home).
+- Tests: swipe to the neighbouring day (incl. across a month boundary moving the grid, and no day after today); far tap crossfades (no intermediate days composed), adjacent tap slides; Today shows/hides correctly and jumps; the cell indication is bounded to the indicator shape; two-pane layout too.
+- Commit `feat: swipe between days in Calendar, fade on jumps, rounded day highlights and a Today button`.
+
 ---
 
 ## Before the first Play Store release
