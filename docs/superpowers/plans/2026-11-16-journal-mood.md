@@ -1171,6 +1171,41 @@ Added 2026-12-06 at the user's request ("typing in the notification is a little 
 
 ---
 
+### Task 18: Landscape layouts
+
+Added 2026-12-06 at the user's request ("the landscape layout could use improvement"); runs before Task 17. Mockup: `.superpowers/mockups/landscape.html`, with today's real landscape screenshots in `.superpowers/mockups/landscape-now/` (local, git-ignored). A phone on its side is about 800 × 360 dp: height is the scarce thing. Today the bottom bar takes about a quarter of it, Home's header scrolls away, Calendar and Mood show only their title, switch and stat cards, and the editor pushes the text box off screen.
+
+Four passes on branch `task-18-landscape`, each reviewed. Portrait phones must look and behave exactly as before. Tablet and foldable extras (taller panes, the editor as a side panel, hinge and tabletop postures) and Settings are not in this task.
+
+**One rule for the whole app (18a):**
+- The layout is decided from the window, never from the device type or orientation, using Material 3's adaptive window size classes (`currentWindowAdaptiveInfo()`, `androidx.compose.material3.adaptive`; add the latest stable version to the catalog). **Wide layout** = width class at least medium (≥ 600 dp) **or** height class compact (< 480 dp). Everything else is today's layout.
+- Expose it once (e.g. a `LocalAppLayout` / `AppLayout` value provided in `NavGraph`) so screens don't each read size classes.
+
+**18a: navigation rail.**
+- In the wide layout the notched bottom bar becomes a navigation rail on the left: the + button at its top (same action: the editor for the selected day, as the bar's + does today), then Today, Calendar, Mood, Settings with icons and labels, the selected tab highlighted as in the bar.
+- The rail shows on the same destinations as the bar does today (`showsBottomBar`), and hides with the same rules (editor, Day, Search, lock, onboarding).
+- Switching layouts (rotating, resizing) keeps the current tab, its back stack and its scroll state, and doesn't reopen or close the editor.
+- Content no longer reserves bottom-bar space in the wide layout (`LocalBottomBarPadding` is zero there); it sits right of the rail, clear of the system bars and the display cutout.
+- Tests: forced sizes (Compose test with a forced window size; no emulator rotation needed): portrait phone shows the bar and no rail; 800 × 360 and 840 × 900 show the rail and no bar; tab taps and + work from the rail; switching size keeps the tab and back stack. Existing UI tests that assume the bar stay green (update them only where they meant "the bar").
+
+**18b: the editor in a short window.**
+- When the window height class is compact (phone in landscape), the full editor (`EditorScreen`/`EditorDrawer`) uses a short layout: a slim top bar with back, the date and time, and Save; the mood chips and the check-in faces in a narrow column on the right; the text box fills all the remaining height and stays visible with the keyboard up (no field pushed off screen). Every editor feature stays reachable (date/time pickers, linked mood, new check-in, discard dialog).
+- Tall windows keep today's editor.
+- Tests: at 800 × 360 the text box is displayed, above the keyboard area, and typing keeps the caret visible; Save, mood chips and faces are reachable; portrait unchanged.
+
+**18c: Home in two panes.**
+- In the wide layout Home has two panes: on the left a fixed column with the big date header and the week strip (tapping a day still selects it; the search button stays with the header); on the right the day pager and its timeline at full height. The header never scrolls away in this layout.
+- Everything from Tasks 14e/14f keeps working: swiping days, strip taps animating the pager, header and highlight following the target day, the now prompt only on today, FaceFlight landing on today's timeline, scroll-to-now, the TalkBack Previous/Next day actions and the timeline label.
+- Tests: at 800 × 360 both panes are displayed and the header stays put while the timeline scrolls; a swipe in the right pane changes the day and the left header follows; FaceFlight lands; portrait unchanged.
+
+**18d: Calendar and Mood in two panes.**
+- In the wide layout Calendar and Mood each have a left column with the Week/Month/Year switch, the period title and arrows, and the stat cards (stacked), and the right pane gets the content: Calendar's grid (and the chosen day's entries below it, as today); Mood's trend and grid side by side, and the mood mix in the left column.
+- Tests: at 800 × 360 the grid (Calendar) and the trend (Mood) are displayed without scrolling; switching period and paging still work; portrait unchanged.
+
+**Each pass:** tests first; `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest` plus focused `connectedDebugAndroidTest` runs of the touched classes; real landscape screenshots on the emulator next to the mockup. Commits: `feat: navigation rail in wide windows`, `feat: the editor fits a landscape phone`, `feat: Home in two panes in wide windows`, `feat: Calendar and Mood in two panes in wide windows`.
+
+---
+
 ## Before the first Play Store release
 
 "Dayline" and `com.dayline.app` are working names. These steps are blocking: the application ID is permanent once the app is published. Needs the user's decision; not part of the Task 1–17 run.
