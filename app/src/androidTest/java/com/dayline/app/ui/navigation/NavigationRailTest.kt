@@ -1,6 +1,9 @@
 package com.dayline.app.ui.navigation
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,17 +17,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.dayline.app.ui.editor.EditorTarget
@@ -53,13 +61,22 @@ class NavigationRailTest {
     private lateinit var navController: NavHostController
     private var size by mutableStateOf(PORTRAIT)
 
-    private fun start(initial: DpSize) {
+    /** [fontScale] and [verticalInsets] (a status and a gesture bar, as padding) make the window like a real one. */
+    private fun start(
+        initial: DpSize,
+        fontScale: Float = 1f,
+        verticalInsets: Dp = 0.dp,
+    ) {
         size = initial
         val clock = Clock.fixed(Instant.parse("2026-11-23T20:00:00Z"), ZoneOffset.UTC)
         rule.setContent {
             navController = rememberNavController()
             DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) {
-                DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) { Graph(clock) }
+                DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
+                    DaylineTheme(ThemeMode.LIGHT, ColorTheme.DAYLINE) {
+                        Box(Modifier.fillMaxSize().padding(vertical = verticalInsets)) { Graph(clock) }
+                    }
+                }
             }
         }
     }
@@ -209,6 +226,43 @@ class NavigationRailTest {
             "content ${content.left} starts at or after the rail's end ${rail.right}",
             content.left >= rail.right,
         )
+    }
+
+    /** Every item of the rail can be brought fully into view with a touch height of at least 48 dp, and be tapped. */
+    private fun assertRailReachable(
+        fontScale: Float,
+        window: DpSize,
+        insets: Dp,
+    ) {
+        start(window, fontScale, insets)
+        listOf("New entry", "Today", "Calendar", "Mood", "Settings").forEach { name ->
+            val node = rule.onNodeWithContentDescription(name)
+            node.performScrollTo()
+            val whole = node.getUnclippedBoundsInRoot()
+            val seen = node.getBoundsInRoot()
+            assertEquals("$name is not clipped", whole.height.value, seen.height.value, 0.5f)
+            assertTrue("$name is ${whole.height} high at font scale $fontScale", whole.height >= 48.dp)
+        }
+        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.waitForIdle()
+        assertEquals(Routes.SETTINGS, route())
+    }
+
+    @Test
+    fun theRailIsReachableOnAPhoneOnItsSideWithRealInsetsAndBigText() {
+        // 24 dp status bar + 24 dp gesture area, then the largest text size.
+        assertRailReachable(fontScale = 2f, window = PHONE_LANDSCAPE, insets = 24.dp)
+        rule.onNodeWithContentDescription("Today").assertExists()
+    }
+
+    @Test
+    fun theRailIsReachableInAShortWindow() {
+        assertRailReachable(fontScale = 1f, window = DpSize(640.dp, 320.dp), insets = 24.dp)
+    }
+
+    @Test
+    fun theRailIsReachableAtTheNormalTextSize() {
+        assertRailReachable(fontScale = 1f, window = PHONE_LANDSCAPE, insets = 24.dp)
     }
 
     private fun padding(): Float {
