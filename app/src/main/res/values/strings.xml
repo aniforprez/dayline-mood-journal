@@ -138,6 +138,9 @@
   <string name="editor_mood_none">No mood</string>
   <string name="editor_mood_new_heading">New check-in at %1$s</string>
   <string name="editor_mood_new_option">New check-in: %1$s</string>
+  <string name="editor_mood_clear">Clear</string>
+  <string name="editor_mood_undo">Undo</string>
+  <string name="editor_mood_cleared">%1$s at %2$s will be deleted when you save</string>
   <string name="editor_mood_option">%1$s at %2$s</string>
   <string name="editor_mood_option_moves">%1$s at %2$s · moves from another entry</string>
   <string name="editor_not_found_title">Entry not found</string>

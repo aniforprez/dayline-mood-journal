@@ -2,6 +2,8 @@ package com.dayline.app.ui.editor
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -60,6 +63,7 @@ import com.dayline.app.ui.common.TimePickerDialog
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.mood.MoodChoiceRow
+import com.dayline.app.ui.mood.MoodFace
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.navigation.LocalAppLayout
 import kotlinx.coroutines.flow.Flow
@@ -83,6 +87,9 @@ class EditorActions(
     val onDateChange: (LocalDate) -> Unit = {},
     val onTimeChange: (LocalTime) -> Unit = {},
     val onChoiceChange: (CheckinChoice) -> Unit = {},
+    /** Marks the entry's own mood for deletion on Save. */
+    val onClearMood: () -> Unit = {},
+    val onUndoClearMood: () -> Unit = {},
     val onSave: () -> Unit = {},
     val onDiscard: () -> Unit = {},
     /** Leaves the editor, to the screen it was opened over. */
@@ -120,6 +127,8 @@ fun editorActions(
     onDateChange = viewModel::onDateChange,
     onTimeChange = viewModel::onTimeChange,
     onChoiceChange = viewModel::onChoiceChange,
+    onClearMood = viewModel::onClearMood,
+    onUndoClearMood = viewModel::onUndoClearMood,
     onSave = viewModel::save,
     onDiscard = viewModel::discard,
     onClose = session.onClose,
@@ -274,7 +283,7 @@ private fun Form(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             DateTimeRow(ui, actions, clock, timeFormat)
-            MoodSection(ui, actions.onChoiceChange, timeFormat)
+            MoodSection(ui, actions, timeFormat)
             EntryTextField(text = ui.text, onTextChange = actions.onTextChange, modifier = Modifier.fillMaxWidth())
             SaveError(ui.saveFailed, R.string.editor_save_error, "saveError")
             SaveError(ui.saveInFuture, R.string.editor_save_future, "saveFutureError")
@@ -351,7 +360,7 @@ private fun ShortForm(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 DateTimeRow(ui, actions, clock, timeFormat)
-                MoodSection(ui, actions.onChoiceChange, timeFormat)
+                MoodSection(ui, actions, timeFormat)
             }
         }
     }
@@ -433,9 +442,11 @@ private fun DateTimeRow(
 @Composable
 private fun MoodSection(
     ui: EditorUi,
-    onChoice: (CheckinChoice) -> Unit,
+    actions: EditorActions,
     timeFormat: TimeOfDayFormatter,
 ) {
+    val onChoice = actions.onChoiceChange
+    val linked = ui.linkedMood
     Column(Modifier.fillMaxWidth().testTag("moodSection"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             stringResource(R.string.editor_mood_title),
@@ -443,13 +454,19 @@ private fun MoodSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics { heading() },
         )
+        if (linked != null && !ui.moodCleared) {
+            // An entry that has a mood shows just that mood; Clear brings the other choices back.
+            LinkedMoodRow(linked, timeFormat, actions.onClearMood)
+            return@Column
+        }
+        if (linked != null) ClearedMoodNote(linked, timeFormat, actions.onUndoClearMood)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = ui.choice == CheckinChoice.None,
                 onClick = { onChoice(CheckinChoice.None) },
                 label = { Text(stringResource(R.string.editor_mood_none)) },
             )
-            ui.options.forEach { option ->
+            ui.offeredOptions.forEach { option ->
                 val mood = MoodLevels.of(option.level)?.let { stringResource(it.nameRes) }.orEmpty()
                 val time = timeFormat.format(option.time)
                 val label =
@@ -476,5 +493,68 @@ private fun MoodSection(
             onSelect = { onChoice(CheckinChoice.New(it)) },
             descriptionFor = { stringResource(R.string.editor_mood_new_option, it) },
         )
+    }
+}
+
+private val LinkedFaceSize = 30.dp
+
+/** The entry's own mood: its face, name and time, with Clear. */
+@Composable
+private fun LinkedMoodRow(
+    mood: CheckinOption,
+    timeFormat: TimeOfDayFormatter,
+    onClear: () -> Unit,
+) {
+    val name = MoodLevels.of(mood.level)?.let { stringResource(it.nameRes) }.orEmpty()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(start = 12.dp, end = 4.dp)
+            .testTag("linkedMood"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        MoodFace(mood.level, LinkedFaceSize, decorative = true)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(
+                timeFormat.format(mood.time),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onClear, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+            Text(stringResource(R.string.editor_mood_clear))
+        }
+    }
+}
+
+/** Says the cleared mood goes when the entry is saved, with Undo. */
+@Composable
+private fun ClearedMoodNote(
+    mood: CheckinOption,
+    timeFormat: TimeOfDayFormatter,
+    onUndo: () -> Unit,
+) {
+    val name = MoodLevels.of(mood.level)?.let { stringResource(it.nameRes) }.orEmpty()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(10.dp))
+            .padding(start = 12.dp, end = 4.dp)
+            .testTag("moodClearedNote"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.editor_mood_cleared, name, timeFormat.format(mood.time)),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+        )
+        TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+            Text(stringResource(R.string.editor_mood_undo))
+        }
     }
 }

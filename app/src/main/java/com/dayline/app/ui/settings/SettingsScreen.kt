@@ -65,6 +65,7 @@ import com.dayline.app.reminder.postReminderNotification
 import com.dayline.app.services
 import com.dayline.app.ui.common.ReadingColumn
 import com.dayline.app.ui.common.TimePickerDialog
+import com.dayline.app.ui.home.rememberTimeFormatter
 import com.dayline.app.ui.navigation.BottomBarMetrics
 import com.dayline.app.ui.navigation.LocalBottomBarPadding
 import com.dayline.app.ui.navigation.tabBottomPadding
@@ -73,8 +74,6 @@ import com.dayline.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 private const val MINUTES_PER_HOUR = 60
 private const val DEFAULT_REMINDER_MINUTE = 20 * MINUTES_PER_HOUR
@@ -495,7 +494,8 @@ private fun reminderLabel(minute: Int?): String =
     if (minute == null) {
         stringResource(R.string.settings_reminder_off)
     } else {
-        remember(minute) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(minute.toLocalTime()) }
+        // The same 12/24-hour style as everywhere else in the app: the phone's switch, not the locale's default.
+        rememberTimeFormatter().format(minute.toLocalTime())
     }
 
 @Composable

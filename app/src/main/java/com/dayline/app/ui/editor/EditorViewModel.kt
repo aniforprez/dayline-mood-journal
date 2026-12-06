@@ -45,6 +45,10 @@ data class EditorUi(
     val choice: CheckinChoice,
     /** Check-ins of [date], plus the entry's own linked one, which moves with it. */
     val options: List<CheckinOption> = emptyList(),
+    /** The check-in the entry had when the editor opened, if any; null for a new entry or one without a mood. */
+    val linkedMood: CheckinOption? = null,
+    /** The user cleared [linkedMood]: Save deletes that check-in. Undo (or discarding) keeps it. */
+    val moodCleared: Boolean = false,
     val hasChanges: Boolean = false,
     val saving: Boolean = false,
     val saveFailed: Boolean = false,
@@ -53,6 +57,10 @@ data class EditorUi(
     val saved: Boolean = false,
 ) {
     val canSave: Boolean get() = status == EditorStatus.READY && hasChanges && !saving && !saved && text.isNotBlank()
+
+    /** [options] to pick from: without the cleared mood, which is going to be deleted. */
+    val offeredOptions: List<CheckinOption>
+        get() = if (moodCleared) options.filter { it.id != linkedMood?.id } else options
 }
 
 private data class Baseline(
@@ -144,6 +152,7 @@ class EditorViewModel(
             time = time ?: current.time,
             text = drafts.read(draftId) ?: current.text,
             choice = choice ?: current.choice,
+            moodCleared = savedState.get<Boolean>(KEY_CLEARED) == true && current.linkedMood != null,
         )
     }
 
@@ -170,6 +179,7 @@ class EditorViewModel(
         val loaded =
             ui.copy(
                 status = EditorStatus.READY,
+                linkedMood = own?.let { CheckinOption(it.id, it.level, it.time, linkedElsewhere = false) },
                 date = entry.date,
                 time = entry.time,
                 text = entry.text,
@@ -178,7 +188,8 @@ class EditorViewModel(
         // A draft from before process death wins over the stored entry.
         val next = applyDraft(loaded) ?: loaded
         dateFlow.value = next.date
-        synchronized(lock) { ui = next.derive() }
+        // The options may have arrived while the entry loaded; keep them, not the empty list `next` started from.
+        synchronized(lock) { ui = next.copy(options = ui.options).derive() }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -215,7 +226,9 @@ class EditorViewModel(
             ui =
                 if (vanished) {
                     reset = true
-                    ui.copy(options = options, choice = CheckinChoice.None).derive()
+                    // If it was the entry's own mood that went, there is no linked mood left to show or clear.
+                    val linked = ui.linkedMood?.takeUnless { it.id == choice.checkinId }
+                    ui.copy(options = options, choice = CheckinChoice.None, linkedMood = linked).derive()
                 } else {
                     ui.copy(options = options)
                 }
@@ -252,6 +265,7 @@ class EditorViewModel(
             }
         savedState[KEY_CHOICE_KIND] = kind
         savedState[KEY_CHOICE_ARG] = arg
+        savedState[KEY_CLEARED] = state.moodCleared
     }
 
     fun onTextChange(text: String) = edit { it.copy(text = text) }
@@ -286,13 +300,39 @@ class EditorViewModel(
 
     fun onChoiceChange(choice: CheckinChoice) = edit { it.copy(choice = choice) }
 
+    /** Marks the entry's own mood for deletion on Save and unselects it; nothing is written until then. */
+    fun onClearMood() =
+        edit { state ->
+            if (state.linkedMood ==
+                null
+            ) {
+                state
+            } else {
+                state.copy(moodCleared = true, choice = CheckinChoice.None)
+            }
+        }
+
+    /** Takes back [onClearMood]: the entry's own mood is attached again, whatever was chosen meanwhile. */
+    fun onUndoClearMood() =
+        edit { state ->
+            val own = state.linkedMood
+            if (own == null ||
+                !state.moodCleared
+            ) {
+                state
+            } else {
+                state.copy(moodCleared = false, choice = CheckinChoice.Attach(own.id))
+            }
+        }
+
     /** Saves once however often it is called; returns the job that does the write. */
     fun save(): Job {
         val (snapshot, at) = beginSave() ?: return Job().also { it.complete() }
         return viewModelScope.launch {
             try {
                 val date = at.toLocalDate()
-                repository.saveEntry(entryId, date, at.toLocalTime(), snapshot.text, snapshot.choice)
+                val cleared = snapshot.linkedMood?.id?.takeIf { snapshot.moodCleared }
+                repository.saveEntry(entryId, date, at.toLocalTime(), snapshot.text, snapshot.choice, cleared)
                 close()
                 synchronized(lock) { ui = ui.copy(saving = false, saved = true, hasChanges = false) }
             } catch (e: CancellationException) {
@@ -371,6 +411,7 @@ class EditorViewModel(
         private const val KEY_TIME = "time"
         private const val KEY_CHOICE_KIND = "choiceKind"
         private const val KEY_CHOICE_ARG = "choiceArg"
+        private const val KEY_CLEARED = "moodCleared"
         private const val KEY_PROVIDER = "draftText"
         private const val CHOICE_NONE = "none"
         private const val CHOICE_ATTACH = "attach"

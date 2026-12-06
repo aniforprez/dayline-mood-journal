@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -65,9 +67,12 @@ class EditorScreenTest {
         saveInFuture: Boolean = false,
         saving: Boolean = false,
         date: LocalDate = today,
+        isNew: Boolean = true,
+        linkedMood: CheckinOption? = null,
     ) = EditorUi(
         status = status,
-        isNew = true,
+        linkedMood = linkedMood,
+        isNew = isNew,
         date = date,
         time = LocalTime.of(20, 0),
         text = text,
@@ -86,6 +91,10 @@ class EditorScreenTest {
             EditorActions(
                 onTextChange = { ui = ui.copy(text = it, hasChanges = it.isNotEmpty()) },
                 onChoiceChange = { choice = it },
+                onClearMood = { ui = ui.copy(moodCleared = true, choice = CheckinChoice.None, hasChanges = true) },
+                onUndoClearMood = {
+                    ui = ui.copy(moodCleared = false, choice = CheckinChoice.Attach(LINKED.id), hasChanges = false)
+                },
                 onSave = { saved++ },
                 onDiscard = { discarded++ },
                 onClose = { closed++ },
@@ -280,5 +289,61 @@ class EditorScreenTest {
         assertEquals(CheckinChoice.Attach(2), choice)
         rule.onNodeWithContentDescription("New check-in: Great").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals(CheckinChoice.New(5), choice)
+    }
+
+    private fun linkedUi() =
+        newUi(
+            isNew = false,
+            options = listOf(LINKED, CheckinOption(2, 2, LocalTime.of(8, 5), linkedElsewhere = false)),
+            choice = CheckinChoice.Attach(LINKED.id),
+            linkedMood = LINKED,
+        )
+
+    @Test
+    fun anEntryWithAMoodShowsOnlyThatMoodWithClear() {
+        ui = linkedUi()
+        show()
+        rule.onNodeWithTag("linkedMood").assertIsDisplayed()
+        rule.onNodeWithText("Good").assertIsDisplayed()
+        rule.onNodeWithText("Clear").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        // None of the usual choices, and no warning yet.
+        rule.onNodeWithText("No mood").assertDoesNotExist()
+        rule.onAllNodesWithTag("checkinOption").assertCountEquals(0)
+        rule.onNodeWithContentDescription("New check-in: Good").assertDoesNotExist()
+        rule.onNodeWithTag("moodClearedNote").assertDoesNotExist()
+    }
+
+    @Test
+    fun afterClearTheChoicesReturnWithAWarningAndUndoBringsTheMoodBack() {
+        ui = linkedUi()
+        show()
+        rule.onNodeWithText("Clear").performClick()
+        rule.onNodeWithTag("linkedMood").assertDoesNotExist()
+        rule.onNodeWithTag("moodClearedNote").assertIsDisplayed()
+        rule.onNodeWithText("will be deleted when you save", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Good at ", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("No mood").assertIsDisplayed().assertIsSelected()
+        // Only the day's other check-ins are offered; the cleared one is not.
+        rule.onAllNodesWithTag("checkinOption").assertCountEquals(1)
+        rule.onNodeWithText("Low at ", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("New check-in: Good").assertIsDisplayed()
+
+        rule.onNodeWithText("Undo").assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithTag("moodClearedNote").assertDoesNotExist()
+        rule.onNodeWithTag("linkedMood").assertIsDisplayed()
+        rule.onNodeWithText("No mood").assertDoesNotExist()
+    }
+
+    @Test
+    fun entriesWithoutAMoodKeepTheUsualChoices() {
+        ui = newUi(isNew = false, options = listOf(LINKED))
+        show()
+        rule.onNodeWithTag("linkedMood").assertDoesNotExist()
+        rule.onNodeWithText("No mood").assertIsDisplayed()
+        rule.onAllNodesWithTag("checkinOption").assertCountEquals(1)
+    }
+
+    private companion object {
+        val LINKED = CheckinOption(1, 4, LocalTime.of(10, 30), linkedElsewhere = false)
     }
 }

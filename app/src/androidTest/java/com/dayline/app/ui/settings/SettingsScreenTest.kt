@@ -162,6 +162,51 @@ class SettingsScreenTest {
         assertEquals(null, reminder)
     }
 
+    /** Runs [block] with the phone's 12/24-hour switch set to [value] ("12" or "24"), then puts the old value back. */
+    private fun withHourSwitch(
+        value: String,
+        block: () -> Unit,
+    ) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+
+        fun shell(command: String): String =
+            android.os.ParcelFileDescriptor
+                .AutoCloseInputStream(automation.executeShellCommand(command))
+                .use { it.readBytes().decodeToString().trim() }
+        val previous = shell("settings get system time_12_24")
+        shell("settings put system time_12_24 $value")
+        try {
+            block()
+        } finally {
+            if (previous ==
+                "null"
+            ) {
+                shell("settings delete system time_12_24")
+            } else {
+                shell("settings put system time_12_24 $previous")
+            }
+        }
+    }
+
+    @Test
+    fun theReminderTimeFollowsThePhonesTwelveHourSwitch() =
+        withHourSwitch("12") {
+            show(SettingsUi(reminderMinuteOfDay = 21 * 60))
+            // The space before PM is a narrow no-break space on recent Android, so the two parts are checked apart.
+            rule
+                .onNodeWithTag(
+                    "reminderRow",
+                ).assertTextContains("9:00", substring = true)
+                .assertTextContains("PM", substring = true)
+        }
+
+    @Test
+    fun theReminderTimeFollowsThePhonesTwentyFourHourSwitch() =
+        withHourSwitch("24") {
+            show(SettingsUi(reminderMinuteOfDay = 21 * 60))
+            rule.onNodeWithTag("reminderRow").assertTextContains("21:00", substring = true)
+        }
+
     @Test
     fun importExportAndVersionRows() {
         show(SettingsUi())

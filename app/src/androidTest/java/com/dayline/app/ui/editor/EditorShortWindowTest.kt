@@ -88,6 +88,8 @@ class EditorShortWindowTest {
             EditorActions(
                 onTextChange = { ui = ui.copy(text = it, hasChanges = it.isNotEmpty()) },
                 onChoiceChange = { choices += it },
+                onClearMood = { ui = ui.copy(moodCleared = true, choice = CheckinChoice.None, hasChanges = true) },
+                onUndoClearMood = { ui = ui.copy(moodCleared = false, choice = CheckinChoice.Attach(1)) },
                 onSave = { saved++ },
                 onDiscard = { discarded++ },
                 onClose = { closed++ },
@@ -183,6 +185,22 @@ class EditorShortWindowTest {
         rule.onAllNodesWithContentDescription("New check-in: ", substring = true)[2].performClick()
         assertEquals(CheckinChoice.Attach(1), choices[0])
         assertTrue(choices[1] is CheckinChoice.New)
+    }
+
+    @Test
+    fun anEntrysMoodShowsWithClearInAShortWindowAndClearBringsTheChoicesBack() {
+        val linked = CheckinOption(1, 4, LocalTime.of(9, 0), linkedElsewhere = false)
+        ui = newUi().copy(isNew = false, linkedMood = linked, choice = CheckinChoice.Attach(1))
+        show(LANDSCAPE)
+        rule.onNodeWithTag("linkedMood").assertIsDisplayed()
+        rule.onNodeWithText("Clear").assertIsDisplayed()
+        rule.onNodeWithText("No mood").assertDoesNotExist()
+        rule.onNodeWithText("Clear").performClick()
+        rule.onNodeWithTag("moodClearedNote").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Undo").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("No mood").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Undo").performClick()
+        rule.onNodeWithTag("linkedMood").assertIsDisplayed()
     }
 
     @Test

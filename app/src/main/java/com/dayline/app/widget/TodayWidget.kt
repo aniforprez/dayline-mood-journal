@@ -218,7 +218,9 @@ private val BUTTON_CORNER = 20.dp
 private fun Timeline(items: List<WidgetItem>) {
     val context = LocalContext.current
     val locale = context.resources.configuration.locales[0]
-    val format = remember(locale) { TimeOfDayFormatter(locale, DateFormat.is24HourFormat(context)) }
+    // The 24-hour switch is read on every render, so changing it shows at the next one, not when the locale changes.
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val format = remember(locale, is24Hour) { TimeOfDayFormatter(locale, is24Hour) }
     Box(modifier = GlanceModifier.fillMaxSize()) {
         Box(modifier = GlanceModifier.fillMaxHeight().padding(start = LINE_START)) {
             Spacer(GlanceModifier.width(LINE_WIDTH).fillMaxHeight().background(WidgetColors.outlineVariant))

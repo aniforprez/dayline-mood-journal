@@ -1,6 +1,7 @@
 package com.dayline.app.widget
 
 import android.content.Context
+import android.provider.Settings
 import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.assertHasStartActivityClickAction
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
@@ -77,6 +78,21 @@ class WidgetTodayTest {
             onNode(hasText("Slow start, coffee on the balcony")).assertExists()
             onNode(hasText("Lunch with Meera, a long talk about the move")).assertExists()
         }
+
+    @Test
+    fun timesFollowThePhonesTwentyFourHourSwitch() {
+        Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "24")
+        widget(busy) {
+            onNode(hasText("16:15")).assertExists()
+            onNode(hasText("08:05")).assertExists()
+            onNode(hasText("4:15 PM")).assertDoesNotExist()
+        }
+        Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "12")
+        widget(busy) {
+            onNode(hasText("4:15 PM")).assertExists()
+            onNode(hasText("16:15")).assertDoesNotExist()
+        }
+    }
 
     @Test
     fun aCheckinWithoutTextSaysCheckedIn() =

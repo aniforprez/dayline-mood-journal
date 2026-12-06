@@ -115,6 +115,8 @@ class JournalRepository(
     /**
      * Saves an entry and its mood row as one transaction: inserts when [entryId] is null, otherwise edits that
      * entry. A failure (a missing check-in, a check-in from another day) rolls everything back.
+     * [deleteCheckinId] is a check-in to delete in the same transaction (the mood the editor cleared), before
+     * [checkin] is applied; a missing one is ignored.
      */
     suspend fun saveEntry(
         entryId: Long?,
@@ -122,9 +124,11 @@ class JournalRepository(
         time: LocalTime,
         text: String,
         checkin: CheckinChoice,
+        deleteCheckinId: Long? = null,
     ): Long =
         db.withTransaction {
             val now = Instant.now()
+            if (deleteCheckinId != null) checkins.deleteById(deleteCheckinId)
             if (entryId == null) {
                 val entry = EntryEntity(date = date, time = time, text = text, createdAt = now, updatedAt = now)
                 val id = entries.insert(entry.indexed())
