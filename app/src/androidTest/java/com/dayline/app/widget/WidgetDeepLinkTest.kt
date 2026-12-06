@@ -22,8 +22,9 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * What a widget tap does on the phone: the intents the widgets fire (see WidgetLockTest for which widget fires which)
- * open the right drawer, behind the app lock when it is on; and a face on the Mood check-in widget writes a check-in
+ * What a widget tap does on the phone: the intents the widgets fire (see WidgetTilesTest for which widget fires which)
+ * open the right screen or drawer, behind the app lock when it is on, except the mood drawer, which only writes and
+ * so is never gated; and a face on the Mood check-in widget writes a check-in
  * with no screen at all, lock on or off. The real activities run against the app's own database and settings with a
  * stand-in for the credential prompt, so these tests are meant for the emulator.
  */
@@ -73,8 +74,6 @@ class WidgetDeepLinkTest {
             listOf(
                 // The Write widget, the write half of Mood + write, and every write action in a widget.
                 DeepLinks.quickEntryIntent(context) to "entryText",
-                // The mood half of Mood + write.
-                DeepLinks.quickMoodIntent(context) to "quickMoodSheet",
             )
 
     /** What the Week strip and Today's entries open, with an entry each on yesterday and today to open them on. */
@@ -119,6 +118,18 @@ class WidgetDeepLinkTest {
     }
 
     @Test
+    fun theMoodDrawerFromAWidgetOpensWithoutTheGateWithTheLockOnOrOff() {
+        listOf(true, false).forEach { lockOn ->
+            givenLock(on = lockOn)
+            launch(WidgetActions.moodIntent(context))
+            await { shown("quickMoodSheet") }
+            assertFalse(shown("lockScreen"))
+            scenarios.removeAt(0).close()
+        }
+        assertFalse(credential.prompted)
+    }
+
+    @Test
     fun withTheLockOffEachWidgetIntentOpensItsDrawer() {
         givenLock(on = false)
         widgetIntents.forEach { (intent, tag) ->
@@ -155,12 +166,10 @@ class WidgetDeepLinkTest {
     }
 
     @Test
-    fun theWidgetsSnapshotHidesTheNewMoodWhileLockedAndShowsItAfter() {
+    fun theWidgetsSnapshotShowsTheNewMoodWithTheLockOn() {
         givenLock(on = true)
         runBlocking { WidgetCheckin(services.repository, services.clock, services.widgetUpdater::refreshAll).add(4) }
         val today = LocalDate.now(services.clock)
-        assertEquals(null, runBlocking { services.widgetData.load(today) }.todayMood)
-        givenLock(on = false)
         assertEquals(4, runBlocking { services.widgetData.load(today) }.todayMood)
     }
 

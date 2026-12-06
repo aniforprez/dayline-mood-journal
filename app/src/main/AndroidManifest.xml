@@ -58,8 +58,9 @@
       android:taskAffinity=""
       android:theme="@style/Theme.Dayline.QuickDrawer"
       android:windowSoftInputMode="adjustResize" />
-    <!-- The home screen widgets (Glance). They show the mood and the journal's days and entries (nothing while the app lock is on), start the quick
-         drawers, open a day or an entry through the app lock's gate, or add a check-in. -->
+    <!-- The home screen widgets (Glance). They always show the mood and the journal's days and entries (the app lock does not hide them), start the
+         quick drawers (the mood drawer without the lock's gate), open a day or an entry through the app lock's gate, or
+         add a check-in. -->
     <receiver
       android:name=".widget.WriteWidgetReceiver"
       android:exported="true"
@@ -81,6 +82,17 @@
       <meta-data
         android:name="android.appwidget.provider"
         android:resource="@xml/widget_mood" />
+    </receiver>
+    <receiver
+      android:name=".widget.MoodTileWidgetReceiver"
+      android:exported="true"
+      android:label="@string/widget_label_mood_tile">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/widget_mood_tile" />
     </receiver>
     <receiver
       android:name=".widget.MoodWriteWidgetReceiver"

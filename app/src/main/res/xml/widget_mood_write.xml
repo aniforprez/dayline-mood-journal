@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The cell size (API 31+) is a hint on top of the dp size, which Android 8 to 11 launchers use. -->
+<!-- The cell size (API 31+) is a hint on top of the dp size, which Android 8 to 11 launchers use. One cell wide and two
+     tall, or turned to two wide and one tall. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
   xmlns:tools="http://schemas.android.com/tools"
   tools:ignore="UnusedAttribute"
   android:description="@string/widget_description_mood_write"
   android:initialLayout="@layout/glance_default_loading_layout"
+  android:maxResizeHeight="170dp"
+  android:maxResizeWidth="170dp"
   android:minHeight="110dp"
+  android:minResizeHeight="40dp"
+  android:minResizeWidth="40dp"
   android:minWidth="40dp"
   android:previewImage="@drawable/widget_preview_mood_write"
-  android:resizeMode="none"
+  android:resizeMode="horizontal|vertical"
   android:targetCellHeight="2"
   android:targetCellWidth="1"
   android:updatePeriodMillis="0"

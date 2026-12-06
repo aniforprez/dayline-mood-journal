@@ -4,9 +4,12 @@ import android.content.Context
 import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.assertHasStartActivityClickAction
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
+import androidx.glance.testing.GlanceNodeMatcher
+import androidx.glance.testing.unit.MappedNode
 import androidx.glance.testing.unit.hasContentDescription
 import androidx.glance.testing.unit.hasTestTag
 import androidx.glance.testing.unit.hasText
+import androidx.glance.text.EmittableText
 import androidx.test.core.app.ApplicationProvider
 import com.dayline.app.R
 import com.dayline.app.shortcut.DeepLinks
@@ -19,7 +22,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
 
-/** Today's entries: the header, the day's timeline, the empty day and the lock. */
+/** Today's entries: the header, the day's timeline and the empty day. */
 @RunWith(RobolectricTestRunner::class)
 class WidgetTodayTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
@@ -35,11 +38,10 @@ class WidgetTodayTest {
                 moodLevel = null,
                 text = "Lunch with Meera, a long talk about the move",
             ),
-            WidgetItem(null, LocalTime.of(16, 15), moodLevel = 4, text = ""),
+            WidgetItem(null, LocalTime.of(16, 15), moodLevel = 4, text = "", checkinId = 5L),
         )
-    private val busy = WidgetSnapshot(today, locked = false, todayMood = 4, items = items)
-    private val empty = WidgetSnapshot(today, locked = false, todayMood = null)
-    private val locked = WidgetSnapshot(today, locked = true, todayMood = null)
+    private val busy = WidgetSnapshot(today, todayMood = 4, items = items)
+    private val empty = WidgetSnapshot(today, todayMood = null)
 
     private fun widget(
         snapshot: WidgetSnapshot,
@@ -109,23 +111,14 @@ class WidgetTodayTest {
         }
 
     @Test
-    fun whileLockedItInvitesOpeningDaylineAndHidesEverythingElse() =
-        widget(locked) {
-            onNode(hasText(context.getString(R.string.widget_open_to_see_today))).assertExists()
-            onNode(describedAs(context.getString(R.string.widget_locked))).assertExists()
-            onAllNodes(hasTestTag(TODAY_ENTRY_TAG)).assertCountEquals(0)
-            onNode(hasText(context.getString(R.string.widget_nothing_today))).assertDoesNotExist()
-            // The date is not the journal; the header and the plus keep working through the gate.
-            onNode(hasText("6")).assertExists()
-            onNode(hasTestTag(TODAY_HEADER_TAG)).assertHasStartActivityClickAction(DeepLinks.homeIntent(context))
-            onNode(describedAs(context.getString(R.string.new_entry)))
-                .assertHasStartActivityClickAction(DeepLinks.quickEntryIntent(context))
-        }
-
-    @Test
-    fun theLockedStateKeepsEntriesOutEvenIfAnItemSlippedIn() =
-        widget(locked.copy(items = items)) {
-            onAllNodes(hasTestTag(TODAY_ENTRY_TAG)).assertCountEquals(0)
-            onNode(hasText("Slow start, coffee on the balcony")).assertDoesNotExist()
+    fun theHeaderDateStaysOnOneLineAtTheSmallestWidth() =
+        widget(busy) {
+            onNode(
+                GlanceNodeMatcher<MappedNode>("is the header date on one line") {
+                    (it.value.emittable as? EmittableText)?.let { text ->
+                        text.text == "Sunday · December" && text.maxLines == 1
+                    } == true
+                },
+            ).assertExists()
         }
 }

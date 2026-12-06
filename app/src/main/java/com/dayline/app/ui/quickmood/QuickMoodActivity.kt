@@ -19,21 +19,23 @@ import com.dayline.app.ui.lock.LockScreen
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.settings.AppSettings
 import com.dayline.app.ui.theme.DaylineTheme
+import com.dayline.app.widget.WidgetActions
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
 /**
  * A bottom-sheet drawer over whatever is on screen: pick a face, a check-in is added for now, and it closes. It never
  * opens the app, and Back, a drag down or a tap outside close it without writing. Opened from the "Check in mood"
- * shortcut it is behind the app lock (the gate first, then the drawer); opened from the reminder's action it is not,
- * as the reminder's actions only write and show nothing of the journal.
+ * shortcut it is behind the app lock (the gate first, then the drawer); opened from the reminder's action or from a
+ * widget it is not, as those only write and show nothing of the journal.
  */
 class QuickMoodActivity : FragmentActivity() {
     private var saving = false
 
     private val lock: LockViewModel by viewModels { LockViewModel.factory(applicationContext) }
 
-    private val behindLock: Boolean get() = intent.action != ReminderActions.ACTION_MOOD
+    private val behindLock: Boolean
+        get() = intent.action != ReminderActions.ACTION_MOOD && intent.action != WidgetActions.ACTION_MOOD
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

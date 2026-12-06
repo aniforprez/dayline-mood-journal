@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The cell size (API 31+) is a hint on top of the dp size, which Android 8 to 11 launchers use. -->
+<!-- The cell size (API 31+) is a hint on top of the dp size, which Android 8 to 11 launchers use. Three to five cells
+     wide and one or two tall; from two rows each day also shows its entry count. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
   xmlns:tools="http://schemas.android.com/tools"
   tools:ignore="UnusedAttribute"
   android:description="@string/widget_description_week"
   android:initialLayout="@layout/glance_default_loading_layout"
+  android:maxResizeHeight="200dp"
+  android:maxResizeWidth="420dp"
   android:minHeight="40dp"
+  android:minResizeHeight="40dp"
+  android:minResizeWidth="180dp"
   android:minWidth="250dp"
   android:previewImage="@drawable/widget_preview_week"
-  android:resizeMode="none"
+  android:resizeMode="horizontal|vertical"
   android:targetCellHeight="1"
   android:targetCellWidth="4"
   android:updatePeriodMillis="0"

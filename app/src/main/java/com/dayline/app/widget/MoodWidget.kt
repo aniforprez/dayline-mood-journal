@@ -55,9 +55,8 @@ internal fun MoodWidgetContent(snapshot: WidgetSnapshot) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             TodayMood(snapshot, TODAY_FACE_SIZE)
-            val label = if (snapshot.locked) R.string.widget_locked else R.string.nav_today
             Text(
-                text = context.getString(label),
+                text = context.getString(R.string.nav_today),
                 style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = LABEL_SIZE),
             )
         }

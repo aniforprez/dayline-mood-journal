@@ -24,6 +24,7 @@ import com.dayline.app.reminder.ReminderActions
 import com.dayline.app.reminder.buildReminderNotification
 import com.dayline.app.reminder.postReminderNotification
 import com.dayline.app.shortcut.DeepLinks
+import com.dayline.app.widget.WidgetActions
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -143,6 +144,15 @@ class DeepLinkThroughLockTest {
     fun theRemindersMoodActionStaysOutsideTheLock() {
         givenLock(on = true)
         launch(ReminderActions.moodIntent(context))
+        await { shown("quickMoodSheet") }
+        assertFalse(shown("lockScreen"))
+        assertFalse(credential.prompted)
+    }
+
+    @Test
+    fun theWidgetsMoodActionStaysOutsideTheLockWhileTheShortcutsStaysBehindIt() {
+        givenLock(on = true)
+        launch(WidgetActions.moodIntent(context))
         await { shown("quickMoodSheet") }
         assertFalse(shown("lockScreen"))
         assertFalse(credential.prompted)

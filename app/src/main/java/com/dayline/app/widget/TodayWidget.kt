@@ -68,7 +68,7 @@ private val LINE_START = 3.25.dp
 /**
  * Today's entries (4x2, resizable): the day number and name with a round + to write, then today's timeline as a
  * list that shows as many rows as fit. A row opens its entry, the header opens Home and the + opens the quick-entry
- * drawer. An empty day says so and offers Write; with the app lock on, an invitation to open Dayline and no journal.
+ * drawer. An empty day says so and offers Write.
  */
 class TodayWidget : GlanceAppWidget() {
     override suspend fun provideGlance(
@@ -94,11 +94,7 @@ internal fun TodayWidgetContent(snapshot: WidgetSnapshot) {
     ) {
         Header(snapshot.today)
         Spacer(GlanceModifier.height(6.dp))
-        when {
-            snapshot.locked -> Message(R.string.widget_open_to_see_today, lock = true)
-            snapshot.items.isEmpty() -> Message(R.string.widget_nothing_today, withWrite = true)
-            else -> Timeline(snapshot.items)
-        }
+        if (snapshot.items.isEmpty()) Message(R.string.widget_nothing_today) else Timeline(snapshot.items)
     }
 }
 
@@ -136,6 +132,7 @@ private fun Header(today: LocalDate) {
                 text = date,
                 style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = DATE_SIZE),
                 modifier = GlanceModifier.padding(bottom = 3.dp),
+                maxLines = 1,
             )
         }
         Box(modifier = GlanceModifier.size(ADD_SIZE).writeClickable(), contentAlignment = Alignment.Center) {
@@ -155,29 +152,16 @@ private fun Header(today: LocalDate) {
     }
 }
 
-/** A centred line of muted text, with the lock above it while the app lock is on. */
+/** A centred line of muted text and the Write button under it. */
 @Composable
 @GlanceComposable
-private fun Message(
-    text: Int,
-    lock: Boolean = false,
-    withWrite: Boolean = false,
-) {
+private fun Message(text: Int) {
     val context = LocalContext.current
     Column(
         modifier = GlanceModifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (lock) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_widget_lock),
-                contentDescription = context.getString(R.string.widget_locked),
-                colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
-                modifier = GlanceModifier.size(22.dp),
-            )
-            Spacer(GlanceModifier.height(8.dp))
-        }
         Text(
             text = context.getString(text),
             style =
@@ -187,10 +171,8 @@ private fun Message(
                     textAlign = TextAlign.Center,
                 ),
         )
-        if (withWrite) {
-            Spacer(GlanceModifier.height(8.dp))
-            WriteButton()
-        }
+        Spacer(GlanceModifier.height(8.dp))
+        WriteButton()
     }
 }
 
@@ -246,9 +228,6 @@ private fun Timeline(items: List<WidgetItem>) {
         }
     }
 }
-
-// Stable per row: an entry by its id, a check-in by its time (the list ids are only a hint to the launcher).
-private fun WidgetItem.itemId(): Long = entryId ?: -(time.toSecondOfDay() + 1L)
 
 @Composable
 @GlanceComposable

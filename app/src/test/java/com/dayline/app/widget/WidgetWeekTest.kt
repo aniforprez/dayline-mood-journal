@@ -1,6 +1,8 @@
 package com.dayline.app.widget
 
 import android.content.Context
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.assertHasStartActivityClickAction
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
@@ -10,7 +12,6 @@ import androidx.glance.testing.unit.hasContentDescription
 import androidx.glance.testing.unit.hasTestTag
 import androidx.glance.text.EmittableText
 import androidx.test.core.app.ApplicationProvider
-import com.dayline.app.R
 import com.dayline.app.shortcut.DeepLinks
 import com.dayline.app.ui.mood.MoodLevels
 import com.dayline.app.ui.settings.ColorTheme
@@ -30,33 +31,31 @@ class WidgetWeekTest {
 
     private fun days(block: (LocalDate) -> WidgetDay) = (6L downTo 0L).map { block(today.minusDays(it)) }
 
-    private val quiet =
-        WidgetSnapshot(today, locked = false, todayMood = null, week = days { WidgetDay(it, null, false) })
+    private val quiet = WidgetSnapshot(today, todayMood = null, week = days { WidgetDay(it, null, 0) })
 
     private val busy =
         WidgetSnapshot(
             today,
-            locked = false,
             todayMood = 4,
             week =
                 listOf(
-                    WidgetDay(today.minusDays(6), moodLevel = 4, hasEntries = true),
-                    WidgetDay(today.minusDays(5), moodLevel = 3, hasEntries = true),
-                    WidgetDay(today.minusDays(4), moodLevel = null, hasEntries = false),
-                    WidgetDay(today.minusDays(3), moodLevel = 2, hasEntries = true),
-                    WidgetDay(today.minusDays(2), moodLevel = 4, hasEntries = false),
-                    WidgetDay(today.minusDays(1), moodLevel = 5, hasEntries = true),
-                    WidgetDay(today, moodLevel = 4, hasEntries = true),
+                    WidgetDay(today.minusDays(6), moodLevel = 4, entryCount = 2),
+                    WidgetDay(today.minusDays(5), moodLevel = 3, entryCount = 1),
+                    WidgetDay(today.minusDays(4), moodLevel = null, entryCount = 0),
+                    WidgetDay(today.minusDays(3), moodLevel = 2, entryCount = 3),
+                    WidgetDay(today.minusDays(2), moodLevel = 4, entryCount = 0),
+                    WidgetDay(today.minusDays(1), moodLevel = 5, entryCount = 1),
+                    WidgetDay(today, moodLevel = 4, entryCount = 4),
                 ),
         )
 
-    private val locked = WidgetSnapshot(today, locked = true, todayMood = null)
-
     private fun widget(
         snapshot: WidgetSnapshot,
+        size: DpSize = ONE_ROW,
         block: GlanceAppWidgetUnitTest.() -> Unit,
     ) = runGlanceAppWidgetUnitTest {
         setContext(context)
+        setAppWidgetSize(size)
         provideComposable { WidgetTheme(ColorTheme.DAYLINE) { WeekWidgetContent(snapshot) } }
         block()
     }
@@ -132,22 +131,30 @@ class WidgetWeekTest {
         }
 
     @Test
-    fun whileLockedThereAreNoFacesAndNoPipsButEveryDayStillOpens() =
-        widget(locked) {
-            assertSevenDays()
-            onAllNodes(hasTestTag(WEEK_FACE_TAG)).assertCountEquals(0)
-            onAllNodes(hasTestTag(WEEK_PIP_TAG)).assertCountEquals(0)
-            onAllNodes(hasTestTag(WEEK_EMPTY_TAG)).assertCountEquals(0)
-            onAllNodes(hasTestTag(WEEK_LOCKED_TAG)).assertCountEquals(7)
-            // The description names the date and nothing of the journal.
-            (0L..6L).forEach { back ->
-                val date = today.minusDays(back)
-                onNode(
-                    describedAs(fullDate(date)),
-                ).assertHasStartActivityClickAction(DeepLinks.dayIntent(context, date))
-            }
-            onNode(describedAs(context.getString(R.string.widget_no_mood))).assertDoesNotExist()
+    fun oneRowTallShowsPipsAndNoCounts() =
+        widget(busy, ONE_ROW) {
+            onAllNodes(hasTestTag(WEEK_PIP_TAG)).assertCountEquals(5)
+            onAllNodes(hasTestTag(WEEK_COUNT_TAG)).assertCountEquals(0)
         }
+
+    @Test
+    fun twoRowsTallShowEachDaysEntryCountInPlaceOfThePip() =
+        widget(busy, TWO_ROWS) {
+            assertSevenDays()
+            onAllNodes(hasTestTag(WEEK_PIP_TAG)).assertCountEquals(0)
+            // Five of the seven days have entries: 2, 1, 3, 1 and 4.
+            onAllNodes(hasTestTag(WEEK_COUNT_TAG)).assertCountEquals(5)
+            listOf("2", "3", "4").forEach { onNode(hasExactText(it) and hasTestTag(WEEK_COUNT_TAG)).assertExists() }
+            onAllNodes(hasExactText("1") and hasTestTag(WEEK_COUNT_TAG)).assertCountEquals(2)
+        }
+
+    @Test
+    fun threeToFiveCellsWideStillShowSevenDays() {
+        listOf(NARROW, ONE_ROW, WIDE).forEach { size ->
+            widget(busy, size) { assertSevenDays() }
+            widget(busy, size.copy(height = TWO_ROWS.height)) { assertSevenDays() }
+        }
+    }
 
     @Test
     fun todaysCellIsTheLastAndOpensToday() =
@@ -155,4 +162,12 @@ class WidgetWeekTest {
             onNode(hasTestTag(WEEK_TODAY_TAG)).assertHasStartActivityClickAction(DeepLinks.dayIntent(context, today))
             onNode(hasTestTag(WEEK_TODAY_TAG)).assertExists()
         }
+
+    private companion object {
+        // The designed sizes: three, four and five cells wide, one and two rows tall.
+        val NARROW = DpSize(180.dp, 40.dp)
+        val ONE_ROW = DpSize(250.dp, 40.dp)
+        val WIDE = DpSize(320.dp, 40.dp)
+        val TWO_ROWS = DpSize(250.dp, 110.dp)
+    }
 }

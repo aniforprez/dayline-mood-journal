@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The cell size (API 31+) is a hint on top of the dp size, which Android 8 to 11 launchers use. It grows to two cells
+     wide and two tall, where it has a label. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools"
+  tools:ignore="UnusedAttribute"
+  android:description="@string/widget_description_mood_tile"
+  android:initialLayout="@layout/glance_default_loading_layout"
+  android:maxResizeHeight="170dp"
+  android:maxResizeWidth="170dp"
+  android:minHeight="40dp"
+  android:minWidth="40dp"
+  android:previewImage="@drawable/widget_preview_mood_tile"
+  android:resizeMode="horizontal|vertical"
+  android:targetCellHeight="1"
+  android:targetCellWidth="1"
+  android:updatePeriodMillis="0"
+  android:widgetCategory="home_screen" />

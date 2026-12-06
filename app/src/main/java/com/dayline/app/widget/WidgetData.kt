@@ -20,31 +20,37 @@ import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** One day of the Week strip: its effective mood (null for none) and whether it has any entry. */
+/** One day of the Week strip: its effective mood (null for none) and how many entries it has. */
 data class WidgetDay(
     val date: LocalDate,
     val moodLevel: Int?,
-    val hasEntries: Boolean,
-)
+    val entryCount: Int,
+) {
+    val hasEntries: Boolean get() = entryCount > 0
+}
 
 /**
  * One row of Today's entries: an entry ([entryId] set, with the level of its linked mood if any) or a check-in of
- * its own ([entryId] null, empty [text]). [text] is the entry's first non-blank line.
+ * its own ([entryId] null, [checkinId] set, empty [text]). [text] is the entry's first non-blank line.
  */
 data class WidgetItem(
     val entryId: Long?,
     val time: LocalTime,
     val moodLevel: Int?,
     val text: String,
+    val checkinId: Long? = null,
 )
 
 /**
- * What the widgets show for [today]. While the app lock is on, [locked] is true and nothing of the journal is in
- * here: no mood, no week, no items.
+ * The list id of a row of Today's entries, unique among the rows: an entry has its own id (positive), a check-in the
+ * negated id of its own, less one (so below zero, and far above the range Glance keeps for itself). The launcher
+ * keeps rows by these ids, so two rows must never share one.
  */
+internal fun WidgetItem.itemId(): Long = entryId ?: -((checkinId ?: 0L) + 1L)
+
+/** What the widgets show for [today]. */
 data class WidgetSnapshot(
     val today: LocalDate,
-    val locked: Boolean,
     /** Today's effective mood: the day's mood if the user set one, else the latest check-in. Null for none. */
     val todayMood: Int?,
     /** The last seven days ending [today], oldest first. */
@@ -57,11 +63,9 @@ data class WidgetSnapshot(
 class WidgetData(
     private val repository: JournalRepository,
     private val timelineOrder: suspend () -> TimelineOrder = { TimelineOrder.OLDEST_FIRST },
-    private val isLocked: suspend () -> Boolean,
 ) {
-    /** The snapshot for [today]. With the lock on the journal is not even read. */
+    /** The snapshot for [today]. */
     suspend fun load(today: LocalDate): WidgetSnapshot {
-        if (isLocked()) return WidgetSnapshot(today, locked = true, todayMood = null)
         val first = today.minusDays(WEEK_DAYS - 1L)
         val entries = repository.entriesBetween(first, today).first().groupBy { it.date }
         val checkins = repository.checkinsBetween(first, today).first().groupBy { it.date }
@@ -71,19 +75,19 @@ class WidgetData(
                 val date = first.plusDays(offset.toLong())
                 val overview =
                     DayOverviewBuilder.build(date, entries[date].orEmpty(), checkins[date].orEmpty(), dayMoods[date])
-                WidgetDay(date, overview.moodLevel, hasEntries = overview.entryCount > 0)
+                WidgetDay(date, overview.moodLevel, overview.entryCount)
             }
         val items =
             TimelineBuilder
                 .build(entries[today].orEmpty(), checkins[today].orEmpty(), timelineOrder())
                 .map { it.toWidgetItem() }
-        return WidgetSnapshot(today, locked = false, todayMood = week.last().moodLevel, week = week, items = items)
+        return WidgetSnapshot(today, todayMood = week.last().moodLevel, week = week, items = items)
     }
 
     private fun DayItem.toWidgetItem(): WidgetItem =
         when (this) {
             is DayItem.EntryItem -> WidgetItem(entry.id, time, moodLevel, firstLine(entry.text))
-            is DayItem.MoodCheckinItem -> WidgetItem(null, time, level, text = "")
+            is DayItem.MoodCheckinItem -> WidgetItem(null, time, level, text = "", checkinId = id)
         }
 
     private fun firstLine(text: String): String =

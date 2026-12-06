@@ -9,8 +9,8 @@ import com.dayline.app.ui.settings.TimelineOrder
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,8 +22,6 @@ import java.time.LocalTime
 class WidgetDataTest {
     private lateinit var db: AppDatabase
     private lateinit var repo: JournalRepository
-    private var locked = false
-
     private val today = LocalDate.of(2026, 12, 6)
 
     @Before
@@ -38,7 +36,7 @@ class WidgetDataTest {
         db.close()
     }
 
-    private fun data() = WidgetData(repo) { locked }
+    private fun data() = WidgetData(repo)
 
     @Test
     fun anEmptyDayHasNoMood() =
@@ -46,7 +44,6 @@ class WidgetDataTest {
             val snapshot = data().load(today)
             assertEquals(today, snapshot.today)
             assertNull(snapshot.todayMood)
-            assertFalse(snapshot.locked)
         }
 
     @Test
@@ -84,31 +81,32 @@ class WidgetDataTest {
     fun eachDayOfTheWeekHasItsOwnMoodAndWhetherItHasEntries() =
         runTest {
             repo.addEntry(today.minusDays(6), LocalTime.of(9, 0), "first day of the strip")
+            repo.addEntry(today.minusDays(6), LocalTime.of(10, 0), "and a second")
             repo.addCheckin(today.minusDays(6), LocalTime.of(9, 5), 2)
             repo.addCheckin(today.minusDays(3), LocalTime.of(9, 0), 5) // A mood and no entry.
             repo.addEntry(today.minusDays(2), LocalTime.of(9, 0), "an entry and no mood")
             repo.setDayMood(today, 1)
             repo.addEntry(today.minusDays(7), LocalTime.of(9, 0), "just outside the strip")
             val week = data().load(today).week.associateBy { it.date }
-            assertEquals(WidgetDay(today.minusDays(6), moodLevel = 2, hasEntries = true), week[today.minusDays(6)])
-            assertEquals(WidgetDay(today.minusDays(5), moodLevel = null, hasEntries = false), week[today.minusDays(5)])
-            assertEquals(WidgetDay(today.minusDays(3), moodLevel = 5, hasEntries = false), week[today.minusDays(3)])
-            assertEquals(WidgetDay(today.minusDays(2), moodLevel = null, hasEntries = true), week[today.minusDays(2)])
-            assertEquals(WidgetDay(today, moodLevel = 1, hasEntries = false), week[today])
+            assertEquals(WidgetDay(today.minusDays(6), moodLevel = 2, entryCount = 2), week[today.minusDays(6)])
+            assertEquals(WidgetDay(today.minusDays(5), moodLevel = null, entryCount = 0), week[today.minusDays(5)])
+            assertEquals(WidgetDay(today.minusDays(3), moodLevel = 5, entryCount = 0), week[today.minusDays(3)])
+            assertEquals(WidgetDay(today.minusDays(2), moodLevel = null, entryCount = 1), week[today.minusDays(2)])
+            assertEquals(WidgetDay(today, moodLevel = 1, entryCount = 0), week[today])
         }
 
     @Test
     fun todaysItemsAreTheDaysTimelineOldestFirst() =
         runTest {
             val late = repo.addEntry(today, LocalTime.of(19, 30), "Farmers market\nand a long walk")
-            repo.addCheckin(today, LocalTime.of(16, 15), 4)
+            val checkin = repo.addCheckin(today, LocalTime.of(16, 15), 4)
             val early = repo.addEntry(today, LocalTime.of(8, 5), "Slow start")
             repo.addEntry(today.minusDays(1), LocalTime.of(7, 0), "yesterday")
             val items = data().load(today).items
             assertEquals(
                 listOf(
                     WidgetItem(early, LocalTime.of(8, 5), moodLevel = null, text = "Slow start"),
-                    WidgetItem(null, LocalTime.of(16, 15), moodLevel = 4, text = ""),
+                    WidgetItem(null, LocalTime.of(16, 15), moodLevel = 4, text = "", checkinId = checkin),
                     WidgetItem(late, LocalTime.of(19, 30), moodLevel = null, text = "Farmers market"),
                 ),
                 items,
@@ -120,7 +118,7 @@ class WidgetDataTest {
         runTest {
             repo.addEntry(today, LocalTime.of(8, 5), "morning")
             repo.addEntry(today, LocalTime.of(19, 30), "evening")
-            val newestFirst = WidgetData(repo, { TimelineOrder.NEWEST_FIRST }) { false }
+            val newestFirst = WidgetData(repo) { TimelineOrder.NEWEST_FIRST }
             assertEquals(listOf("evening", "morning"), newestFirst.load(today).items.map { it.text })
             assertEquals(listOf("morning", "evening"), data().load(today).items.map { it.text })
         }
@@ -151,14 +149,31 @@ class WidgetDataTest {
         }
 
     @Test
-    fun whileLockedTheWeekAndTheItemsAreEmptyAndNothingIsRead() =
+    fun twoCheckinsInTheSameSecondGetDistinctListIds() =
         runTest {
-            repo.addEntry(today, LocalTime.of(9, 0), "private")
-            repo.addCheckin(today, LocalTime.of(9, 5), 5)
-            locked = true
-            val snapshot = data().load(today)
-            assertEquals(emptyList<WidgetDay>(), snapshot.week)
-            assertEquals(emptyList<WidgetItem>(), snapshot.items)
+            val entry = repo.addEntry(today, LocalTime.of(9, 0), "an entry")
+            repo.addCheckin(today, LocalTime.of(9, 0, 5), 2)
+            repo.addCheckin(today, LocalTime.of(9, 0, 5), 4)
+            val ids = data().load(today).items.map { it.itemId() }
+            assertEquals(3, ids.size)
+            assertEquals("every row's id is unique", ids.size, ids.toSet().size)
+            assertEquals("an entry keeps its own id", entry, ids.max())
+            assertTrue("a check-in's id is negative", ids.filter { it != entry }.all { it < 0 })
+        }
+
+    @Test
+    fun aCheckinItemCarriesItsOwnId() =
+        runTest {
+            val first = repo.addCheckin(today, LocalTime.of(9, 0, 5), 2)
+            val second = repo.addCheckin(today, LocalTime.of(9, 0, 5), 4)
+            assertEquals(
+                setOf(first, second),
+                data()
+                    .load(today)
+                    .items
+                    .map { it.checkinId }
+                    .toSet(),
+            )
         }
 
     @Test

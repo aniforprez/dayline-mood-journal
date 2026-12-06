@@ -33,14 +33,46 @@ class WidgetProvidersTest {
         assertTrue("$name has a preview", info.attr("previewImage").startsWith("@drawable/"))
     }
 
-    @Test
-    fun theWriteWidgetIsOneCell() = assertWidget("widget_write", 1, 1)
+    private fun assertResizes(
+        name: String,
+        mode: String,
+        vararg limits: String,
+    ) {
+        val info = provider(name)
+        assertEquals("$name resize mode", mode, info.attr("resizeMode"))
+        limits.forEach { assertTrue("$name has $it in dp", info.attr(it).endsWith("dp")) }
+    }
 
     @Test
-    fun theMoodWidgetIsFourCellsWideAndOneTall() = assertWidget("widget_mood", 4, 1)
+    fun theWriteWidgetIsOneCellAndGrowsToTwoByOneOrTwoByTwo() {
+        assertWidget("widget_write", 1, 1)
+        assertResizes("widget_write", "horizontal|vertical", "maxResizeWidth", "maxResizeHeight")
+    }
 
     @Test
-    fun theWeekWidgetIsFourCellsWideAndOneTall() = assertWidget("widget_week", 4, 1)
+    fun theMoodTileIsOneCellAndGrowsToTwoByOneOrTwoByTwo() {
+        assertWidget("widget_mood_tile", 1, 1)
+        assertResizes("widget_mood_tile", "horizontal|vertical", "maxResizeWidth", "maxResizeHeight")
+    }
+
+    @Test
+    fun theMoodCheckinWidgetIsFourCellsWideAndOneTallAndFixed() {
+        assertWidget("widget_mood", 4, 1)
+        assertEquals("none", provider("widget_mood").attr("resizeMode"))
+    }
+
+    @Test
+    fun theWeekWidgetIsFourCellsWideOneTallAndResizesToThreeToFiveWideAndTwoTall() {
+        assertWidget("widget_week", 4, 1)
+        assertResizes(
+            "widget_week",
+            "horizontal|vertical",
+            "minResizeWidth",
+            "maxResizeWidth",
+            "minResizeHeight",
+            "maxResizeHeight",
+        )
+    }
 
     @Test
     fun theTodayWidgetIsFourByTwoAndResizable() {
@@ -52,5 +84,8 @@ class WidgetProvidersTest {
     }
 
     @Test
-    fun theMoodAndWriteWidgetIsOneCellWideAndTwoTall() = assertWidget("widget_mood_write", 1, 2)
+    fun theMoodAndWriteWidgetIsOneByTwoAndTurnsToTwoByOne() {
+        assertWidget("widget_mood_write", 1, 2)
+        assertResizes("widget_mood_write", "horizontal|vertical", "maxResizeWidth", "maxResizeHeight")
+    }
 }

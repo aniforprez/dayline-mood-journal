@@ -31,6 +31,7 @@ class WidgetReceiversTest {
         listOf(
             WriteWidgetReceiver(),
             MoodWidgetReceiver(),
+            MoodTileWidgetReceiver(),
             MoodWriteWidgetReceiver(),
             WeekWidgetReceiver(),
             TodayWidgetReceiver(),
@@ -91,7 +92,7 @@ class WidgetReceiversTest {
 
     @Test
     fun everyWidgetHasItsOwnReceiverClass() {
-        assertEquals(5, receivers.map { it::class }.toSet().size)
+        assertEquals(6, receivers.map { it::class }.toSet().size)
         receivers.forEach { assertNotNull(it.glanceAppWidget) }
     }
 }

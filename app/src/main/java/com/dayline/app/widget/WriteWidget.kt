@@ -2,7 +2,6 @@ package com.dayline.app.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceComposable
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -12,19 +11,21 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
 import androidx.glance.layout.size
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import com.dayline.app.R
 import com.dayline.app.shortcut.DeepLinks
 
-private val WRITE_ICON_SIZE = 40.dp
-
-/** Write (1x1): the write icon on a tile; a tap opens the quick-entry drawer for today. */
+/**
+ * Write (1x1, grows to 2x1 and 2x2 with a label): the write icon on a tile; a tap opens the quick-entry drawer for
+ * today.
+ */
 class WriteWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Responsive(TILE_SIZES)
+
     override suspend fun provideGlance(
         context: Context,
         id: GlanceId,
@@ -40,14 +41,16 @@ class WriteWidgetReceiver : DaylineWidgetReceiver() {
 @Composable
 @GlanceComposable
 internal fun WriteWidgetContent() {
-    Box(
+    val context = LocalContext.current
+    IconLabelTile(
+        label = context.getString(R.string.widget_write_button),
+        labelColor = GlanceTheme.colors.onPrimaryContainer,
         modifier = GlanceModifier.widgetSurface(GlanceTheme.colors.primaryContainer).writeClickable(),
-        contentAlignment = Alignment.Center,
-    ) {
+    ) { iconSize ->
         Image(
             provider = ImageProvider(R.drawable.ic_widget_write),
             contentDescription = null,
-            modifier = GlanceModifier.size(WRITE_ICON_SIZE),
+            modifier = GlanceModifier.size(iconSize),
         )
     }
 }

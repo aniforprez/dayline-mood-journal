@@ -27,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** The widgets refresh after a write to the journal, when the lock turns on or off, and on a new colour theme. */
+/** The widgets refresh after a write to the journal and on a new colour theme, light/dark or timeline order. */
 @RunWith(RobolectricTestRunner::class)
 class WidgetUpdaterTest {
     private lateinit var db: AppDatabase
@@ -87,11 +87,11 @@ class WidgetUpdaterTest {
     }
 
     @Test
-    fun turningTheLockOnAndOffRefreshesTheWidgets() {
+    fun turningTheLockOnOrOffRefreshesNothingAsTheWidgetsShowTheSameEitherWay() {
         settings.value = settings.value.copy(lockEnabled = true)
-        awaitRefresh()
+        assertNull(noRefresh())
         settings.value = settings.value.copy(lockEnabled = false)
-        awaitRefresh()
+        assertNull(noRefresh())
     }
 
     @Test

@@ -68,13 +68,9 @@ class ServiceLocator(
     /** Unsaved editor text, in the no-backup directory so it is never backed up or transferred. */
     val draftStore: DraftStore by lazy { DraftStore(File(appContext.noBackupFilesDir, "drafts")) }
 
-    /** What the home screen widgets show; with the app lock on it reads and shows nothing of the journal. */
+    /** What the home screen widgets show; the app lock does not hide it (USER 2026-12-06). */
     val widgetData: WidgetData by lazy {
-        WidgetData(
-            repository,
-            timelineOrder = { settingsStore.settings().first().timelineOrder },
-            isLocked = { settingsStore.settings().first().lockEnabled },
-        )
+        WidgetData(repository, timelineOrder = { settingsStore.settings().first().timelineOrder })
     }
 
     val widgetUpdater: WidgetUpdater by lazy { WidgetUpdater(appContext, clock) }

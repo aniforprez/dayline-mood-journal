@@ -20,8 +20,8 @@ import java.time.Clock
 
 /**
  * Brings every widget up to date. [refreshAll] is called after a check-in from a widget, at midnight
- * ([WidgetDayReceiver]) and, once [start]ed, after any write to the journal and when the app lock or the colour
- * theme changes.
+ * ([WidgetDayReceiver]) and, once [start]ed, after any write to the journal and when the colour theme, light/dark
+ * setting or timeline order changes. The app lock is no part of it: the widgets show the same either way.
  */
 class WidgetUpdater(
     private val midnight: MidnightAlarm?,
@@ -53,7 +53,7 @@ class WidgetUpdater(
     }
 
     /**
-     * Watches the journal's tables (every write goes through the one database, whoever makes it) and the lock,
+     * Watches the journal's tables (every write goes through the one database, whoever makes it) and the
      * colour theme, light/dark and timeline order settings, refreshing the widgets on each change. Arms the midnight
      * alarm. Call once per process.
      */
@@ -70,7 +70,7 @@ class WidgetUpdater(
         }
         scope.launch {
             settings
-                .map { WidgetSettings(it.lockEnabled, it.colorTheme, it.themeMode, it.timelineOrder) }
+                .map { WidgetSettings(it.colorTheme, it.themeMode, it.timelineOrder) }
                 .distinctUntilChanged()
                 .drop(1) // What is stored at the start is what the widgets already show.
                 .collect { refreshQuietly() }
@@ -92,7 +92,6 @@ class WidgetUpdater(
 
 /** The settings that change what a widget shows. */
 private data class WidgetSettings(
-    val lock: Boolean,
     val colorTheme: ColorTheme,
     val themeMode: ThemeMode,
     val timelineOrder: TimelineOrder,
@@ -101,6 +100,7 @@ private data class WidgetSettings(
 private suspend fun updateEveryWidget(context: Context) {
     WriteWidget().updateAll(context)
     MoodWidget().updateAll(context)
+    MoodTileWidget().updateAll(context)
     MoodWriteWidget().updateAll(context)
     WeekWidget().updateAll(context)
     TodayWidget().updateAll(context)
