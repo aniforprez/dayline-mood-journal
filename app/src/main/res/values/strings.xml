@@ -240,8 +240,6 @@
   <string name="reminder_text">Tap to add today\'s entry.</string>
   <string name="reminder_action_write">Write</string>
   <string name="reminder_action_mood">How are you feeling?</string>
-  <string name="reminder_reply_label">Write an entry</string>
-  <string name="reminder_saved">Saved</string>
   <string name="quick_mood_title">How are you feeling?</string>
   <string name="quick_entry_more">More</string>
   <string name="quick_entry_saved">Saved</string>

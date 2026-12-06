@@ -1,5 +1,6 @@
 package com.dayline.app.ui.quickentry
 
+import android.app.NotificationManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -11,6 +12,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.dayline.app.R
 import com.dayline.app.lock.LockViewModel
+import com.dayline.app.reminder.NOTIFICATION_ID
+import com.dayline.app.reminder.ReminderActions
 import com.dayline.app.services
 import com.dayline.app.shortcut.DeepLinks
 import com.dayline.app.ui.lock.LockScreen
@@ -22,26 +25,33 @@ import java.time.LocalDateTime
 /**
  * A bottom-sheet drawer over whatever is on screen, for a line or two of journal: Save writes one entry for now and
  * closes, More carries the text into the app's editor. It never brings the app forward by itself; it runs in its own
- * task, out of Recents. While the app is locked it shows the lock gate, and the drawer once unlocked.
+ * task, out of Recents. Opened from the shortcut or the tile it is behind the app lock (the gate first, then the
+ * drawer; Back closes either); opened from the reminder's Write action it is not, as the drawer shows nothing of the
+ * journal, and it takes the reminder down. Its "More" link goes through the app's own gate.
  */
 class QuickEntryActivity : FragmentActivity() {
     private var saving = false
 
     private val lock: LockViewModel by viewModels { LockViewModel.factory(applicationContext) }
 
+    private val behindLock: Boolean get() = intent.action != ReminderActions.ACTION_WRITE
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Opened from the reminder's Write action: the reminder has done its job.
+        if (!behindLock) {
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
+        }
         val settingsFlow = services.settingsStore.settings()
         setContent {
             val settings: AppSettings? by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
             val gate = lock.gate
             settings?.let {
                 DaylineTheme(themeMode = it.themeMode, colorTheme = it.colorTheme) {
-                    // Behind the app lock like the app itself: the gate first, then the drawer. Back closes either.
                     when {
                         gate == null -> Unit
-                        gate.locked -> LockScreen(onUnlock = { lock.unlock(this) })
+                        gate.locked && behindLock -> LockScreen(onUnlock = { lock.unlock(this) })
                         else -> QuickEntryDrawer(onSave = ::save, onMore = ::more, onDismiss = ::finish)
                     }
                 }

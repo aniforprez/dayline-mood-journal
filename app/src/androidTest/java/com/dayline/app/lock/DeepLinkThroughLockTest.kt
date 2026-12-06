@@ -1,21 +1,28 @@
 package com.dayline.app.lock
 
+import android.Manifest
 import android.app.ActivityOptions
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Bundle
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.core.app.RemoteInput
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.DaylineApp
 import com.dayline.app.MainActivity
-import com.dayline.app.reminder.QuickReplySaver
+import com.dayline.app.reminder.NOTIFICATION_ID
 import com.dayline.app.reminder.ReminderActions
 import com.dayline.app.reminder.buildReminderNotification
+import com.dayline.app.reminder.postReminderNotification
 import com.dayline.app.shortcut.DeepLinks
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -24,6 +31,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.time.LocalDate
 
 /**
  * Every way into the app goes through the lock: the reminder's tap, the new-entry shortcut and tile (the quick-entry
@@ -141,17 +149,52 @@ class DeepLinkThroughLockTest {
     }
 
     @Test
-    fun theRemindersWriteReplyStaysOutsideTheLock() {
+    fun theRemindersWriteActionOpensTheDrawerWithoutTheGate() {
         givenLock(on = true)
-        val reply = Intent()
-        RemoteInput.addResultsToIntent(
-            arrayOf(RemoteInput.Builder(ReminderActions.KEY_REPLY).build()),
-            reply,
-            Bundle().apply { putCharSequence(ReminderActions.KEY_REPLY, "written while locked") },
-        )
-        runBlocking { QuickReplySaver(context, services.repository, services.clock).handle(reply) }
-        val entries = runBlocking { services.repository.allEntriesOnce() }
-        assertEquals(listOf("written while locked"), entries.map { it.text })
+        launch(ReminderActions.writeIntent(context))
+        await { shown("entryText") }
+        assertFalse(shown("lockScreen"))
+        assertFalse(credential.prompted)
+    }
+
+    @Test
+    fun savingFromTheRemindersDrawerWhileLockedWritesTodaysEntry() {
+        givenLock(on = true)
+        launch(ReminderActions.writeIntent(context))
+        await { shown("entryText") }
+        rule.onNodeWithTag("entryText").performTextInput("written while locked")
+        rule.onNodeWithText("Save").performClick()
+        await { runBlocking { services.repository.allEntriesOnce() }.isNotEmpty() }
+        val entry = runBlocking { services.repository.allEntriesOnce() }.single()
+        assertEquals("written while locked", entry.text)
+        assertEquals(LocalDate.now(services.clock), entry.date)
+        assertFalse(credential.prompted)
+    }
+
+    @Test
+    fun moreFromTheRemindersDrawerShowsTheGateThenTheEditorWithTheText() {
+        givenLock(on = true)
+        launch(ReminderActions.writeIntent(context))
+        await { shown("entryText") }
+        rule.onNodeWithTag("entryText").performTextInput("carried over")
+        rule.onNodeWithText("More").performClick()
+        await { shown("lockScreen") && credential.prompted }
+        assertFalse(shown("entryText"))
+        credential.succeed()
+        await { !shown("lockScreen") && shown("entryText") }
+        rule.onNodeWithTag("entryText").assertTextContains("carried over")
+    }
+
+    @Test
+    fun openingTheDrawerFromTheRemindersWriteTakesTheReminderDown() {
+        val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        postReminderNotification(context)
+        await { manager.activeNotifications.any { it.id == NOTIFICATION_ID } }
+        givenLock(on = false)
+        launch(ReminderActions.writeIntent(context))
+        await { manager.activeNotifications.none { it.id == NOTIFICATION_ID } }
     }
 
     /** Sends [intent] as the app on screen does, which Android 14+ requires to be said out loud. */

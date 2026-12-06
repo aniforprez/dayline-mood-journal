@@ -62,9 +62,6 @@
       android:name=".reminder.ReminderReceiver"
       android:exported="false" />
     <receiver
-      android:name=".reminder.QuickReplyReceiver"
-      android:exported="false" />
-    <receiver
       android:name=".reminder.ReminderBootReceiver"
       android:exported="true">
       <intent-filter>
