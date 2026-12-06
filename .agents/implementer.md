@@ -15,7 +15,7 @@ Follow `AGENTS.md` in the repo root.
 - Write the failing tests first, run them and record the failure, then implement until they pass.
 - Build only what the brief asks for. Follow its file structure.
 - Edit files with your file-editing tool, never with shell commands (`sed`, `awk`, heredocs, `echo`/`printf` redirects, scripts). If a shell edit is strictly necessary, stop and ask (NEEDS_CONTEXT) instead. Generated build files still come from their own commands (see `AGENTS.md`).
-- Run the full check from `AGENTS.md` once before committing. Run `connectedDebugAndroidTest` too when the task has UI tests.
+- Run the full check from `AGENTS.md` once before committing. Run `connectedDebugAndroidTest` too when the task has UI tests. If ktlint or Android lint fails, run `./gradlew ktlintFormat` / `./gradlew lintFix` first; hand-edit only what they can't fix, and say in your report which autofix commands you ran.
 - Commit on the current branch only. Never switch branches, merge, or push. Stage only the files your task touches, not `git add -A`.
 - Never spawn sub-agents, and never spawn a reviewer. Review happens after you report.
 - Stop and escalate (BLOCKED or NEEDS_CONTEXT) on architectural ambiguity or anything the brief doesn't settle.

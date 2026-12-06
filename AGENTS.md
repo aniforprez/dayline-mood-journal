@@ -1,6 +1,6 @@
 - **Project:** Dayline, an Android journal and mood app. Package `com.dayline.app`, Kotlin with Jetpack Compose and Room. The plan is in `docs/superpowers/plans/`, the spec in `docs/superpowers/specs/`, and the plan's Spec Deviations section wins over the spec.
 - **Versions:** latest stable Kotlin (2.4.21), compileSdk and targetSdk 37, minSdk 26, bytecode JVM 17. Gradle runs on Android Studio's bundled JDK 25 (`JAVA_HOME=/Applications/Android Studio.app/Contents/jbr/Contents/Home`).
-- **Check before every commit:** `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest`, plus `connectedDebugAndroidTest` when a task has UI tests (it needs the API 37 emulator running).
+- **Check before every commit:** `./gradlew ktlintCheck detekt lintDebug testDebugUnitTest`, plus `connectedDebugAndroidTest` when a task has UI tests (it needs the API 37 emulator running). When ktlint or Android lint fails, run `./gradlew ktlintFormat` and `./gradlew lintFix` first and re-run the check; edit by hand only what they can't fix (detekt findings, lint issues with no quick fix).
 - **Rules:**
   - Settings are stored only in `SettingsStore` (DataStore).
   - The app never depends on Realm; the Writeaday converter was a throwaway script outside the repo.
