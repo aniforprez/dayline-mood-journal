@@ -1285,6 +1285,19 @@ Commit `fix: audit fixes — widget double tap, restored editor choice, month or
 
 ---
 
+### Task 23: Calendar's day swipe on HorizontalPager
+
+Added 2026-12-09 at the user's request, after the grid/header still flickered on a phone when swiping to a day for the first time. Task 20 hand-built the swipe (`ui/calendar/DaySwipe.kt`, a `draggable`); replace it with Compose's `HorizontalPager`, the way Home's day pager does (`ui/home/HomeScreen.kt` `DayPager`, Task 14f), and delete the custom code. One pass, one review. Smallest complete change.
+
+- **Pager:** pages are days, up to and including today (no future pages; page count from a fixed early start date to today, mapped by date). The page shown follows the chosen day; the chosen day follows the page the pager settles on (reuse Home's settle reporting, `restsOn`). Moving to a day in another week/month moves the grid's period. Drag, snap, fling, the neighbour sliding in and RTL come from the pager.
+- **Jumps fade (kept from Task 20):** a change of more than one day (a far tap in the grid, the Today button, changing period) moves the pager without sliding through the days in between (`scrollToPage`) and crossfades the day section in `Motion.PAGE_MILLIS`; a one-day change slides. Animations off → instant.
+- **Kept:** the Today button, the TalkBack "Previous day"/"Next day" actions, the rounded day-cell highlight, the two-pane layout and tablets, `CalendarSwipeFlashTest` passing (adapt it to the pager if needed).
+- **The bug:** no frame where the month grid, the selected-day highlight, the stats or the header disappear or change to the wrong value while swiping to a day never visited before. A frame-by-frame test for this must fail on the current code.
+- **Delete:** `DaySwipe.kt` and whatever only it used; keep the neighbour-day loading only if the pager's adjacent pages need it.
+- Commit `refactor: Calendar's day swipe uses HorizontalPager`.
+
+---
+
 ## Before the first Play Store release
 
 "Dayline" and `com.dayline.app` are working names. These steps are blocking: the application ID is permanent once the app is published. Needs the user's decision; not part of the Task 1–17 run.
