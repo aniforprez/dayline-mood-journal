@@ -49,17 +49,17 @@ class DraftStore(
 
     /**
      * Removes drafts whose last write is older than [olderThanMillis]; abandoned ones would otherwise stay.
-     * The draft for [keepId], the one in use, is never removed however old its file is.
+     * The drafts for [keepIds], those in use, are never removed however old their files are.
      */
     fun prune(
         olderThanMillis: Long,
-        keepId: String? = null,
+        keepIds: List<String> = emptyList(),
         nowMillis: Long = System.currentTimeMillis(),
     ) {
-        val keep = keepId?.let { fileFor(it).name }
+        val keep = keepIds.map { fileFor(it).name }
         dir
             .listFiles()
-            ?.filter { keep == null || (it.name != keep && it.name != keep + TEMP_SUFFIX) }
+            ?.filter { it.name !in keep && it.name.removeSuffix(TEMP_SUFFIX) !in keep }
             ?.filter { nowMillis - it.lastModified() > olderThanMillis }
             ?.forEach { it.delete() }
     }

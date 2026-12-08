@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.dayline.app.data.CheckinChoice
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.MoodCheckinEntity
+import com.dayline.app.ui.quickentry.QUICK_ENTRY_DRAFT_ID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -121,8 +122,11 @@ class EditorViewModel(
             viewModelScope.launch { load(entryId) }
         }
         observeOptions()
-        // Never the draft in use: its file can be old when a screen is restored long after it was written.
-        viewModelScope.launch(Dispatchers.IO) { drafts.prune(DRAFT_MAX_AGE_MILLIS, keepId = draftId) }
+        // Never the draft in use (its file can be old when a screen is restored long after it was written), nor the
+        // quick drawer's, which waits for its next opening.
+        viewModelScope.launch(Dispatchers.IO) {
+            drafts.prune(DRAFT_MAX_AGE_MILLIS, keepIds = listOf(draftId, QUICK_ENTRY_DRAFT_ID))
+        }
     }
 
     private fun today(): LocalDate = LocalDate.now(clock)

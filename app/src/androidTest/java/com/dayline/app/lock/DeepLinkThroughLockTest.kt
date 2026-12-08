@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -24,6 +25,7 @@ import com.dayline.app.reminder.ReminderActions
 import com.dayline.app.reminder.buildReminderNotification
 import com.dayline.app.reminder.postReminderNotification
 import com.dayline.app.shortcut.DeepLinks
+import com.dayline.app.ui.quickentry.QUICK_ENTRY_DRAFT_ID
 import com.dayline.app.widget.WidgetActions
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -61,6 +63,7 @@ class DeepLinkThroughLockTest {
     @After
     fun cleanUp() {
         scenarios.forEach { it.close() }
+        services.draftStore.delete(QUICK_ENTRY_DRAFT_ID)
         runBlocking {
             services.settingsStore.setLockEnabled(false)
             services.database.clearAllTables()
@@ -172,6 +175,31 @@ class DeepLinkThroughLockTest {
         await { shown("entryText") }
         assertFalse(shown("lockScreen"))
         assertFalse(credential.prompted)
+    }
+
+    @Test
+    fun theRemindersWriteActionWithASavedDraftWaitsForTheUnlockBeforeShowingIt() {
+        services.draftStore.write(QUICK_ENTRY_DRAFT_ID, "private words")
+        givenLock(on = true)
+        launch(ReminderActions.writeIntent(context))
+        gateThenUnlock("entryText")
+        rule.onNodeWithTag("entryText").assertTextContains("private words")
+    }
+
+    @Test
+    fun textTypedBeforeTheLockReturnsIsStillThereAfterTheUnlock() {
+        givenLock(on = true)
+        launch(DeepLinks.quickEntryIntent(context))
+        gateThenUnlock("entryText")
+        rule.onNodeWithTag("entryText").performTextInput("abc")
+        // Home: the drawer stops (and keeps a draft); coming back finds the app locked again.
+        scenarios.last().moveToState(Lifecycle.State.CREATED)
+        services.appLock.relock()
+        scenarios.last().moveToState(Lifecycle.State.RESUMED)
+        gateThenUnlock("entryText")
+        rule.onNodeWithTag("entryText").assertTextContains("abc")
+        scenarios.last().moveToState(Lifecycle.State.CREATED)
+        assertEquals("abc", services.draftStore.read(QUICK_ENTRY_DRAFT_ID))
     }
 
     @Test

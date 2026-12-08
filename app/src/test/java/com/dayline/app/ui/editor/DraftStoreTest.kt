@@ -53,7 +53,7 @@ class DraftStoreTest {
         store.write("stale", "s")
         store.fileFor("active").setLastModified(1_000)
         store.fileFor("stale").setLastModified(1_000)
-        store.prune(olderThanMillis = 10_000, keepId = "active", nowMillis = 20_000)
+        store.prune(olderThanMillis = 10_000, keepIds = listOf("active"), nowMillis = 20_000)
         assertEquals("a", store.read("active"))
         assertNull(store.read("stale"))
     }

@@ -12,6 +12,7 @@ import com.dayline.app.data.CheckinChoice
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.AppDatabase
 import com.dayline.app.domain.MoodResolver
+import com.dayline.app.ui.quickentry.QUICK_ENTRY_DRAFT_ID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -548,6 +549,17 @@ class EditorViewModelTest {
             withContext(Dispatchers.Default) { delay(300) } // the background prune has had time to run
             assertTrue("the active draft file was pruned", file.exists())
             assertEquals("old words", drafts.read(handle.get<String>("draftId")!!))
+        }
+
+    @Test
+    fun theQuickEntryDraftIsNotPrunedWhenTheEditorOpens() =
+        runBlocking {
+            drafts.write(QUICK_ENTRY_DRAFT_ID, "waiting")
+            drafts.fileFor(QUICK_ENTRY_DRAFT_ID).setLastModified(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
+
+            ready(vm())
+            withContext(Dispatchers.Default) { delay(300) } // the background prune has had time to run
+            assertEquals("waiting", drafts.read(QUICK_ENTRY_DRAFT_ID))
         }
 
     @Test

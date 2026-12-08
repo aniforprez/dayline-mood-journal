@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -29,35 +30,37 @@ internal const val QUICK_ENTRY_DRAFT_ID = "quick-entry"
  * closes, More carries the text into the app's editor. It never brings the app forward by itself; it runs in its own
  * task, out of Recents. Opened from the shortcut or the tile it is behind the app lock (the gate first, then the
  * drawer; Back closes either); opened from the reminder's Write action it is not, as the drawer shows nothing of the
- * journal, and it takes the reminder down. Its "More" link goes through the app's own gate.
+ * journal, unless a draft is waiting, and it takes the reminder down. Its "More" link goes through the app's own gate.
  */
 class QuickEntryActivity : FragmentActivity() {
     private var saving = false
 
     private val lock: LockViewModel by viewModels { LockViewModel.factory(applicationContext) }
 
-    private val behindLock: Boolean get() = intent.action != ReminderActions.ACTION_WRITE
+    private val fromReminder: Boolean get() = intent.action == ReminderActions.ACTION_WRITE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // Opened from the reminder's Write action: the reminder has done its job.
-        if (!behindLock) {
+        if (fromReminder) {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
         }
         val settingsFlow = services.settingsStore.settings()
-        val draft = services.draftStore.read(QUICK_ENTRY_DRAFT_ID).orEmpty()
         setContent {
             val settings: AppSettings? by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
             val gate = lock.gate
             settings?.let {
                 DaylineTheme(themeMode = it.themeMode, colorTheme = it.colorTheme) {
+                    // A saved draft is journal text, so the drawer holds it behind the gate even from the reminder.
+                    val behindLock = !fromReminder || services.draftStore.read(QUICK_ENTRY_DRAFT_ID) != null
                     when {
                         gate == null -> Unit
                         gate.locked && behindLock -> LockScreen(onUnlock = { lock.unlock(this) })
                         else ->
                             QuickEntryDrawer(
-                                initialText = draft,
+                                // Read when the drawer appears, so it starts from the latest draft after an unlock.
+                                initialText = remember { services.draftStore.read(QUICK_ENTRY_DRAFT_ID).orEmpty() },
                                 onSave = ::save,
                                 onMore = ::more,
                                 onDraft = ::keepDraft,
@@ -78,9 +81,7 @@ class QuickEntryActivity : FragmentActivity() {
     private fun keepDraft(text: String) {
         if (saving) return
         if (text.isBlank()) {
-            services.draftStore.delete(
-                QUICK_ENTRY_DRAFT_ID,
-            )
+            services.draftStore.delete(QUICK_ENTRY_DRAFT_ID)
         } else {
             services.draftStore.write(QUICK_ENTRY_DRAFT_ID, text)
         }
