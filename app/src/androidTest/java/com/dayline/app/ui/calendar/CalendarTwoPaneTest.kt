@@ -21,6 +21,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
@@ -102,6 +104,7 @@ class CalendarTwoPaneTest {
 
     private var state by mutableStateOf(monthUi())
     private val selects = mutableListOf<LocalDate>()
+    private val shown = mutableListOf<LocalDate>()
     private val steps = mutableListOf<String>()
     private val granularities = mutableListOf<Granularity>()
     private var forcedDensity = 1f
@@ -123,6 +126,7 @@ class CalendarTwoPaneTest {
                                     onNext = { steps += "next" },
                                     onGranularity = { granularities += it },
                                     onSelect = { selects += it },
+                                    onShowDay = { shown += it },
                                 ),
                             modifier = Modifier.size(size),
                             firstDay = DayOfWeek.MONDAY,
@@ -200,6 +204,32 @@ class CalendarTwoPaneTest {
         assertEquals(listOf(Granularity.WEEK, Granularity.YEAR), granularities)
         assertEquals(listOf("previous", "next"), steps)
         assertEquals(listOf(LocalDate.of(2026, 11, 12)), selects)
+    }
+
+    @Test
+    fun theTodayButtonIsInTheLeftPaneAndJumpsToToday() {
+        show()
+        rule.onNodeWithTag("periodToday").assertIsDisplayed()
+        val side = bounds("sidePane")
+        val button = bounds("periodToday")
+        assertTrue(
+            "Today inside the side pane: $button in $side",
+            button.left >= side.left && button.right <= side.right,
+        )
+        assertTrue("Today is before the arrows: $button", button.right <= bounds("periodPrevious").left + 1f)
+        rule.onNodeWithTag("periodToday").performClick()
+        assertEquals(listOf(today), shown)
+    }
+
+    @Test
+    fun theChosenDayInTheRightPaneSwipesToTheNextDay() {
+        show()
+        rule.onNodeWithTag("calendarList").performScrollToNode(hasTestTag("selectedDate"))
+        rule.onNodeWithTag("selectedDayBlock").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        assertEquals(listOf(busyDay.plusDays(1)), shown)
+        // The side pane stays where it was.
+        assertTrue(bounds("periodLabel").right <= bounds("selectedDayBlock").left + 1f)
     }
 
     @Test

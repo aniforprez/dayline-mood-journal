@@ -46,6 +46,9 @@ internal class PeriodCursor(
     fun setGranularity(granularity: Granularity) =
         show(Periods.switchTo(mutablePeriod.value, granularity, LocalDate.now(clock), firstDay))
 
+    /** Shows the period of the current granularity that holds [date]. */
+    fun showContaining(date: LocalDate) = show(Periods.containing(date, mutablePeriod.value.granularity, firstDay))
+
     private fun show(period: Period) {
         mutablePeriod.value = period
         saved?.set(KEY_GRANULARITY, period.granularity.name)

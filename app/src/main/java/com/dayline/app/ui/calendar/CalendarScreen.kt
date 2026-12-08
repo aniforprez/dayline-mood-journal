@@ -1,6 +1,8 @@
 package com.dayline.app.ui.calendar
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,6 +33,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -72,6 +75,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 /** Keeps a snackbar above the + button, which rises above the bar into the content. */
 private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
@@ -86,6 +91,8 @@ class CalendarActions(
     val onGranularity: (Granularity) -> Unit = {},
     /** A first tap on a day of the month grid selects it. */
     val onSelect: (LocalDate) -> Unit = {},
+    /** Swiping to a neighbouring day, or the Today button: the day becomes the chosen one, and the period follows. */
+    val onShowDay: (LocalDate) -> Unit = {},
     /** Tapping the selected day, when it has entries or check-ins, or a day of the week list or the year, opens it. */
     val onOpenDay: (LocalDate) -> Unit = {},
     /** Tapping the selected day, when it has nothing, opens the editor for it, to write about it after the fact. */
@@ -121,6 +128,7 @@ fun CalendarRoute(
                 onNext = { viewModel.next() },
                 onGranularity = { viewModel.setGranularity(it) },
                 onSelect = { viewModel.select(it) },
+                onShowDay = { viewModel.showDay(it) },
                 onOpenDay = onOpenDay,
                 onNewEntry = onNewEntry,
                 onUndoDelete = { viewModel.undoDelete(it) },
@@ -197,6 +205,9 @@ private fun CalendarHeader(
     actions: CalendarActions,
     modifier: Modifier = Modifier,
 ) {
+    // Today is offered when the screen is on another period, or (the Month) when another day than today is chosen.
+    val chosen = (state.body as? CalendarBody.Month)?.selected
+    val offToday = state.today !in state.period || (state.body is CalendarBody.Month && chosen != state.today)
     PeriodHeader(
         title = stringResource(R.string.nav_calendar),
         period = state.period,
@@ -206,6 +217,7 @@ private fun CalendarHeader(
         onPrevious = actions.onPrevious,
         onNext = actions.onNext,
         modifier = modifier,
+        onToday = if (offToday) ({ actions.onShowDay(state.today) }) else null,
     )
 }
 
@@ -297,48 +309,83 @@ private fun LazyListScope.monthItems(
     onGridHeight: (Int) -> Unit,
 ) {
     item { CalendarGrid(body, state, actions, Modifier.onSizeChanged { onGridHeight(it.height) }) }
-    if (state.loaded && body.selected != null) {
+    if (state.loaded) {
         item(key = "selectedDay") {
-            SelectedDayBlock(SelectedDay(body.selected, body.items), timeFormat, actions.timeline, minBlockHeight)
+            val day = body.selected?.let { SelectedDay(it, body.items) }
+            SelectedDayBlock(day, state.today, timeFormat, actions, minBlockHeight)
         }
     }
 }
 
 /**
- * The selected day's heading and timeline as one block, which fades like a page when the day changes
- * ([Motion.PAGE_MILLIS], no slide, so the heading stays where it is); with animations off it changes at once. The
- * block is at least [minHeight] tall: the space left in the list's viewport below the header, the stats and the grid
- * (and the list's spacing and bottom padding). A short or empty day then fills the screen exactly and the list cannot
- * scroll; a long day scrolls to its last row and the bottom padding, no further. Changing to a shorter day shortens
- * the content, which the size transition eases while the list settles at the nearest valid scroll position
- * (2026-12-05, user; it was a whole viewport, which let everything scroll off the top).
+ * The selected day's heading and timeline as one block, which can be swiped to the next or the previous day (see
+ * [rememberDaySwipe]). A change of one day slides; any other change (a far day tapped in the grid, Today, another
+ * period, where the day appears or goes) fades like a page ([Motion.PAGE_MILLIS]) with the heading staying where it
+ * is. With animations off it changes at once. The block is at least [minHeight] tall: the space left in the list's
+ * viewport below the header, the stats and the grid (and the list's spacing and bottom padding). A short or empty day
+ * then fills the screen exactly and the list cannot scroll; a long day scrolls to its last row and the bottom
+ * padding, no further. Changing to a shorter day shortens the content, which the size transition eases while the
+ * list settles at the nearest valid scroll position (2026-12-05, user; it was a whole viewport, which let everything
+ * scroll off the top). [day] is null when no day of the shown period is chosen: the block is then empty.
  */
 @Composable
 private fun SelectedDayBlock(
-    day: SelectedDay,
+    day: SelectedDay?,
+    today: LocalDate,
+    timeFormat: TimeOfDayFormatter,
+    actions: CalendarActions,
+    minHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val animationsEnabled = rememberAnimationsEnabled()
+    val swipe = rememberDaySwipe(day?.date, today, actions.onShowDay)
+    val content = Modifier.graphicsLayer { translationX = swipe.translation() }
+    Box(modifier.testTag("selectedDayBlock").then(swipe.gestures)) {
+        if (!animationsEnabled()) {
+            SelectedDayContent(day, timeFormat, actions.timeline, minHeight, content)
+            return@Box
+        }
+        AnimatedContent(
+            targetState = day,
+            modifier = content,
+            transitionSpec = {
+                val step = daysBetween(initialState?.date, targetState?.date)
+                if (step == 1L) {
+                    // The swipe or the day's slide moves it; nothing else changes.
+                    EnterTransition.None togetherWith ExitTransition.None using null
+                } else {
+                    fadeIn(Motion.spec(Motion.PAGE_MILLIS)) togetherWith
+                        fadeOut(Motion.spec(Motion.PAGE_MILLIS)) using
+                        SizeTransform(clip = true) { _, _ -> Motion.spec(Motion.PAGE_MILLIS) }
+                }
+            },
+            // A change to the same day's rows (a delete, an undo) stays in place; only another day changes.
+            contentKey = { it?.date },
+            label = "selectedDay",
+        ) { shown ->
+            SelectedDayContent(shown, timeFormat, actions.timeline, minHeight)
+        }
+    }
+}
+
+/** How many days apart two dates are, whichever is first; 0 when either is missing (no day to slide from or to). */
+private fun daysBetween(
+    from: LocalDate?,
+    to: LocalDate?,
+): Long = if (from == null || to == null) 0L else abs(ChronoUnit.DAYS.between(from, to))
+
+@Composable
+private fun SelectedDayContent(
+    day: SelectedDay?,
     timeFormat: TimeOfDayFormatter,
     actions: TimelineActions,
     minHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val animationsEnabled = rememberAnimationsEnabled()
-    if (!animationsEnabled()) {
+    if (day == null) {
+        Spacer(modifier.fillMaxWidth().height(minHeight))
+    } else {
         SelectedDayColumn(day, timeFormat, actions, modifier.heightIn(min = minHeight))
-        return
-    }
-    AnimatedContent(
-        targetState = day,
-        modifier = modifier,
-        transitionSpec = {
-            fadeIn(Motion.spec(Motion.PAGE_MILLIS)) togetherWith
-                fadeOut(Motion.spec(Motion.PAGE_MILLIS)) using
-                SizeTransform(clip = true) { _, _ -> Motion.spec(Motion.PAGE_MILLIS) }
-        },
-        // A change to the same day's rows (a delete, an undo) stays in place; only another day fades.
-        contentKey = { it.date },
-        label = "selectedDay",
-    ) { shown ->
-        SelectedDayColumn(shown, timeFormat, actions, Modifier.heightIn(min = minHeight))
     }
 }
 

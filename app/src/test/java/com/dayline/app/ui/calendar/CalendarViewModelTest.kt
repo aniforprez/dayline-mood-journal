@@ -219,6 +219,55 @@ class CalendarViewModelTest {
         }
 
     @Test
+    fun showingADayInAnotherMonthMovesTheMonthAndSelectsItWithItsItems() =
+        runBlocking {
+            val lastOfOctober = LocalDate.of(2026, 10, 31)
+            repo.addEntry(lastOfOctober, LocalTime.of(9, 0), "october")
+            val vm = viewModel()
+            vm.awaitState { it.loaded }
+            val seen = java.util.concurrent.CopyOnWriteArrayList<CalendarUi>()
+            val job = scope.launch { vm.state.collect { seen += it } }
+
+            vm.showDay(lastOfOctober)
+            val ui = vm.awaitState { it.month == YearMonth.of(2026, 10) && it.selected == lastOfOctober }
+            job.cancel()
+
+            assertEquals(listOf("e1"), ui.selectedItems.map { it.key })
+            // Never the old month with nothing selected, or the new day against the old month's data.
+            assertTrue(seen.drop(1).none { it.month == november && it.selected != today })
+        }
+
+    @Test
+    fun showingADayAfterTodayShowsTodayInstead() =
+        runBlocking {
+            val vm = viewModel()
+            vm.awaitState { it.loaded }
+            vm.previous()
+            vm.awaitState { it.month == YearMonth.of(2026, 10) && it.loaded }
+
+            vm.showDay(today.plusDays(3))
+
+            assertEquals(today, vm.awaitState { it.month == november && it.loaded }.selected)
+        }
+
+    @Test
+    fun showingTodayFromAnotherWeekMovesTheWeekAndKeepsTodayChosenForTheMonth() =
+        runBlocking {
+            val vm = viewModel()
+            vm.setGranularity(Granularity.WEEK)
+            vm.previous()
+            vm.awaitState { it.period.start == LocalDate.of(2026, 11, 16) && it.loaded }
+
+            vm.showDay(today)
+            val week = vm.awaitState { it.period.start == LocalDate.of(2026, 11, 23) && it.loaded }
+            assertEquals(Granularity.WEEK, week.period.granularity)
+
+            vm.setGranularity(Granularity.MONTH)
+            val month = vm.awaitState { it.body is CalendarBody.Month && it.month == november && it.loaded }
+            assertEquals(today, month.selected)
+        }
+
+    @Test
     fun changingTheMonthRequeriesAndDropsASelectionOutsideIt() =
         runBlocking {
             val october = YearMonth.of(2026, 10)

@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +38,9 @@ import com.dayline.app.ui.common.DAYS_IN_WEEK
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
+
+/** Tags the rounded indicator inside a day cell (followed by the date), which shows the press and the selection. */
+internal const val DAY_HIGHLIGHT_TAG_PREFIX = "dayHighlight_"
 
 private const val FUTURE_ALPHA = 0.38f
 private val CellMinHeight = 48.dp
@@ -120,18 +127,27 @@ internal fun MonthDayCell(
 ) {
     val isToday = date == today
     val isFuture = date.isAfter(today)
+    // The cell takes the touch (its whole area, 48dp tall at least); the indicator inside draws the press, so the
+    // highlight has the indicator's rounded shape and size and not the cell's rectangle.
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier =
             modifier
                 .testTag(info.tag)
                 .heightIn(min = CellMinHeight)
-                .clickable(enabled = !isFuture, onClickLabel = info.clickLabel, role = Role.Button, onClick = onClick)
-                .semantics {
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = !isFuture,
+                    onClickLabel = info.clickLabel,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics {
                     contentDescription = info.description
                     selected = isSelected
                 },
     ) {
-        DayCellContent(date, isToday, isSelected, isFuture, extra)
+        DayCellContent(date, isToday, isSelected, isFuture, interactionSource, extra)
     }
 }
 
@@ -141,6 +157,7 @@ private fun DayCellContent(
     isToday: Boolean,
     isSelected: Boolean,
     isFuture: Boolean,
+    interactionSource: MutableInteractionSource,
     extra: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -152,8 +169,10 @@ private fun DayCellContent(
             Modifier
                 .fillMaxWidth()
                 .padding(2.dp)
+                .testTag("$DAY_HIGHLIGHT_TAG_PREFIX$date")
                 .clip(shape)
                 .background(if (isToday) colors.primaryContainer else colors.background)
+                .indication(interactionSource, ripple())
                 .then(outline)
                 .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

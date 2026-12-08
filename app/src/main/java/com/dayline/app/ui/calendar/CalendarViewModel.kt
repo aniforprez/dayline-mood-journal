@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import java.time.Clock
@@ -125,8 +126,10 @@ class CalendarViewModel(
 
     val state: StateFlow<CalendarUi> =
         combine(cursor.periodData(repository), selectedDay, order, todayTicker(clock)) { data, selected, sorting, day ->
-            buildUi(data, selected, sorting, day)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyUi())
+            // A day chosen in a period that is not loaded yet waits for it, not shown against the old period's data.
+            val waiting = selected != null && selected !in data.period && selected in cursor.period.value
+            if (waiting) null else buildUi(data, selected, sorting, day)
+        }.filterNotNull().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyUi())
 
     /** One period back from the one last asked for, so quick taps never lose a step while data loads. */
     fun previous() = cursor.previous()
@@ -139,6 +142,17 @@ class CalendarViewModel(
     /** Selects [date]; a day after today or outside the shown period is ignored. */
     fun select(date: LocalDate) {
         if (!date.isAfter(LocalDate.now(clock)) && date in cursor.period.value) selectedDay.value = date
+    }
+
+    /**
+     * Makes [date] the chosen day (today if it is after today) and shows the period that holds it, whatever the
+     * period was: a swipe to the next month's first day, or the Today button.
+     */
+    fun showDay(date: LocalDate) {
+        val day = minOf(date, LocalDate.now(clock))
+        // The period first: the day is then waited for, never shown against the old period (see [state]).
+        cursor.showContaining(day)
+        selectedDay.value = day
     }
 
     fun delete(item: DayItem): Job = deleter.delete(item)
