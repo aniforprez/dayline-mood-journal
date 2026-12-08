@@ -7,7 +7,7 @@
 <p align="center">A private journal and mood diary for Android. Everything stays on your phone.</p>
 
 > [!NOTE]
-> **Built with AI.** This app, its tests and its docs were written by AI coding agents (Claude, in Claude Code), with a person setting the requirements and making the design decisions along the way. Read the code before trusting it with your journal.
+> **Built with AI.** This app, its tests and its docs were written by AI coding agents with me setting the requirements and making the design decisions along the way. This was done as an exercise to learn Android development, replace a journal app that I was using that went to shit, and to explore how well AI can actually code now. The answer is, reasonably well but needs heavy guidance. Read the code before trusting it with your journal.
 
 <p align="center">
   <img src="docs/images/screenshots/home.png" width="200" alt="Home: today's timeline and the mood check-in">
