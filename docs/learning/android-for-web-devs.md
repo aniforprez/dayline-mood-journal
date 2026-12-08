@@ -5,10 +5,8 @@ A self-paced guide. Each lesson takes about an hour: read the Dayline code it po
 ## How to use this guide
 
 - **Path shorthand.** `main/` means `app/src/main/java/com/dayline/app/`. `res/` means `app/src/main/res/`. `test/` and `androidTest/` mean `app/src/test/java/com/dayline/app/` and `app/src/androidTest/java/com/dayline/app/`.
-- **Local-only files.** A few lessons point into `.superpowers/` (mockups and the task ledger). That folder is git-ignored: it exists in the original working copy, not in a fresh clone.
 - **Exercises go on a scratch branch.** Start each one with `git switch -c learn/<lesson-number> main` and throw the branch away afterwards (`git switch main && git branch -D learn/<n>`). Nothing you try there touches the real app.
 - **Running things.** Open the project folder in Android Studio and press Run, or from a terminal: `./gradlew installDebug`. Unit tests: `./gradlew testDebugUnitTest`. Device tests: `./gradlew connectedDebugAndroidTest` (needs an emulator or phone). If a check fails on formatting, `./gradlew ktlintFormat` and `./gradlew lintFix` fix what they can.
-- **Stuck?** Ask Claude in a session. Bring the lesson number and what you tried.
 
 Each lesson has the same parts:
 - **Web analogy:** the closest thing you already know, and where the analogy breaks.
@@ -136,7 +134,8 @@ Each lesson has the same parts:
 ### Lesson 9: Adaptive layouts: landscape, tablets and foldables
 
 - **Web analogy:** responsive design. Window size classes ≈ CSS breakpoints (but for both width and height); a navigation rail on wide screens ≈ swapping a bottom tab bar for a sidebar at a breakpoint; list-detail panes ≈ a two-column layout at desktop widths; a foldable's hinge ≈ a gap you must not put content across. The break: Android windows also change size at runtime (split screen, unfolding, rotating), and the activity is recreated or reconfigured each time.
-- **Read:** `.superpowers/mockups/landscape.html` (local only: today's real landscape screenshots next to the proposed layouts), the plan's Task 18 section once it's written, then `main/ui/navigation/NotchedBottomBar.kt` and `main/ui/navigation/BottomBarPadding.kt` (what the rail will replace) and the `pinHeader` logic in `main/ui/home/HomeScreen.kt` (today's only height-aware code). Once Task 18 lands, read its size-class switch and the two-pane Home, Calendar and Mood.
+- **How Dayline does it:** one rule decides the layout for the whole app. A window is *wide* when it is at least 600 dp wide or under 480 dp tall, which covers a phone on its side, an unfolded foldable and a tablet. In a wide window the bottom bar becomes a navigation rail on the left, Home, Calendar and Mood split into a fixed left pane and a scrolling right pane, and the editor moves its controls into a side column when the window is short and wide enough, so the text box stays visible above the keyboard. On a half-open foldable the panes split exactly at the hinge. Portrait phones keep the original layout.
+- **Read:** `main/ui/navigation/AppLayout.kt` (the rule, provided once to every screen), `main/ui/navigation/NavRail.kt` and `main/ui/navigation/NavGraph.kt` (bar or rail), `main/ui/common/PaneSplit.kt` and `main/ui/common/TwoPane.kt` (pane widths and the fold split), the two-pane branches in `main/ui/home/HomeScreen.kt` and `main/ui/calendar/CalendarScreen.kt`, and the short layout in `main/ui/editor/EditorScreen.kt`.
 - **Docs:** [Get started with adaptive apps](https://developer.android.com/develop/ui/compose/layouts/adaptive/get-started-with-adaptive-apps) · [Window size classes](https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes) · [Adaptive navigation](https://developer.android.com/develop/ui/compose/layouts/adaptive/build-adaptive-navigation) · [Canonical layouts](https://developer.android.com/develop/ui/compose/layouts/adaptive/canonical-layouts) · [List-detail](https://developer.android.com/develop/ui/compose/layouts/adaptive/list-detail) · [Fold-aware apps](https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware) · [Large screens](https://developer.android.com/guide/topics/large-screens)
 - **Concepts:**
   - Compact, medium and expanded widths, and why a phone in landscape is "compact height" rather than "wide".
@@ -146,7 +145,7 @@ Each lesson has the same parts:
   - Foldables: tabletop and book postures, and keeping content off the hinge.
   - The keyboard in landscape takes almost half the height: design the editor for it.
   - Testing layouts at forced sizes instead of rotating a device.
-- **Exercise:** pick the Settings screen (not covered by Task 18). In landscape, put the section list on the left and the chosen section's rows on the right. Make it decide from the window size class, keep the chosen section across rotation, and test it at a forced landscape size.
+- **Exercise:** pick the Settings screen, which still uses one column everywhere. In landscape, put the section list on the left and the chosen section's rows on the right. Make it decide from the window size class, keep the chosen section across rotation, and test it at a forced landscape size.
 - **Check yourself:** why is "is the phone in landscape?" the wrong question? What has to happen to a screen's state when an unfolded foldable is folded shut?
 
 ---
@@ -231,9 +230,9 @@ Each lesson has the same parts:
 - **Docs:** [Glance overview](https://developer.android.com/develop/ui/compose/glance) · [Create a widget with Glance](https://developer.android.com/develop/ui/compose/glance/create-app-widget) · [Build UI with Glance](https://developer.android.com/develop/ui/compose/glance/build-ui) · [Handle user interaction](https://developer.android.com/develop/ui/compose/glance/user-interaction) · [Responsive and resizable widgets](https://developer.android.com/develop/ui/views/appwidgets/layouts) · [Advanced widgets](https://developer.android.com/develop/ui/views/appwidgets/advanced) · [Testing Glance](https://developer.android.com/develop/ui/compose/glance/testing)
 - **Concepts:**
   - `GlanceAppWidget` and its receiver, the provider XML (sizes, resize modes, previews, description), and the widget picker.
-  - Glance's limits compared with Compose: no `Canvas`, a smaller set of layouts and modifiers, `LazyColumn` with unique item ids (a real bug found in review: two check-ins in the same second shared an id).
+  - Glance's limits compared with Compose: no `Canvas`, a smaller set of layouts and modifiers, `LazyColumn` with unique item ids (a real Dayline bug: two check-ins logged in the same second shared an id, so a row could show the wrong mood).
   - Sessions: `provideGlance` runs once per session, so data must reload on each refresh.
-  - Keeping a widget fresh: refresh on writes, on settings changes, and at midnight. Why `DATE_CHANGED` doesn't reach manifest receivers on modern Android, so an alarm is needed (another real bug found in review).
+  - Keeping a widget fresh: refresh on writes, on settings changes, and at midnight. Why `DATE_CHANGED` doesn't reach manifest receivers on modern Android, so an alarm is needed (another real Dayline bug: the widgets kept showing yesterday until the next write).
   - Resizing with `SizeMode.Responsive`: a designed layout per size, not stretching one layout.
   - Actions: opening a screen through a deep link vs running a callback that only writes (the check-in faces).
   - Privacy tradeoffs: Dayline's widgets show moods and text even with the app lock on. That was a deliberate product decision; discuss what it costs and who it serves.
@@ -248,10 +247,16 @@ Each lesson has the same parts:
 - **Concepts:**
   - `BiometricPrompt` with device credential, and failing closed.
   - Process lifecycle (`ProcessLifecycleOwner`) vs activity lifecycle.
-  - Why a lock overlay isn't enough when dialogs and sheets are separate windows (a real bug found in review).
+  - Why a lock overlay isn't enough when dialogs and sheets are separate windows.
   - Auto Backup, device-to-device transfer, JSON export/import, and keeping data on the device.
   - Threat-modelling your own app: what can another app, a shoulder-surfer, a widget on the home screen, or a backup reveal?
-- **Exercise:** read the Task 16 review findings in the ledger (`.superpowers/sdd/2026-11-16-journal-mood/progress.md`, local only; search "Task 16 review") and explain each one in your own words. Then add a test proving the Search screen shows nothing while locked.
+- **Real bugs Dayline's lock had, and their fixes** (find each fix in the code above):
+  1. The lock screen was drawn on top of the app, but the editor sheet and dialogs are separate windows, so they showed entry text above it. Fix: while locked, draw nothing of the app at all, only the lock screen.
+  2. Returning from a file picker shouldn't re-lock, but that exemption could stay switched on and skip a later, real absence. Fix: the exemption expires (leave within 10 seconds of opening the picker, come back within 10 minutes) and clears on every return.
+  3. The app could draw one frame of unlocked content after coming back. Fix: decide "locked" before the first frame, in `onResume`.
+  4. A passing fingerprint-hardware error was read as "no screen lock", which opened the app unlocked. Fix: fail closed; only a phone with no screen lock at all (`KeyguardManager.isDeviceSecure` false) turns the lock off.
+  5. A quick-entry draft could be shown from the reminder's button, which skips the lock. Fix: when a draft exists, that path goes through the lock too.
+- **Exercise:** for each bug above, explain how a user would hit it and why the fix works. Then add a test proving the Search screen shows nothing while locked.
 - **Check yourself:** why does the lock check `isDeviceSecure` instead of trusting every biometric status code? What does the picker exemption protect, and why does it have a time limit?
 
 ---
@@ -261,7 +266,8 @@ Each lesson has the same parts:
 ### Lesson 17: From an empty project
 
 - **Web analogy:** `npm create vite@latest` ≈ Android Studio's New Project wizard; deciding your stack (state library, router, ORM) is the same exercise here: Compose, Navigation, ViewModel, Room, DataStore.
-- **Read:** Dayline's first commits (`git log --reverse --oneline | head -20`) and the plan's Task 1 section (`docs/superpowers/plans/2026-11-16-journal-mood.md`) to see how the scaffold was set up.
+- **How Dayline's scaffold was set up:** one `:app` module; every dependency version in `gradle/libs.versions.toml`, with Compose versions taken from the Compose BOM (≈ a pinned set of package versions); `compileSdk` 37, `minSdk` 26 (Android 8.0), bytecode for JVM 17; the Gradle wrapper pins Gradle itself, and `gradle/gradle-daemon-jvm.properties` pins the JDK it runs on; Room with KSP for the database, with its schemas exported to `app/schemas` so migrations can be tested; kotlinx.serialization for the JSON backup; ktlint, detekt and Android lint from the first commit, with lint warnings treated as errors; a GitHub Actions workflow running the same check on every push; and a release build with R8 shrinking turned on.
+- **Read:** `app/build.gradle.kts`, `gradle/libs.versions.toml`, `.github/workflows/ci.yml`, and Dayline's first commits (`git log --reverse --oneline | head -20`).
 - **Docs:** [Create a project](https://developer.android.com/studio/projects/create-project) · [Configure the app module](https://developer.android.com/build/configure-app-module) · [Architecture recommendations](https://developer.android.com/topic/architecture/recommendations) · [Now in Android (Google's sample app)](https://github.com/android/nowinandroid)
 - **Concepts:**
   - Choosing `applicationId` (permanent once published), package name, `minSdk`.
@@ -273,7 +279,14 @@ Each lesson has the same parts:
 ### Lesson 18: Shipping to the Play Store
 
 - **Web analogy:** a release build with R8 ≈ a production bundle with minification and tree-shaking; signing keys ≈ your deploy credentials (lose them and you can't update the app); an Android App Bundle (`.aab`) ≈ your build artefact; the Play Console ≈ your hosting dashboard, with staged rollouts ≈ canary deploys; `versionCode` ≈ a monotonically increasing build number.
-- **Read:** the `release` block in `app/build.gradle.kts`, `app/proguard-rules.pro`, the plan's "Before the first Play Store release" section.
+- **Read:** the `release` block in `app/build.gradle.kts` and `app/proguard-rules.pro`.
+- **Dayline's own pre-release checklist** (a good template for any app):
+  1. Choose the final app name and application ID, and check both are free on Play. The ID can never change after publishing.
+  2. Rename everything in one go: `applicationId`, `namespace` and the Kotlin package, the app name, class names that carry the old name, the export file name.
+  3. Keep the backup file format unchanged, so backups made before the rename still import.
+  4. Move existing data: a new application ID installs as a separate app, so export from the old install, import into the new one, and compare the counts before uninstalling the old one.
+  5. Run the full check and the device tests, then search the repo (ignoring case) for the old name.
+  6. Build the release variant and test it on a device: export, import, and every widget tap, since R8 shrinking can break code that's reached by reflection.
 - **Docs:** [App optimization (R8)](https://developer.android.com/topic/performance/app-optimization/enable-app-optimization) · [App signing](https://developer.android.com/studio/publish/app-signing) · [App bundles](https://developer.android.com/guide/app-bundle) · [bundletool](https://developer.android.com/tools/bundletool) · [Versioning](https://developer.android.com/studio/publish/versioning) · [Publish your app](https://developer.android.com/studio/publish)
 - **Concepts:**
   - Building and testing a release build locally (R8 can break reflection-based code).
@@ -299,6 +312,6 @@ Build a habit tracker (or any small idea of yours) from an empty project, using 
 8. Export to JSON and a privacy review of your own app, widget included (16).
 9. A signed release build (18).
 
-When you finish a milestone, bring it to a session for a review the way Dayline's tasks were reviewed.
+When you finish a milestone, review your own diff before merging: does it do what you meant, is every line needed, does a test fail when the code is wrong, and does it still work in landscape, dark mode and with a large font?
 
 **Alongside the whole guide:** Google's free course [Android Basics with Compose](https://developer.android.com/courses/android-basics-compose/course) covers the same ground with its own small apps, if you want a second explanation of any topic.
