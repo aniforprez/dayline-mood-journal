@@ -250,6 +250,37 @@ class CalendarSwipeGridTest {
     }
 
     @Test
+    fun aShortDayAfterReadingFarDownALongOneShowsItsStart() {
+        settleOn(LONG_DAY)
+        // Read down the long day until its heading has scrolled away under the top of the list.
+        repeat(3) { rule.onNodeWithTag("calendarList").performTouchInput { swipeUp() } }
+        rule.waitForIdle()
+        val listTop =
+            rule
+                .onNodeWithTag("calendarList")
+                .fetchSemanticsNode()
+                .boundsInRoot.top
+        // Unclipped: boundsInRoot stops at the list's edge.
+        val heading =
+            rule
+                .onNodeWithTag("selectedDate")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        assertTrue("the long day's heading is scrolled away: $heading < $listTop", heading < listTop)
+        rule.onNodeWithTag("selectedDayBlock").performTouchInput { swipeRight() }
+        rule.waitUntil(LOAD_TIMEOUT_MILLIS) { snapshot().selected == listOf(LONG_DAY.minusDays(1).toString()) }
+        rule.waitForIdle()
+        val shown =
+            rule
+                .onAllNodes(tagged("selectedDate"))
+                .fetchSemanticsNodes()
+                // The page on screen: the pager keeps its neighbours composed beside it.
+                .minBy { kotlin.math.abs(it.positionInRoot.x) }
+                .positionInRoot.y
+        assertTrue("the short day's heading is on screen: $shown >= $listTop", shown >= listTop)
+    }
+
+    @Test
     fun swipingFromALongDayToAShortOneLeavesTheScrolledListWhereItIs() =
         assertGridStaysPutWhileSwiping(LONG_DAY, left = false)
 

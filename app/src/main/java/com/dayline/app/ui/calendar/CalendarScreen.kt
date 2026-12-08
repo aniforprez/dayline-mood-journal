@@ -438,9 +438,13 @@ private fun DayPager(
     // day would move the list under the header and the grid. Each page is measured at its own height and clipped to it.
     val heights = remember { mutableStateMapOf<Int, Int>() }
     val pagerHeight = heights[selectedPage]?.let { with(LocalDensity.current) { Modifier.height(it.toDp()) } }
-    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().then(pagerHeight ?: Modifier), key = {
-        it
-    }) { page ->
+    // Top, not the default centre: a short page in a pager still as tall as a long one would sit below a gap.
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxWidth().then(pagerHeight ?: Modifier),
+        verticalAlignment = Alignment.Top,
+        key = { it },
+    ) { page ->
         val date = LocalDate.ofEpochDay(page.toLong())
         // Reads [day] so the pages are composed again when the rows change; a day it does not hold is blank.
         val rows = if (date == day.date) day.items else day.neighbours[date]
