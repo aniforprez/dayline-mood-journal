@@ -1264,6 +1264,24 @@ Added 2026-12-08 at the user's request. One small pass, one review. Smallest com
 - **Entry-count dots:** a day's entry dots (Home's week strip and Calendar's grid, shared `MAX_PIPS` in `ui/home/WeekStrip.kt`): 1 entry → •, 2 → ••, 3 or more → ••+ (the row never gets wider than three dots). TalkBack text keeps stating the count.
 - Tests: leaving with text keeps it and reopening restores it; Clear empties and deletes; Save/More delete the draft; empty text leaves none; keyboard shown only after the sheet settles; 1/2/3/5 entries draw •/••/••+/••+.
 - Commit `feat: quick entry keeps a draft, waits for the drawer before the keyboard, and shows ••+ for busy days`.
+- **Added in review:** a saved draft puts the drawer behind the lock gate on every path, the reminder's Write included (no draft: the reminder's Write stays ungated); the draft is read when the drawer is shown, so it survives a relock; the editor's draft pruning keeps the quick-entry draft.
+
+---
+
+### Task 22: Calendar swipe flash and audit fixes
+
+Added 2026-12-08 at the user's request. Two passes (22a, 22b), one review. Smallest complete change.
+
+**22a: the flash when swiping days in Calendar.** On a real phone, swiping between days in Calendar briefly shows older content. Reproduce it first on the emulator with a frame-by-frame test (paused clock: commit a swipe, step frames, assert no frame shows the previous day's entries or an empty/stale block where the new day should be), then fix the cause. Suspects: on commit the chosen day's items and its neighbours reload (the `beside` flow restarts per selection and first emits without neighbours; the "waiting for the period" gate keeps the old state; the `previewing` flag skips the slide-in). Also run the neighbour queries only for the Month body. Commit `fix: no flash of the old day when swiping in Calendar`.
+
+**22b: audit fixes (2026-12-08 audit).**
+1. Widget double tap: `WidgetCheckin.add` skips a check-in of the same level added in the last 2 seconds.
+2. A restored editor choice is checked again after `load()` (the "picked check-in still offered?" check), falling back to No mood, so Save can't keep failing.
+3. Month-year headings use the locale's order: `DateFormat.getBestDateTimePattern(locale, "LLLLy")` in `ui/common/DateHeaderParts.kt` (applied with ICU, as `TimeOfDayFormatter` does).
+4. Delete `JournalRepository` methods only tests use: `allEntries`, `updateEntry`, `deleteEntry`, `deleteCheckin`, `findEntry`, `findCheckin`, `getDayMood`; move their tests to `saveEntry`, the `*Once` readers or the DAOs, keeping the same cases.
+5. One source for the 1–5 mood range (`MoodLevels`) instead of the constants in `JournalRepository`, `JsonImporter`, `MoodStats`, `MoodColors`.
+6. Build `./gradlew assembleRelease` once (no signing) and report whether R8 completes; fix only what breaks the build.
+Commit `fix: audit fixes — widget double tap, restored editor choice, month order, dead repository methods, one mood range`.
 
 ---
 
