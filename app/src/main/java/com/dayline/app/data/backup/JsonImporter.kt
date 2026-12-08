@@ -3,6 +3,7 @@ package com.dayline.app.data.backup
 import com.dayline.app.data.JournalRepository
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
+import com.dayline.app.ui.mood.MoodLevels
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -11,9 +12,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
-
-private const val MIN_LEVEL = 1
-private const val MAX_LEVEL = 5
 
 /** Reads a backup file and merges it into the journal; it never deletes or overwrites what is already there. */
 object JsonImporter {
@@ -151,7 +149,7 @@ object JsonImporter {
         private suspend fun mergeCheckin(row: BackupCheckin) {
             val date = row.date.toDate()
             val time = row.time.toTime()
-            val level = row.level.takeIf { it in MIN_LEVEL..MAX_LEVEL }
+            val level = row.level.takeIf { it in MoodLevels.range }
             if (date == null || time == null || level == null) {
                 skipped++
                 return
@@ -174,7 +172,7 @@ object JsonImporter {
 
         private suspend fun mergeDayMood(row: BackupDayMood) {
             val date = row.date.toDate()
-            val level = row.level.takeIf { it in MIN_LEVEL..MAX_LEVEL }
+            val level = row.level.takeIf { it in MoodLevels.range }
             when {
                 date == null || level == null -> skipped++
                 date in knownDayMoods -> duplicates++

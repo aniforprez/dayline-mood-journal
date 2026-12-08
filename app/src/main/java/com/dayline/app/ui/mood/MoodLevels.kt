@@ -37,6 +37,9 @@ data class MoodLevel(
 )
 
 object MoodLevels {
+    /** The one place for the range of valid levels. */
+    val range = 1..5
+
     val all =
         listOf(
             MoodLevel(

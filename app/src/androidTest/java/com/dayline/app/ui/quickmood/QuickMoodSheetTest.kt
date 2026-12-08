@@ -95,20 +95,20 @@ class QuickMoodActivityTest {
 
     @After
     fun cleanUp() {
-        added().forEach { runBlocking { repository.deleteCheckin(it) } }
+        added().forEach { runBlocking { repository.deleteCheckinById(it.id) } }
     }
 
     @Test
     fun tappingAFaceAddsOneCheckinForNowAndClosesWithoutSettingTheDayMood() {
         val today = LocalDate.now(services.clock)
-        val moodBefore = runBlocking { repository.getDayMood(today) }
+        val moodBefore = runBlocking { services.database.dayMoodDao().get(today) }
         awaitSheet()
         rule.onNodeWithContentDescription("Good").performClick()
         rule.waitUntil(TIMEOUT_MILLIS) { added().isNotEmpty() }
         val checkin = added().single()
         assertEquals(4, checkin.level)
         assertEquals(today, checkin.date)
-        assertEquals(moodBefore, runBlocking { repository.getDayMood(today) })
+        assertEquals(moodBefore, runBlocking { services.database.dayMoodDao().get(today) })
         rule.waitUntil(TIMEOUT_MILLIS) { closed() }
     }
 

@@ -32,9 +32,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.Clock
 import java.time.DayOfWeek
@@ -141,7 +143,13 @@ class CalendarViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val beside: Flow<Beside?> =
-        selectedDay.flatMapLatest { day ->
+        // Only the Month body shows neighbours, so Week and Year do not run the queries.
+        combine(
+            selectedDay,
+            cursor.period.map { it.granularity == Granularity.MONTH }.distinctUntilChanged(),
+        ) { day, month ->
+            day.takeIf { month }
+        }.flatMapLatest { day ->
             if (day == null) {
                 flowOf(null)
             } else {

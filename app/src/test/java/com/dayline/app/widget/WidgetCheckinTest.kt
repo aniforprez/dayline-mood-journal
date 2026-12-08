@@ -62,6 +62,40 @@ class WidgetCheckinTest {
         }
 
     @Test
+    fun aSecondTapOfTheSameLevelWithinTwoSecondsIsIgnored() =
+        runTest {
+            val now = MutableClock(clock.instant())
+            val widget = WidgetCheckin(repo, now) { refreshes++ }
+            widget.add(4)
+            now.instant = now.instant.plusMillis(1_500)
+            widget.add(4)
+            assertEquals(1, repo.checkinsFor(today).first().size)
+            assertEquals(1, refreshes)
+        }
+
+    @Test
+    fun aDifferentLevelOrALaterTapOfTheSameLevelIsAdded() =
+        runTest {
+            val now = MutableClock(clock.instant())
+            val widget = WidgetCheckin(repo, now) { refreshes++ }
+            widget.add(4)
+            widget.add(2)
+            now.instant = now.instant.plusSeconds(3)
+            widget.add(4)
+            assertEquals(listOf(4, 2, 4), repo.checkinsFor(today).first().map { it.level })
+        }
+
+    private class MutableClock(
+        var instant: Instant,
+    ) : Clock() {
+        override fun getZone() = ZoneOffset.UTC
+
+        override fun withZone(zone: java.time.ZoneId?) = this
+
+        override fun instant() = instant
+    }
+
+    @Test
     fun aLevelOutsideOneToFiveWritesNothing() =
         runTest {
             checkin().add(0)

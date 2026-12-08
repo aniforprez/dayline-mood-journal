@@ -135,7 +135,7 @@ class JournalRepositoryTest {
         runTest {
             val entryId = repo.addEntry(day, LocalTime.of(9, 0), "e")
             repo.addCheckin(day, LocalTime.of(9, 0), 4, entryId)
-            repo.deleteEntry(repo.entriesFor(day).first().single())
+            repo.deleteEntryForUndo(entryId)
             val checkin = repo.checkinsFor(day).first().single()
             assertNull(checkin.entryId)
             assertEquals(0, repo.entryCount())
@@ -211,18 +211,17 @@ class JournalRepositoryTest {
         runTest {
             val id = repo.addEntry(day, LocalTime.of(9, 0), "a")
             val cid = repo.addCheckin(day, LocalTime.of(9, 0), 3)
-            assertEquals(id, repo.findEntry(day, LocalTime.of(9, 0), "a")?.id)
-            assertNull(repo.findEntry(day, LocalTime.of(9, 0), "b"))
-            assertEquals(cid, repo.findCheckin(day, LocalTime.of(9, 0), 3)?.id)
-            assertNull(repo.findCheckin(day, LocalTime.of(9, 0), 4))
+            assertEquals(id, db.entryDao().find(day, LocalTime.of(9, 0), "a")?.id)
+            assertNull(db.entryDao().find(day, LocalTime.of(9, 0), "b"))
+            assertEquals(cid, db.moodCheckinDao().find(day, LocalTime.of(9, 0), 3)?.id)
+            assertNull(db.moodCheckinDao().find(day, LocalTime.of(9, 0), 4))
         }
 
     @Test
     fun updateEntryPersistsChanges() =
         runTest {
-            repo.addEntry(day, LocalTime.of(9, 0), "old")
-            val entry = repo.entriesFor(day).first().single()
-            repo.updateEntry(entry.copy(text = "new"))
+            val id = repo.addEntry(day, LocalTime.of(9, 0), "old")
+            repo.saveEntry(id, day, LocalTime.of(9, 0), "new", CheckinChoice.None)
             assertEquals("new", onlyEntryText())
         }
 
@@ -230,7 +229,7 @@ class JournalRepositoryTest {
     fun deleteCheckinRemovesIt() =
         runTest {
             repo.addCheckin(day, LocalTime.of(9, 0), 3)
-            repo.deleteCheckin(repo.checkinsFor(day).first().single())
+            db.moodCheckinDao().delete(onlyCheckin())
             assertEquals(0, repo.checkinCount())
         }
 

@@ -236,10 +236,10 @@ class JournalRepositorySearchTest {
         }
 
     @Test
-    fun updateRecomputesItAndIgnoresWhatTheCallerPasses() =
+    fun savingRecomputesIt() =
         runTest {
             val id = repo.addEntry(day, LocalTime.of(9, 0), "hello world")
-            repo.updateEntry(repo.getEntry(id)!!.copy(text = "Goodbye Café", searchText = "bogus"))
+            repo.saveEntry(id, day, LocalTime.of(9, 0), "Goodbye Café", CheckinChoice.None)
             assertEquals("goodbye cafe", repo.getEntry(id)!!.searchText)
             assertTrue(found("hello").isEmpty())
             assertEquals(listOf("Goodbye Café"), found("cafe"))
@@ -272,7 +272,7 @@ class JournalRepositorySearchTest {
     fun aDeletedEntryIsNoLongerFound() =
         runTest {
             val id = repo.addEntry(day, LocalTime.of(9, 0), "hello world")
-            repo.deleteEntry(repo.getEntry(id)!!)
+            repo.deleteEntryForUndo(id)
             assertTrue(found("hello").isEmpty())
         }
 

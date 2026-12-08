@@ -96,6 +96,10 @@ class EditorViewModel(
 
     @Volatile
     private var ownCheckin: MoodCheckinEntity? = null
+
+    /** The latest check-ins on offer and their day; null until the first arrive. */
+    @Volatile
+    private var offered: Pair<LocalDate, List<CheckinOption>>? = null
     private var baseline: Baseline
     private val dateFlow: MutableStateFlow<LocalDate>
 
@@ -193,6 +197,8 @@ class EditorViewModel(
         dateFlow.value = next.date
         // The options may have arrived while the entry loaded; keep them, not the empty list `next` started from.
         synchronized(lock) { ui = next.copy(options = ui.options).derive() }
+        // Options that came while it was loading skipped the check; a restored choice may no longer be among them.
+        offered?.takeIf { (day, _) -> day == next.date }?.let { (_, options) -> dropVanishedChoice(options) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -213,6 +219,7 @@ class EditorViewModel(
                         all
                             .filter { it.entryId == null || it.entryId == entryId }
                             .map { CheckinOption(it.id, it.level, it.time) }
+                    offered = day to options
                     dropVanishedChoice(options)
                 }
         }

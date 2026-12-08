@@ -63,6 +63,18 @@ class RoundTripTest {
     private suspend fun exportAndParse(from: JournalRepository): Backup =
         JsonImporter.parse(JournalExporter.export(from))
 
+    private suspend fun JournalRepository.findEntry(
+        date: LocalDate,
+        time: LocalTime,
+        text: String,
+    ) = allEntriesOnce().find { it.date == date && it.time == time && it.text == text }
+
+    private suspend fun JournalRepository.findCheckin(
+        date: LocalDate,
+        time: LocalTime,
+        level: Int,
+    ) = allCheckinsOnce().find { it.date == date && it.time == time && it.level == level }
+
     private suspend fun JournalRepository.levelOfEntry(
         date: LocalDate,
         time: LocalTime,

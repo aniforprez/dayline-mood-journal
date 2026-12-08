@@ -9,6 +9,7 @@ import com.dayline.app.data.db.DayMoodEntity
 import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.data.db.SearchResult
+import com.dayline.app.ui.mood.MoodLevels
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
@@ -17,9 +18,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-
-private const val MIN_LEVEL = 1
-private const val MAX_LEVEL = 5
 
 /** Callers compute [LocalDate] and [LocalTime] together from one `LocalDateTime.now()` in the system zone. */
 @Suppress("TooManyFunctions")
@@ -34,8 +32,6 @@ class JournalRepository(
     fun entriesFor(date: LocalDate): Flow<List<EntryEntity>> = entries.forDate(date)
 
     fun checkinsFor(date: LocalDate): Flow<List<MoodCheckinEntity>> = checkins.forDate(date)
-
-    fun allEntries(): Flow<List<EntryEntity>> = entries.all()
 
     /**
      * Entries containing every part of [q] (see [SearchText.parseQuery]: words, and "quoted phrases") anywhere,
@@ -79,16 +75,7 @@ class JournalRepository(
 
     suspend fun checkinForEntry(entryId: Long): MoodCheckinEntity? = checkins.forEntry(entryId)
 
-    /**
-     * Saves [entry]'s edits, stamping `updatedAt` and keeping the stored `createdAt`. If its date changed, its
-     * linked check-in moves to the new date (time unchanged), in the same transaction. Throws if it is gone.
-     */
-    suspend fun updateEntry(entry: EntryEntity) =
-        db.withTransaction {
-            val existing = entries.get(entry.id) ?: throw NoSuchElementException("No entry ${entry.id}")
-            updateInTransaction(existing, entry.copy(createdAt = existing.createdAt, updatedAt = Instant.now()))
-        }
-
+    /** Writes [updated]; if its date changed, its linked check-in moves to the new date (time unchanged). */
     private suspend fun updateInTransaction(
         existing: EntryEntity,
         updated: EntryEntity,
@@ -161,14 +148,12 @@ class JournalRepository(
                 }
             }
             is CheckinChoice.New -> {
-                require(choice.level in MIN_LEVEL..MAX_LEVEL) { "Level out of range" }
+                require(choice.level in MoodLevels.range) { "Level out of range" }
                 checkins.unlinkEntry(entryId)
                 checkins.insert(MoodCheckinEntity(date = date, time = time, level = choice.level, entryId = entryId))
             }
         }
     }
-
-    suspend fun deleteEntry(entry: EntryEntity) = entries.delete(entry)
 
     /** Deletes entry [id], keeping its check-in; returns what Undo needs, or null when it is already gone. */
     suspend fun deleteEntryForUndo(id: Long): DeletedEntry? =
@@ -219,8 +204,6 @@ class JournalRepository(
             if (entryId != null) linkInTransaction(entryId, id)
             id
         }
-
-    suspend fun deleteCheckin(checkin: MoodCheckinEntity) = checkins.delete(checkin)
 
     /** Deletes the check-in with [id]; does nothing if it is already gone. */
     suspend fun deleteCheckinById(id: Long) = checkins.deleteById(id)
@@ -277,26 +260,12 @@ class JournalRepository(
 
     suspend fun isEmpty(): Boolean = entryCount() == 0 && checkinCount() == 0
 
-    suspend fun findEntry(
-        date: LocalDate,
-        time: LocalTime,
-        text: String,
-    ): EntryEntity? = entries.find(date, time, text)
-
-    suspend fun findCheckin(
-        date: LocalDate,
-        time: LocalTime,
-        level: Int,
-    ): MoodCheckinEntity? = checkins.find(date, time, level)
-
     /** Every entry, check-in and day mood as stored, oldest first, for the JSON export. */
     suspend fun allEntriesOnce(): List<EntryEntity> = entries.allOnce()
 
     suspend fun allCheckinsOnce(): List<MoodCheckinEntity> = checkins.allOnce()
 
     suspend fun allDayMoodsOnce(): List<DayMoodEntity> = dayMoods.allOnce()
-
-    suspend fun getDayMood(date: LocalDate): DayMoodEntity? = dayMoods.get(date)
 
     /** Inserts [entry] for a JSON import as it is (timestamps kept, a new ID), with its search text computed. */
     suspend fun insertImportedEntry(entry: EntryEntity): Long = entries.insert(entry.copy(id = 0).indexed())

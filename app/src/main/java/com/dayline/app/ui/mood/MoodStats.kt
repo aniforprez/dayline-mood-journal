@@ -5,8 +5,6 @@ import com.dayline.app.data.db.MoodCheckinEntity
 import com.dayline.app.domain.MoodResolver
 import java.time.LocalDate
 
-private const val LEVELS = 5
-
 /** The effective mood of every day that has one: the day mood the user set, else the day's latest check-in. */
 fun effectiveMoods(
     checkins: List<MoodCheckinEntity>,
@@ -40,4 +38,4 @@ fun moodRun(
 }
 
 /** How many days have each level, index 0 for level 1 to index 4 for level 5. Counts only, never an average. */
-fun moodMix(levels: Collection<Int>): List<Int> = List(LEVELS) { index -> levels.count { it == index + 1 } }
+fun moodMix(levels: Collection<Int>): List<Int> = MoodLevels.range.map { level -> levels.count { it == level } }

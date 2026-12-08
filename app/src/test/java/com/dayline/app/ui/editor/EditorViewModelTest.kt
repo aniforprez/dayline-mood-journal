@@ -211,6 +211,29 @@ class EditorViewModelTest {
         }
 
     @Test
+    fun aRestoredChoiceThatNowBelongsToAnotherEntryIsResetAndSaveSucceeds() =
+        runBlocking {
+            val id = repo.addEntry(past, nine, "stored")
+            val free = repo.addCheckin(past, nine, 4)
+            val handle = SavedStateHandle()
+            val first = vm(entryId = id, date = past, handle = handle)
+            ready(first)
+            first.onTextChange("edited")
+            first.onChoiceChange(CheckinChoice.Attach(free))
+            val (bundle, _) = roundTrip(handle.savedStateProvider().saveState())
+            // Meanwhile another entry takes the check-in; a second free one stays on offer.
+            repo.addEntry(past, LocalTime.of(10, 0), "other", checkinId = free)
+            repo.addCheckin(past, LocalTime.of(11, 0), 2)
+
+            val second = vm(entryId = id, date = past, handle = SavedStateHandle.createHandle(bundle, null))
+            val ui = second.await { it.status == EditorStatus.READY && it.options.isNotEmpty() }
+            assertEquals(CheckinChoice.None, ui.choice)
+            second.save().join()
+            assertTrue(second.ui.saved)
+            assertFalse(second.ui.saveFailed)
+        }
+
+    @Test
     fun anEmptyInitialTextIsNotAChange() =
         runBlocking {
             val ui = ready(vm(initialText = ""))

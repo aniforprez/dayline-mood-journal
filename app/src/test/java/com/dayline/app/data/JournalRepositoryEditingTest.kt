@@ -72,7 +72,7 @@ class JournalRepositoryEditingTest {
         runTest {
             val id = repo.addEntry(day, nine, "old")
             pinTimestamps(id)
-            repo.updateEntry(repo.getEntry(id)!!.copy(text = "new"))
+            repo.saveEntry(id, day, nine, "new", CheckinChoice.None)
             val saved = repo.getEntry(id)!!
             assertEquals("new", saved.text)
             assertEquals(Instant.ofEpochMilli(1_000), saved.createdAt)
@@ -84,7 +84,7 @@ class JournalRepositoryEditingTest {
         runTest {
             val id = repo.addEntry(day, nine, "e")
             val checkin = repo.addCheckin(day, LocalTime.of(9, 5), 4, id)
-            repo.updateEntry(repo.getEntry(id)!!.copy(date = other))
+            repo.saveEntry(id, other, nine, "e", CheckinChoice.Attach(checkin))
             val moved = repo.getCheckin(checkin)!!
             assertEquals(other, moved.date)
             assertEquals(LocalTime.of(9, 5), moved.time)
@@ -102,7 +102,7 @@ class JournalRepositoryEditingTest {
             val timed = repoAt(day.atTime(10, 0))
             val id = timed.addEntry(other, nine, "e")
             val checkin = timed.addCheckin(other, LocalTime.of(15, 0), 4, id)
-            timed.updateEntry(timed.getEntry(id)!!.copy(date = day))
+            timed.saveEntry(id, day, nine, "e", CheckinChoice.Attach(checkin))
             val moved = timed.getCheckin(checkin)!!
             assertEquals(day, moved.date)
             assertEquals(LocalTime.of(10, 0), moved.time)
@@ -124,9 +124,8 @@ class JournalRepositoryEditingTest {
     fun updateEntryOfAMissingEntryThrows() =
         runTest {
             val id = repo.addEntry(day, nine, "e")
-            val entry = repo.getEntry(id)!!
-            repo.deleteEntry(entry)
-            assertTrue(runCatching { repo.updateEntry(entry) }.isFailure)
+            repo.deleteEntryForUndo(id)
+            assertTrue(runCatching { repo.saveEntry(id, day, nine, "e", CheckinChoice.None) }.isFailure)
             assertEquals(0, repo.entryCount())
         }
 
@@ -300,7 +299,7 @@ class JournalRepositoryEditingTest {
             val gone = repo.addEntry(day, nine, "gone")
             val a = repo.addCheckin(day, nine, 4, gone)
             val deletedA = repo.deleteCheckinForUndo(a)!!
-            repo.deleteEntry(repo.getEntry(gone)!!)
+            repo.deleteEntryForUndo(gone)
             repo.restoreCheckin(deletedA)
             assertNull(repo.getCheckin(a)!!.entryId)
 

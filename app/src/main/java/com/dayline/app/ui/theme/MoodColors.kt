@@ -8,6 +8,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import com.dayline.app.ui.mood.MoodLevels
 
 /**
  * One mood level's colours. [strong] is for small marks on the page (a trend point, a year square); [soft] is a
@@ -24,10 +25,8 @@ class MoodColor(
 class MoodPalette internal constructor(
     private val colors: List<MoodColor>,
 ) {
-    fun of(level: Int): MoodColor = colors[level.coerceIn(1, MOOD_LEVELS) - 1]
+    fun of(level: Int): MoodColor = colors[level.coerceIn(MoodLevels.range) - 1]
 }
-
-private const val MOOD_LEVELS = 5
 
 // Brick, orange, gold, green, deep green. Strong colours keep 3:1 against the page; the soft tints keep 4.5:1
 // for the theme's text on them. Both are checked in TokensTest.
