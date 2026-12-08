@@ -1251,6 +1251,19 @@ Added 2026-12-07 at the user's request. One implementation pass (two if it grows
 - **Today button:** a "Today" text button next to the period arrows, shown only when the screen isn't on today's period or today isn't the chosen day; it moves the period and the chosen day to today (with the fade rule above). Hidden when already on today. Calendar only (not Mood, not Home).
 - Tests: swipe to the neighbouring day (incl. across a month boundary moving the grid, and no day after today); far tap crossfades (no intermediate days composed), adjacent tap slides; Today shows/hides correctly and jumps; the cell indication is bounded to the indicator shape; two-pane layout too.
 - Commit `feat: swipe between days in Calendar, fade on jumps, rounded day highlights and a Today button`.
+- **Added in review (USER):** while dragging, the neighbouring day slides in beside the dragged one; the day block has TalkBack "Previous day"/"Next day" actions (no Next on today).
+
+---
+
+### Task 21: Quick entry drafts, keyboard timing, entry-count dots
+
+Added 2026-12-08 at the user's request. One small pass, one review. Smallest complete change.
+
+- **Drafts instead of "Discard?":** leaving the quick-entry drawer (`ui/quickentry/`) with text in it — swipe down, scrim, Back, or switching away from the app — keeps the text as a draft instead of asking "Discard these changes?". Reopening the drawer (from the shortcut, the tile or the reminder's Write) shows the draft in the text box with a **Clear** button that empties it and deletes the draft. Save and More work as now and delete the draft. Empty text leaves no draft. Store the draft with the existing `DraftStore` (one fixed id for the quick drawer, under `noBackupFilesDir`), not in settings.
+- **Keyboard waits for the drawer:** when the drawer opens, focus the text box and show the keyboard only once the sheet has finished opening (its state settled at expanded/partially expanded), so the keyboard never covers the box mid-animation.
+- **Entry-count dots:** a day's entry dots (Home's week strip and Calendar's grid, shared `MAX_PIPS` in `ui/home/WeekStrip.kt`): 1 entry → •, 2 → ••, 3 or more → ••+ (the row never gets wider than three dots). TalkBack text keeps stating the count.
+- Tests: leaving with text keeps it and reopening restores it; Clear empties and deletes; Save/More delete the draft; empty text leaves none; keyboard shown only after the sheet settles; 1/2/3/5 entries draw •/••/••+/••+.
+- Commit `feat: quick entry keeps a draft, waits for the drawer before the keyboard, and shows ••+ for busy days`.
 
 ---
 
