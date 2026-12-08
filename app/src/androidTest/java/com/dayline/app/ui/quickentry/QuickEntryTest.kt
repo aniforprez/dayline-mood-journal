@@ -7,7 +7,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +23,7 @@ import com.dayline.app.shortcut.DeepLinks
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -48,20 +48,28 @@ class QuickEntryTest {
             services.database.clearAllTables()
             services.settingsStore.setOnboardingDone(true)
         }
-        scenario = ActivityScenario.launch(DeepLinks.quickEntryIntent(context))
+        services.draftStore.delete(QUICK_ENTRY_DRAFT_ID)
     }
 
     @After
     fun cleanUp() {
         scenario?.close()
+        services.draftStore.delete(QUICK_ENTRY_DRAFT_ID)
         runBlocking { services.database.clearAllTables() }
     }
+
+    private fun draft() = services.draftStore.read(QUICK_ENTRY_DRAFT_ID)
 
     private fun entries() = runBlocking { services.repository.allEntriesOnce() }
 
     private fun field() = rule.onNodeWithTag("entryText")
 
-    private fun awaitSheet() = rule.waitUntil(TIMEOUT_MILLIS) { editorTextShown() }
+    /** Launches the drawer (closing any earlier one) and waits for its text box. */
+    private fun open() {
+        scenario?.close()
+        scenario = ActivityScenario.launch(DeepLinks.quickEntryIntent(context))
+        rule.waitUntil(TIMEOUT_MILLIS) { editorTextShown() }
+    }
 
     private fun closed() = checkNotNull(scenario).state == Lifecycle.State.DESTROYED
 
@@ -77,7 +85,7 @@ class QuickEntryTest {
     /** A system Back to the window that has focus (the sheet's); the first Back of a raised keyboard is its own. */
     private fun systemBack() {
         repeat(BACKS_TO_DISMISS) {
-            if (!closed() && !discardAsked()) {
+            if (!closed()) {
                 InstrumentationRegistry
                     .getInstrumentation()
                     .uiAutomation
@@ -88,21 +96,9 @@ class QuickEntryTest {
         }
     }
 
-    /** False too while there is no compose hierarchy at all, as when the activity has just finished. */
-    private fun discardAsked() =
-        runCatching {
-            rule
-                .onAllNodesWithText(
-                    "Discard these changes?",
-                ).fetchSemanticsNodes()
-                .isNotEmpty()
-        }.getOrDefault(false)
-
-    private fun awaitDiscardQuestion() = rule.waitUntil(TIMEOUT_MILLIS) { discardAsked() }
-
     @Test
     fun theSheetOpensWithTheTextFieldFocusedAndTheKeyboardUp() {
-        awaitSheet()
+        open()
         rule.waitUntil(TIMEOUT_MILLIS) { keyboardShown() }
         field().assertIsFocused()
         rule.onNodeWithText("What's going on?").assertExists()
@@ -112,7 +108,7 @@ class QuickEntryTest {
 
     @Test
     fun saveIsDisabledWhileTheTextIsBlank() {
-        awaitSheet()
+        open()
         rule.onNodeWithText("Save").assertIsNotEnabled()
         field().performTextInput("   ")
         rule.onNodeWithText("Save").assertIsNotEnabled()
@@ -122,7 +118,7 @@ class QuickEntryTest {
 
     @Test
     fun saveWritesOneEntryForNowWithNoMoodAndFinishes() {
-        awaitSheet()
+        open()
         field().performTextInput("a quick note")
         rule.onNodeWithText("Save").performClick()
         rule.waitUntil(TIMEOUT_MILLIS) { closed() }
@@ -133,40 +129,58 @@ class QuickEntryTest {
     }
 
     @Test
-    fun dismissingWithTextAsksAndKeepEditingKeepsTheText() {
-        awaitSheet()
+    fun leavingWithTextKeepsItAsADraftAndReopeningShowsItWithClear() {
+        open()
+        rule.onNodeWithText("Clear").assertDoesNotExist()
         field().performTextInput("not yet")
         systemBack()
-        awaitDiscardQuestion()
-        rule.onNodeWithText("Keep editing").performClick()
-        rule.waitUntil(TIMEOUT_MILLIS) { !discardAsked() }
+        rule.waitUntil(TIMEOUT_MILLIS) { closed() }
+        assertEquals("not yet", draft())
+        assertTrue(entries().isEmpty())
+        open()
         field().assertTextContains("not yet")
-        assertTrue(!closed())
-        assertTrue(entries().isEmpty())
+        rule.onNodeWithText("Clear").assertExists()
     }
 
     @Test
-    fun dismissingWithTextAndChoosingDiscardFinishesWritingNothing() {
-        awaitSheet()
-        field().performTextInput("let it go")
+    fun clearEmptiesTheTextAndDeletesTheDraft() {
+        services.draftStore.write(QUICK_ENTRY_DRAFT_ID, "old words")
+        open()
+        rule.onNodeWithText("Clear").performClick()
+        rule.onNodeWithText("old words").assertDoesNotExist()
+        rule.onNodeWithText("Clear").assertDoesNotExist()
+        assertNull(draft())
         systemBack()
-        awaitDiscardQuestion()
-        rule.onNodeWithText("Discard").performClick()
         rule.waitUntil(TIMEOUT_MILLIS) { closed() }
-        assertTrue(entries().isEmpty())
+        assertNull(draft())
     }
 
     @Test
-    fun dismissingWhenEmptyFinishesAtOnce() {
-        awaitSheet()
+    fun saveAndMoreDeleteTheDraft() {
+        services.draftStore.write(QUICK_ENTRY_DRAFT_ID, "saved words")
+        open()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(TIMEOUT_MILLIS) { closed() }
+        assertNull(draft())
+        services.draftStore.write(QUICK_ENTRY_DRAFT_ID, "moved words")
+        open()
+        rule.onNodeWithText("More").performClick()
+        rule.waitUntil(TIMEOUT_MILLIS) { closed() }
+        assertNull(draft())
+    }
+
+    @Test
+    fun dismissingWhenEmptyFinishesAtOnceLeavingNoDraft() {
+        open()
         systemBack()
         rule.waitUntil(TIMEOUT_MILLIS) { closed() }
         assertTrue(entries().isEmpty())
+        assertNull(draft())
     }
 
     @Test
     fun moreOpensTheEditorInTheAppWithTheTextAndClosesTheDrawer() {
-        awaitSheet()
+        open()
         field().performTextInput("carry me over")
         val monitor =
             InstrumentationRegistry

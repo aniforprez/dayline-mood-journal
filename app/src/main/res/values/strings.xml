@@ -247,6 +247,7 @@
   <string name="day_mood_drawer_use_checkins">Use check-ins</string>
   <string name="strip_set_day_mood">Set day mood</string>
   <string name="strip_future_day_mood">You can\'t set a mood for a future day.</string>
+  <string name="quick_entry_clear">Clear</string>
   <string name="quick_entry_more">More</string>
   <string name="quick_entry_saved">Saved</string>
   <string name="shortcut_new_entry_short">New entry</string>

@@ -18,10 +18,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -30,10 +30,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dayline.app.R
-import com.dayline.app.ui.editor.DiscardDialog
 import com.dayline.app.ui.editor.EntryTextField
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 private val QuickTextMinHeight = 120.dp
 private val QuickTextMaxHeight = 220.dp
@@ -41,31 +42,24 @@ private val MinTouchTarget = 48.dp
 
 /**
  * The quick-entry drawer: the journal text box, focused with the keyboard up, a Save button that waits for some
- * text and a quiet More. [onSave] and [onMore] get the typed text; [onDismiss] ends the drawer. Dismissing (a drag
- * down, the scrim, Back) with text first asks whether to discard it; with none it just closes.
+ * text and a quiet More. It starts with [initialText], the saved draft; [onSave] and [onMore] get the typed text;
+ * [onDismiss] ends the drawer. Leaving it (a drag down, the scrim, Back, another app) keeps the text: [onDraft]
+ * gets it when the screen stops, and "" when Clear empties the box.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickEntryDrawer(
+    initialText: String,
     onSave: (String) -> Unit,
     onMore: (String) -> Unit,
+    onDraft: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
-    var askDiscard by rememberSaveable { mutableStateOf(false) }
-    val hasText by rememberUpdatedState(text.isNotBlank())
-    val scope = rememberCoroutineScope()
-    val sheetState =
-        rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = {
-                // A way of hiding the sheet with text typed asks first; the sheet stays where it is.
-                val allowed = it != SheetValue.Hidden || !hasText
-                if (!allowed) askDiscard = true
-                allowed
-            },
-        )
+    var text by rememberSaveable { mutableStateOf(initialText) }
+    val currentOnDraft by rememberUpdatedState(onDraft)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { currentOnDraft(text) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier, sheetState = sheetState) {
         Column(
             Modifier.testTag("quickEntrySheet").padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -74,6 +68,8 @@ fun QuickEntryDrawer(
             val focus = remember { FocusRequester() }
             val keyboard = LocalSoftwareKeyboardController.current
             LaunchedEffect(Unit) {
+                // The keyboard waits for the sheet to finish opening, so it never covers the box mid-animation.
+                snapshotFlow { sheetState.currentValue }.first { it == SheetValue.Expanded }
                 focus.requestFocus()
                 keyboard?.show()
             }
@@ -89,6 +85,17 @@ fun QuickEntryDrawer(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (text.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            text = ""
+                            onDraft("")
+                        },
+                        modifier = Modifier.heightIn(min = MinTouchTarget),
+                    ) {
+                        Text(stringResource(R.string.quick_entry_clear))
+                    }
+                }
                 TextButton(onClick = { onMore(text) }, modifier = Modifier.heightIn(min = MinTouchTarget)) {
                     Text(stringResource(R.string.quick_entry_more))
                 }
@@ -101,18 +108,5 @@ fun QuickEntryDrawer(
                 }
             }
         }
-    }
-    if (askDiscard) {
-        DiscardDialog(
-            onKeepEditing = { askDiscard = false },
-            onDiscard = {
-                askDiscard = false
-                text = ""
-                scope.launch {
-                    sheetState.hide()
-                    onDismiss()
-                }
-            },
-        )
     }
 }

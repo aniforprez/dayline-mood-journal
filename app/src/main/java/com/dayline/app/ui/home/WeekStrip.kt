@@ -33,6 +33,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -64,7 +67,6 @@ import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import kotlin.math.ceil
 
-internal const val MAX_PIPS = 3
 private const val FAINT_ALPHA = 0.4f
 private val MinTouchTarget = 48.dp
 private val HighlightInset = Spacing.Xs
@@ -134,7 +136,7 @@ fun WeekStrip(
                 DayCell(
                     weekday = day.date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale),
                     moodLevel = moodLevel?.level,
-                    pips = day.entryCount.coerceAtMost(MAX_PIPS),
+                    pips = day.entryCount,
                     isToday = isToday,
                     moodTint = if (isSelected) moodLevel?.let { palette.of(it.level).soft } else null,
                     description =
@@ -304,8 +306,9 @@ private fun DayCellContent(
 }
 
 /**
- * One pip per entry (the caller caps the count). With none, a single faint pip, or, when [faintWhenEmpty] is
- * false, an empty space of the same height so rows still line up. Shared with Calendar.
+ * One pip for one entry, two for two, two and a "+" for three or more, so the row is never wider than three pips.
+ * With none, a single faint pip, or, when [faintWhenEmpty] is false, an empty space of the same height so rows
+ * still line up. Shared with Calendar.
  */
 @Composable
 internal fun Pips(
@@ -315,15 +318,25 @@ internal fun Pips(
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(Spacing.Xs),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.clearAndSetSemantics {},
     ) {
         if (count == 0 && !faintWhenEmpty) Spacer(Modifier.size(6.dp))
-        repeat(if (faintWhenEmpty) count.coerceAtLeast(1) else count) {
+        repeat(if (faintWhenEmpty) count.coerceIn(1, 2) else count.coerceAtMost(2)) {
             Box(
                 Modifier
                     .testTag("pip")
                     .size(6.dp)
                     .background(if (count == 0) color.copy(alpha = FAINT_ALPHA) else color, CircleShape),
+            )
+        }
+        if (count > 2) {
+            Box(
+                Modifier.testTag("pipPlus").size(6.dp).drawBehind {
+                    val bar = 1.5.dp.toPx()
+                    drawRect(color, Offset(0f, (size.height - bar) / 2), Size(size.width, bar))
+                    drawRect(color, Offset((size.width - bar) / 2, 0f), Size(bar, size.height))
+                },
             )
         }
     }

@@ -325,12 +325,12 @@ class HomeScreenTest {
         assertEquals(4f, (highlight.left - cell.left).value, 0.5f)
         assertEquals(4f, (cell.right - highlight.right).value, 0.5f)
         assertTrue(strip.right - highlight.right >= 3.5.dp)
-        // Three pips still fit inside it.
+        // Two pips and the plus still fit inside it.
         val pips = rule.onAllNodes(hasTestTag("pip"), useUnmergedTree = true)
-        repeat(3) {
-            val pip = pips[18 + it].getUnclippedBoundsInRoot()
-            assertTrue(pip.left >= highlight.left && pip.right <= highlight.right)
-        }
+        val bounds =
+            listOf(pips[12], pips[13], rule.onAllNodes(hasTestTag("pipPlus"), useUnmergedTree = true)[6])
+                .map { it.getUnclippedBoundsInRoot() }
+        bounds.forEach { assertTrue(it.left >= highlight.left && it.right <= highlight.right) }
     }
 
     @Test
@@ -434,11 +434,12 @@ class HomeScreenTest {
     }
 
     @Test
-    fun pipsArePerEntryCappedAtThreeWithAFaintOneForEmptyDays() {
+    fun pipsAreOneTwoThenTwoWithAPlusForThreeOrMoreAndAFaintOneForEmptyDays() {
         show(ui(week = week(counts = listOf(0, 1, 2, 3, 4, 5, 10))))
         rule
             .onAllNodes(hasTestTag("pip"), useUnmergedTree = true)
-            .assertCountEquals(1 + 1 + 2 + 3 + 3 + 3 + 3)
+            .assertCountEquals(1 + 1 + 2 + 2 + 2 + 2 + 2)
+        rule.onAllNodes(hasTestTag("pipPlus"), useUnmergedTree = true).assertCountEquals(4)
     }
 
     @Test

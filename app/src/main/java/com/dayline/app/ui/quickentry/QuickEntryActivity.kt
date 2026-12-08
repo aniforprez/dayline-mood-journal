@@ -22,6 +22,8 @@ import com.dayline.app.ui.theme.DaylineTheme
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
+internal const val QUICK_ENTRY_DRAFT_ID = "quick-entry"
+
 /**
  * A bottom-sheet drawer over whatever is on screen, for a line or two of journal: Save writes one entry for now and
  * closes, More carries the text into the app's editor. It never brings the app forward by itself; it runs in its own
@@ -44,6 +46,7 @@ class QuickEntryActivity : FragmentActivity() {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
         }
         val settingsFlow = services.settingsStore.settings()
+        val draft = services.draftStore.read(QUICK_ENTRY_DRAFT_ID).orEmpty()
         setContent {
             val settings: AppSettings? by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
             val gate = lock.gate
@@ -52,7 +55,14 @@ class QuickEntryActivity : FragmentActivity() {
                     when {
                         gate == null -> Unit
                         gate.locked && behindLock -> LockScreen(onUnlock = { lock.unlock(this) })
-                        else -> QuickEntryDrawer(onSave = ::save, onMore = ::more, onDismiss = ::finish)
+                        else ->
+                            QuickEntryDrawer(
+                                initialText = draft,
+                                onSave = ::save,
+                                onMore = ::more,
+                                onDraft = ::keepDraft,
+                                onDismiss = ::finish,
+                            )
                     }
                 }
             }
@@ -64,6 +74,18 @@ class QuickEntryActivity : FragmentActivity() {
         lock.refresh()
     }
 
+    /** Keeps the text as the draft, or none for blank text. Not once Save or More has taken it. */
+    private fun keepDraft(text: String) {
+        if (saving) return
+        if (text.isBlank()) {
+            services.draftStore.delete(
+                QUICK_ENTRY_DRAFT_ID,
+            )
+        } else {
+            services.draftStore.write(QUICK_ENTRY_DRAFT_ID, text)
+        }
+    }
+
     private fun save(text: String) {
         val trimmed = text.trim()
         if (saving || trimmed.isEmpty()) return
@@ -72,6 +94,7 @@ class QuickEntryActivity : FragmentActivity() {
             // One reading, so an entry saved at midnight cannot get one day's date and the next day's time.
             val now = LocalDateTime.now(services.clock)
             services.repository.addEntry(now.toLocalDate(), now.toLocalTime(), trimmed)
+            services.draftStore.delete(QUICK_ENTRY_DRAFT_ID)
             Toast.makeText(applicationContext, R.string.quick_entry_saved, Toast.LENGTH_SHORT).show()
             finish()
         }
@@ -80,6 +103,7 @@ class QuickEntryActivity : FragmentActivity() {
     private fun more(text: String) {
         if (saving) return
         saving = true
+        services.draftStore.delete(QUICK_ENTRY_DRAFT_ID)
         startActivity(DeepLinks.newEntryIntent(this, text))
         finish()
     }

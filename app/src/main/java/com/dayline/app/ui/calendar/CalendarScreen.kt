@@ -65,7 +65,6 @@ import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
 import com.dayline.app.ui.day.TimelineActions
 import com.dayline.app.ui.day.TimelineColumn
-import com.dayline.app.ui.home.MAX_PIPS
 import com.dayline.app.ui.home.Pips
 import com.dayline.app.ui.home.TimeOfDayFormatter
 import com.dayline.app.ui.home.rememberTimeFormatter
@@ -541,7 +540,7 @@ private fun DayCell(
         // Pips only for entries: a day with none has an empty slot, not the strip's faint dot.
         val colors = MaterialTheme.colorScheme
         Pips(
-            count = day.entryCount.coerceAtMost(MAX_PIPS),
+            count = day.entryCount,
             color = if (isToday) colors.onPrimaryContainer else colors.primary,
             faintWhenEmpty = false,
         )
