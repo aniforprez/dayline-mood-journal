@@ -1,8 +1,6 @@
 package com.dayline.app.ui.calendar
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,6 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -31,9 +31,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +60,7 @@ import com.dayline.app.ui.common.Stat
 import com.dayline.app.ui.common.StatCards
 import com.dayline.app.ui.common.TwoPane
 import com.dayline.app.ui.common.rememberAnimationsEnabled
+import com.dayline.app.ui.common.restsOn
 import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
@@ -73,13 +74,13 @@ import com.dayline.app.ui.navigation.LocalAppLayout
 import com.dayline.app.ui.navigation.LocalBottomBarPadding
 import com.dayline.app.ui.navigation.tabBottomPadding
 import com.dayline.app.ui.theme.Spacing
+import kotlinx.coroutines.flow.filterNotNull
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
-import kotlin.math.sign
 
 /** Keeps a snackbar above the + button, which rises above the bar into the content. */
 private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
@@ -301,7 +302,7 @@ private fun CalendarList(
 private data class SelectedDay(
     val date: LocalDate,
     val items: List<DayItem>,
-    /** The days beside it, which a swipe shows beside the dragged day. */
+    /** The days beside it, which the pager shows beside the dragged day. */
     val neighbours: Map<LocalDate, List<DayItem>> = emptyMap(),
 )
 
@@ -323,10 +324,11 @@ private fun LazyListScope.monthItems(
 }
 
 /**
- * The selected day's heading and timeline as one block, which can be swiped to the next or the previous day (see
- * [rememberDaySwipe]). A change of one day slides; any other change (a far day tapped in the grid, Today, another
- * period, where the day appears or goes) fades like a page ([Motion.PAGE_MILLIS]) with the heading staying where it
- * is. With animations off it changes at once. The block is at least [minHeight] tall: the space left in the list's
+ * The selected day's heading and timeline as one block, which can be swiped to the next or the previous day (a
+ * [DayPager]). A change of one day slides; any other change (a far day tapped in the grid, Today, another period,
+ * where the day appears or goes) fades like a page ([Motion.PAGE_MILLIS]) with the heading staying where it is: a new
+ * pager for the new day replaces the old one, so no day between is passed through. With animations off it changes at
+ * once. The block is at least [minHeight] tall: the space left in the list's
  * viewport below the header, the stats and the grid (and the list's spacing and bottom padding). A short or empty day
  * then fills the screen exactly and the list cannot scroll; a long day scrolls to its last row and the bottom
  * padding, no further. Changing to a shorter day shortens the content, which the size transition eases while the
@@ -343,51 +345,93 @@ private fun SelectedDayBlock(
     modifier: Modifier = Modifier,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
-    val swipe = rememberDaySwipe(day?.date, today, actions.onShowDay)
-    val content = Modifier.graphicsLayer { translationX = swipe.translation() }
-    Box(modifier.testTag("selectedDayBlock").dayActions(day, today, actions.onShowDay).then(swipe.gestures)) {
+    val jumps = remember { Jumps() }
+    val shown = Shown(jumps.epochOf(day?.date), day)
+    val content: @Composable (Shown) -> Unit = { s ->
+        if (s.day == null) {
+            Spacer(Modifier.fillMaxWidth().height(minHeight))
+        } else {
+            DayPager(s.day, today, timeFormat, actions, minHeight)
+        }
+    }
+    Box(modifier.testTag("selectedDayBlock").dayActions(day, today, actions.onShowDay)) {
         if (!animationsEnabled()) {
-            SelectedDayContent(day, timeFormat, actions.timeline, minHeight, content)
+            content(shown)
         } else {
             AnimatedContent(
-                targetState = day,
-                modifier = content,
+                targetState = shown,
                 transitionSpec = {
-                    val step = daysBetween(initialState?.date, targetState?.date)
-                    if (step == 1L) {
-                        // The swipe or the day's slide moves it; nothing else changes.
-                        EnterTransition.None togetherWith ExitTransition.None using null
-                    } else {
-                        fadeIn(Motion.spec(Motion.PAGE_MILLIS)) togetherWith
-                            fadeOut(Motion.spec(Motion.PAGE_MILLIS)) using
-                            SizeTransform(clip = true) { _, _ -> Motion.spec(Motion.PAGE_MILLIS) }
-                    }
+                    fadeIn(Motion.spec(Motion.PAGE_MILLIS)) togetherWith
+                        fadeOut(Motion.spec(Motion.PAGE_MILLIS)) using
+                        SizeTransform(clip = true) { _, _ -> Motion.spec(Motion.PAGE_MILLIS) }
                 },
-                // A change to the same day's rows (a delete, an undo) stays in place; only another day changes.
-                contentKey = { it?.date },
+                // A one-day change or a change to the day's rows (a delete, an undo) stays in the same pager.
+                contentKey = { it.epoch },
                 label = "selectedDay",
-            ) { shown ->
-                // The day just replaced by its neighbour is not kept for the transition's last frame: with the slide
-                // over (offset 0) it would show in place for that frame, the flash of the old day.
-                val replaced = shown?.date != day?.date && daysBetween(shown?.date, day?.date) == 1L
-                if (!replaced) SelectedDayContent(shown, timeFormat, actions.timeline, minHeight)
-            }
+            ) { content(it) }
         }
-        // While it is dragged, the day it is heading for waits one width away on the side the day is moving from.
-        val besideDate = day?.date?.plusDays(swipe.neighbourStep().toLong())
-        val beside = besideDate?.let { day.neighbours[it] }
-        if (besideDate != null && beside != null) {
-            SelectedDayContent(
-                SelectedDay(besideDate, beside),
-                timeFormat,
-                actions.timeline,
-                minHeight,
-                Modifier.matchParentSize().graphicsLayer {
-                    val offset = swipe.translation()
-                    translationX = offset - sign(offset) * size.width
-                },
-            )
-        }
+    }
+}
+
+/** What the block shows: the [day] (null: none chosen), and which pager ([epoch]) it is in. */
+private data class Shown(
+    val epoch: Int,
+    val day: SelectedDay?,
+)
+
+/** Counts the changes that are not to the neighbouring day (and not none): each one is a fade to a new pager. */
+private class Jumps {
+    private var date: LocalDate? = null
+    private var epoch = 0
+
+    fun epochOf(next: LocalDate?): Int {
+        if (next != date && daysBetween(date, next) != 1L) epoch++
+        date = next
+        return epoch
+    }
+}
+
+/**
+ * The days up to today as pages, in date order (mirrored right-to-left; a page is its date's epoch day, so none lies
+ * after today): a drag slides the neighbouring day in beside the current one. Like Home's pager, the day the pager
+ * settles on is reported through [CalendarActions.onShowDay], and when the chosen [day] changes elsewhere (the
+ * grid, TalkBack, Today) the pager slides to it. Only the chosen day and its neighbours have rows; a page of a
+ * day whose rows are not known is blank, and is never on screen but beside the chosen day.
+ */
+@Composable
+private fun DayPager(
+    day: SelectedDay,
+    today: LocalDate,
+    timeFormat: TimeOfDayFormatter,
+    actions: CalendarActions,
+    minHeight: Dp,
+) {
+    val selectedPage = day.date.toEpochDay().toInt()
+    val pagerState = rememberPagerState(initialPage = selectedPage) { today.toEpochDay().toInt() + 1 }
+    val animationsEnabled = rememberAnimationsEnabled()
+    // After a change to the chosen day: already at rest on it, nothing; anywhere else, all the way to it.
+    LaunchedEffect(pagerState, selectedPage) {
+        if (pagerState.restsOn(selectedPage)) return@LaunchedEffect
+        if (animationsEnabled()) pagerState.animateScrollToPage(selectedPage) else pagerState.scrollToPage(selectedPage)
+    }
+    val current by rememberUpdatedState(selectedPage)
+    val show by rememberUpdatedState(actions.onShowDay)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage.takeIf { pagerState.restsOn(pagerState.currentPage) } }
+            .filterNotNull()
+            .collect { if (it != current) show(LocalDate.ofEpochDay(it.toLong())) }
+    }
+    // The rows last known of the days near the chosen one: the day just left stays shown while it slides away, until
+    // the neighbours are read again for the new day.
+    val known = remember { mutableMapOf<LocalDate, List<DayItem>>() }
+    known[day.date] = day.items
+    known.putAll(day.neighbours)
+    known.keys.retainAll { daysBetween(it, day.date) <= 2 }
+    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth(), key = { it }) { page ->
+        val date = LocalDate.ofEpochDay(page.toLong())
+        // Reads [day] so that the pages are composed again when the rows change.
+        val rows = if (date == day.date) day.items else known[date]
+        SelectedDayContent(rows?.let { SelectedDay(date, it) }, timeFormat, actions.timeline, minHeight)
     }
 }
 

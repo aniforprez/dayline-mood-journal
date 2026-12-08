@@ -345,7 +345,7 @@ class CalendarScreenTest {
     @Test
     fun theSelectedDaysTimelineShowsBelowTheGridWithNoNowNode() {
         show()
-        rule.onNodeWithTag("calendarList").performScrollToNode(hasText("Walked by the river"))
+        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
         rule.onNodeWithText("Walked by the river").assertIsDisplayed()
         rule.onAllNodesWithTag("nowNode").assertCountEquals(0)
         rule.onAllNodesWithTag("timelineEntry").assertCountEquals(1)
@@ -360,7 +360,7 @@ class CalendarScreenTest {
             )
         state = ui(items = items)
         show()
-        rule.onNodeWithTag("calendarList").performScrollToNode(hasTestTag("entryCard"))
+        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
         rule.onAllNodesWithTag("timelineCheckin").assertCountEquals(1)
         // The entry's linked mood shows no face on the Calendar.
         rule.onAllNodesWithTag("entryMood", useUnmergedTree = true).assertCountEquals(0)
@@ -395,7 +395,7 @@ class CalendarScreenTest {
     @Test
     fun tappingAnEntryInTheTimelineOpensIt() {
         show()
-        rule.onNodeWithTag("calendarList").performScrollToNode(hasText("Walked by the river"))
+        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
         rule.onNodeWithText("Walked by the river").performClick()
         assertEquals(listOf(1L), openedEntries)
     }
@@ -404,7 +404,7 @@ class CalendarScreenTest {
     fun aSelectedDayWithNothingSaysSo() {
         state = ui(selected = emptyDay, items = emptyList())
         show()
-        rule.onNodeWithTag("calendarList").performScrollToNode(hasTestTag("emptySelectedDay"))
+        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
         rule.onNodeWithTag("emptySelectedDay").assertIsDisplayed()
     }
 
@@ -466,7 +466,7 @@ class CalendarScreenTest {
     @Test
     fun longPressingATimelineEntryOffersDeleteAndItReachesTheCallback() {
         show()
-        rule.onNodeWithTag("calendarList").performScrollToNode(hasText("Walked by the river"))
+        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
         rule.onNodeWithText("Walked by the river").performTouchInput { longClick() }
         rule.onNodeWithText("Delete").performClick()
         assertEquals(listOf("e1"), deleted.map { it.key })
@@ -729,6 +729,8 @@ class CalendarScreenTest {
     }
 
     private companion object {
+        /** The day block's index in the list (a scroll to a node in it would scroll its pager instead). */
+        const val BLOCK_INDEX = 3
         const val FRAME_MILLIS = 16L
     }
 }

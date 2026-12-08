@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -81,6 +80,7 @@ import com.dayline.app.ui.common.PaneSplit
 import com.dayline.app.ui.common.rememberAnimationsEnabled
 import com.dayline.app.ui.common.rememberPaneSplit
 import com.dayline.app.ui.common.rememberWindowSpan
+import com.dayline.app.ui.common.restsOn
 import com.dayline.app.ui.common.sidePaneWidth
 import com.dayline.app.ui.day.DeletedItem
 import com.dayline.app.ui.day.DeletionSnackbars
@@ -102,7 +102,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import kotlin.math.abs
 
 private val ScreenPadding = Spacing.Md
 
@@ -645,13 +644,6 @@ private fun SidePane(
         content()
     }
 }
-
-/** Not scrolling, and showing exactly [page], not part of a neighbour. */
-private fun PagerState.restsOn(page: Int): Boolean =
-    !isScrollInProgress && currentPage == page && abs(currentPageOffsetFraction) < PAGE_AT_REST_FRACTION
-
-/** A page offset this small is a whole page: the snap ends on the page, give or take rounding. */
-private const val PAGE_AT_REST_FRACTION = 0.001f
 
 /**
  * The day's area, labelled with the selected day so TalkBack can stop on it and reach its "Previous day" and "Next
