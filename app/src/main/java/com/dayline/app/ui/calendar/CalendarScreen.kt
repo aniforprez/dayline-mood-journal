@@ -367,7 +367,10 @@ private fun SelectedDayBlock(
                 contentKey = { it?.date },
                 label = "selectedDay",
             ) { shown ->
-                SelectedDayContent(shown, timeFormat, actions.timeline, minHeight)
+                // The day just replaced by its neighbour is not kept for the transition's last frame: with the slide
+                // over (offset 0) it would show in place for that frame, the flash of the old day.
+                val replaced = shown?.date != day?.date && daysBetween(shown?.date, day?.date) == 1L
+                if (!replaced) SelectedDayContent(shown, timeFormat, actions.timeline, minHeight)
             }
         }
         // While it is dragged, the day it is heading for waits one width away on the side the day is moving from.
