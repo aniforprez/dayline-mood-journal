@@ -7,9 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -33,10 +35,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import com.dayline.app.data.db.EntryEntity
 import com.dayline.app.ui.common.Granularity
 import com.dayline.app.ui.common.LocalAnimationsEnabled
 import com.dayline.app.ui.common.Motion
 import com.dayline.app.ui.common.Periods
+import com.dayline.app.ui.day.DayItem
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
@@ -45,7 +49,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -69,6 +75,7 @@ class CalendarSwipeTest {
     private fun monthUi(
         selected: LocalDate?,
         month: YearMonth = YearMonth.of(2026, 11),
+        neighbours: Map<LocalDate, List<DayItem>> = emptyMap(),
     ): CalendarUi {
         val weeks =
             monthWeeks(month, DayOfWeek.MONDAY).map { week ->
@@ -81,7 +88,13 @@ class CalendarSwipeTest {
             daysWritten = 0,
             daysCounted = 23,
             entryCount = 0,
-            body = CalendarBody.Month(weeks, selected?.takeIf { YearMonth.from(it) == month }, emptyList()),
+            body =
+                CalendarBody.Month(
+                    weeks,
+                    selected?.takeIf { YearMonth.from(it) == month },
+                    emptyList(),
+                    neighbours,
+                ),
         )
     }
 
@@ -303,6 +316,121 @@ class CalendarSwipeTest {
         assertEquals(listOf(busyDay.plusDays(1)), shown)
         showBlockAtTop()
         heading(busyDay.plusDays(1)).assertIsDisplayed()
+    }
+
+    // The neighbouring day beside the dragged one.
+
+    private fun note(
+        date: LocalDate,
+        text: String,
+    ) = DayItem.EntryItem(
+        EntryEntity(date.toEpochDay(), date, LocalTime.of(9, 0), text, Instant.EPOCH, Instant.EPOCH),
+        null,
+    )
+
+    private fun neighbours(
+        of: LocalDate,
+        withNext: Boolean = true,
+    ): Map<LocalDate, List<DayItem>> =
+        buildMap {
+            put(of.minusDays(1), listOf(note(of.minusDays(1), "Before note")))
+            if (withNext) put(of.plusDays(1), listOf(note(of.plusDays(1), "After note")))
+        }
+
+    /** Presses the day section and drags it [dp] sideways (negative: left), slowly, short of a change; holds it. */
+    private fun holdDrag(dp: Float) {
+        showBlockAtTop()
+        rule.mainClock.autoAdvance = false
+        val px = with(rule.density) { dp.dp.toPx() }
+        block().performTouchInput {
+            down(center)
+            moveBy(Offset(px, 0f), delayMillis = 400)
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeByFrame()
+    }
+
+    private fun release() {
+        block().performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun draggingLeftShowsTheNextDayBesideTheDraggedOneAWidthAway() {
+        state = monthUi(busyDay, neighbours = neighbours(busyDay))
+        show()
+        holdDrag(-90f)
+        heading(busyDay.plusDays(1)).assertIsDisplayed()
+        rule.onNodeWithText("After note").assertIsDisplayed()
+        val gap = headingLeft(busyDay.plusDays(1)) - headingLeft(busyDay)
+        assertEquals("the next day is one width away", 360f, gap.value, 2f)
+        release()
+        assertTrue("a short drag changes no day: $shown", shown.isEmpty())
+    }
+
+    @Test
+    fun draggingRightShowsThePreviousDayBeforeTheDraggedOne() {
+        state = monthUi(busyDay, neighbours = neighbours(busyDay))
+        show()
+        holdDrag(90f)
+        rule.onNodeWithText("Before note").assertIsDisplayed()
+        val gap = headingLeft(busyDay) - headingLeft(busyDay.minusDays(1))
+        assertEquals(360f, gap.value, 2f)
+        release()
+    }
+
+    @Test
+    fun theLastOfTheMonthBeforeShowsBesideTheFirst() {
+        val first = LocalDate.of(2026, 11, 1)
+        state = monthUi(first, neighbours = neighbours(first))
+        show()
+        holdDrag(90f)
+        // Its heading is still mostly off screen at 90 dp, but it is there, and its entry shows.
+        heading(LocalDate.of(2026, 10, 31)).assertExists()
+        rule.onNodeWithText("Before note").assertIsDisplayed()
+        release()
+    }
+
+    @Test
+    fun rightToLeftMirrorsThePreview() {
+        layoutDirection = LayoutDirection.Rtl
+        state = monthUi(busyDay, neighbours = neighbours(busyDay))
+        show()
+        // Finger to the left is the previous day, which then waits on the right.
+        holdDrag(-90f)
+        rule.onNodeWithText("Before note").assertIsDisplayed()
+        assertTrue(headingLeft(busyDay.minusDays(1)) > headingLeft(busyDay) + 200.dp)
+        release()
+    }
+
+    @Test
+    fun noDayBesideTodayOnTheSideOfTomorrow() {
+        state = monthUi(today, neighbours = neighbours(today, withNext = false))
+        show()
+        holdDrag(-90f)
+        rule.onAllNodes(hasTestTag("selectedDate")).assertCountEquals(1)
+        release()
+    }
+
+    // TalkBack: previous and next day.
+
+    private fun dayActions() = block().fetchSemanticsNode().config[SemanticsActions.CustomActions]
+
+    @Test
+    fun theDayBlockOffersPreviousAndNextDayActionsThatMoveTheDay() {
+        show()
+        assertEquals(listOf("Previous day", "Next day"), dayActions().map { it.label })
+        rule.runOnUiThread { dayActions().first { it.label == "Next day" }.action() }
+        rule.runOnUiThread { dayActions().first { it.label == "Previous day" }.action() }
+        assertEquals(listOf(busyDay.plusDays(1), busyDay), shown)
+    }
+
+    @Test
+    fun theDayBlockOfTodayHasNoNextDayAction() {
+        state = monthUi(today)
+        show()
+        assertEquals(listOf("Previous day"), dayActions().map { it.label })
     }
 
     // The Today button.

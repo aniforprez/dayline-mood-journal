@@ -237,6 +237,39 @@ class CalendarViewModelTest {
             assertTrue(seen.drop(1).none { it.month == november && it.selected != today })
         }
 
+    private fun CalendarUi.neighbourKeys(date: LocalDate) =
+        (body as? CalendarBody.Month)?.neighbours?.get(date)?.map {
+            it.key
+        }
+
+    @Test
+    fun theDaysBesideTheSelectedOneAreLoadedAndNothingAfterToday() =
+        runBlocking {
+            repo.addEntry(today.minusDays(1), LocalTime.of(9, 0), "yesterday")
+            repo.addCheckin(today.minusDays(1), LocalTime.of(10, 0), 3)
+            val vm = viewModel()
+
+            val ui = vm.awaitState { it.neighbourKeys(today.minusDays(1))?.size == 2 }
+
+            assertEquals(listOf("e1", "c1"), ui.neighbourKeys(today.minusDays(1)))
+            assertNull(ui.neighbourKeys(today.plusDays(1)))
+        }
+
+    @Test
+    fun theNeighboursOfTheFirstOfAMonthIncludeTheLastOfTheMonthBefore() =
+        runBlocking {
+            val lastOfOctober = LocalDate.of(2026, 10, 31)
+            repo.addEntry(lastOfOctober, LocalTime.of(9, 0), "october")
+            repo.addEntry(LocalDate.of(2026, 11, 2), LocalTime.of(9, 0), "second")
+            val vm = viewModel()
+            vm.showDay(november.atDay(1))
+
+            val ui = vm.awaitState { it.selected == november.atDay(1) && it.neighbourKeys(lastOfOctober) != null }
+
+            assertEquals(listOf("e1"), ui.neighbourKeys(lastOfOctober))
+            assertEquals(listOf("e2"), ui.neighbourKeys(november.atDay(2)))
+        }
+
     @Test
     fun showingADayAfterTodayShowsTodayInstead() =
         runBlocking {

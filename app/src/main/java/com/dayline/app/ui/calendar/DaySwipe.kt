@@ -8,9 +8,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -40,11 +42,13 @@ private class ShownDate(
 
 /**
  * What the Calendar's day section needs to be swiped from day to day: [gestures] for the section, and [translation],
- * how far to move its content sideways (read where it is drawn, so a drag only redraws).
+ * how far to move its content sideways (read where it is drawn, so a drag only redraws). [neighbourStep] is -1 or 1
+ * while a drag (or the slide away after it) shows the day before or after beside the chosen one, else 0.
  */
 internal class DaySwipe(
     val gestures: Modifier,
     val translation: () -> Float,
+    val neighbourStep: () -> Int,
 )
 
 /**
@@ -72,14 +76,19 @@ internal fun rememberDaySwipe(
     // Which way the finger moves to reach the day after: towards the start side, which is left unless mirrored.
     val towardNext = if (rtl) 1f else -1f
 
+    val previewing = remember { mutableStateOf(false) }
+    val neighbourStep = remember { derivedStateOf { previewStep(previewing.value, offset.floatValue, towardNext) } }
+
     val shown = remember { ShownDate(date) }
     SideEffect {
         // Set before the frame is drawn, so the new day never shows in place for a frame before it slides in.
         val before = shown.date
         if (before != date) {
             shown.date = date
-            val slides = animationsEnabled() && before != null && date != null
+            // A day that was already beside the dragged one is in place; one from elsewhere slides in.
+            val slides = !previewing.value && animationsEnabled() && before != null && date != null
             offset.floatValue = if (slides) slideStart(before, date, towardNext, width) else 0f
+            previewing.value = false
         }
     }
     LaunchedEffect(date) { offset.glideTo(0f) }
@@ -88,6 +97,7 @@ internal fun rememberDaySwipe(
         rememberDraggableState { delta ->
             val range = dragRange(currentDate, currentToday, width, towardNext)
             offset.floatValue = (offset.floatValue + delta).coerceIn(range)
+            previewing.value = true
         }
     val flingPx = with(density) { FLING_DP_PER_SECOND.dp.toPx() }
     val gestures =
@@ -104,11 +114,24 @@ internal fun rememberDaySwipe(
                         show(day.plusDays(if (finger == towardNext) 1 else -1))
                     } else {
                         offset.glideTo(0f)
+                        previewing.value = false
                     }
                 },
             )
-    return DaySwipe(gestures) { offset.floatValue }
+    return DaySwipe(gestures, { offset.floatValue }, { neighbourStep.value })
 }
+
+/** The day the drag shows beside the chosen one: after it when the finger moves [towardNext], before it otherwise. */
+private fun previewStep(
+    dragging: Boolean,
+    offset: Float,
+    towardNext: Float,
+): Int =
+    when {
+        !dragging || offset == 0f -> 0
+        sign(offset) == towardNext -> 1
+        else -> -1
+    }
 
 /** How far the content may be dragged: a width either way, but not towards the day after [today] (or no day). */
 private fun dragRange(

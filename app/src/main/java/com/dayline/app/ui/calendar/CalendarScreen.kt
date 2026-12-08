@@ -41,6 +41,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -77,6 +80,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
+import kotlin.math.sign
 
 /** Keeps a snackbar above the + button, which rises above the bar into the content. */
 private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
@@ -298,6 +302,8 @@ private fun CalendarList(
 private data class SelectedDay(
     val date: LocalDate,
     val items: List<DayItem>,
+    /** The days beside it, which a swipe shows beside the dragged day. */
+    val neighbours: Map<LocalDate, List<DayItem>> = emptyMap(),
 )
 
 private fun LazyListScope.monthItems(
@@ -311,7 +317,7 @@ private fun LazyListScope.monthItems(
     item { CalendarGrid(body, state, actions, Modifier.onSizeChanged { onGridHeight(it.height) }) }
     if (state.loaded) {
         item(key = "selectedDay") {
-            val day = body.selected?.let { SelectedDay(it, body.items) }
+            val day = body.selected?.let { SelectedDay(it, body.items, body.neighbours) }
             SelectedDayBlock(day, state.today, timeFormat, actions, minBlockHeight)
         }
     }
@@ -340,31 +346,95 @@ private fun SelectedDayBlock(
     val animationsEnabled = rememberAnimationsEnabled()
     val swipe = rememberDaySwipe(day?.date, today, actions.onShowDay)
     val content = Modifier.graphicsLayer { translationX = swipe.translation() }
-    Box(modifier.testTag("selectedDayBlock").then(swipe.gestures)) {
+    Box(modifier.testTag("selectedDayBlock").dayActions(day, today, actions.onShowDay).then(swipe.gestures)) {
         if (!animationsEnabled()) {
             SelectedDayContent(day, timeFormat, actions.timeline, minHeight, content)
-            return@Box
+        } else {
+            AnimatedContent(
+                targetState = day,
+                modifier = content,
+                transitionSpec = {
+                    val step = daysBetween(initialState?.date, targetState?.date)
+                    if (step == 1L) {
+                        // The swipe or the day's slide moves it; nothing else changes.
+                        EnterTransition.None togetherWith ExitTransition.None using null
+                    } else {
+                        fadeIn(Motion.spec(Motion.PAGE_MILLIS)) togetherWith
+                            fadeOut(Motion.spec(Motion.PAGE_MILLIS)) using
+                            SizeTransform(clip = true) { _, _ -> Motion.spec(Motion.PAGE_MILLIS) }
+                    }
+                },
+                // A change to the same day's rows (a delete, an undo) stays in place; only another day changes.
+                contentKey = { it?.date },
+                label = "selectedDay",
+            ) { shown ->
+                SelectedDayContent(shown, timeFormat, actions.timeline, minHeight)
+            }
         }
-        AnimatedContent(
-            targetState = day,
-            modifier = content,
-            transitionSpec = {
-                val step = daysBetween(initialState?.date, targetState?.date)
-                if (step == 1L) {
-                    // The swipe or the day's slide moves it; nothing else changes.
-                    EnterTransition.None togetherWith ExitTransition.None using null
-                } else {
-                    fadeIn(Motion.spec(Motion.PAGE_MILLIS)) togetherWith
-                        fadeOut(Motion.spec(Motion.PAGE_MILLIS)) using
-                        SizeTransform(clip = true) { _, _ -> Motion.spec(Motion.PAGE_MILLIS) }
-                }
+        // While it is dragged, the day it is heading for waits one width away on the side the day is moving from.
+        val besideDate = day?.date?.plusDays(swipe.neighbourStep().toLong())
+        val beside = besideDate?.let { day.neighbours[it] }
+        if (besideDate != null && beside != null) {
+            SelectedDayContent(
+                SelectedDay(besideDate, beside),
+                timeFormat,
+                actions.timeline,
+                minHeight,
+                Modifier.matchParentSize().graphicsLayer {
+                    val offset = swipe.translation()
+                    translationX = offset - sign(offset) * size.width
+                },
+            )
+        }
+    }
+}
+
+/**
+ * TalkBack's way to the neighbouring days, like Home's: the block is labelled with its date (a region with actions
+ * but no label is never a focus stop), with "Previous day" and, unless it is today, "Next day".
+ */
+@Composable
+private fun Modifier.dayActions(
+    day: SelectedDay?,
+    today: LocalDate,
+    onShowDay: (LocalDate) -> Unit,
+): Modifier {
+    val previous = stringResource(R.string.home_previous_day)
+    val next = stringResource(R.string.home_next_day)
+    val locale = LocalConfiguration.current.locales[0]
+    val label =
+        stringResource(
+            R.string.home_day_timeline,
+            remember(day?.date, locale) {
+                day
+                    ?.date
+                    ?.let {
+                        DateTimeFormatter
+                            .ofLocalizedDate(
+                                FormatStyle.FULL,
+                            ).withLocale(locale)
+                            .format(it)
+                    }.orEmpty()
             },
-            // A change to the same day's rows (a delete, an undo) stays in place; only another day changes.
-            contentKey = { it?.date },
-            label = "selectedDay",
-        ) { shown ->
-            SelectedDayContent(shown, timeFormat, actions.timeline, minHeight)
-        }
+        )
+    if (day == null) return this
+    return semantics {
+        contentDescription = label
+        customActions =
+            listOfNotNull(
+                CustomAccessibilityAction(previous) {
+                    onShowDay(day.date.minusDays(1))
+                    true
+                },
+                if (day.date.isBefore(today)) {
+                    CustomAccessibilityAction(next) {
+                        onShowDay(day.date.plusDays(1))
+                        true
+                    }
+                } else {
+                    null
+                },
+            )
     }
 }
 
