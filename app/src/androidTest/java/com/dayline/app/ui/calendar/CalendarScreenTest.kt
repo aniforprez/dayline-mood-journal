@@ -730,7 +730,7 @@ class CalendarScreenTest {
 
     private companion object {
         /** The day block's index in the list (a scroll to a node in it would scroll its pager instead). */
-        const val BLOCK_INDEX = 3
+        const val BLOCK_INDEX = ITEMS_ABOVE_BLOCK
         const val FRAME_MILLIS = 16L
     }
 }

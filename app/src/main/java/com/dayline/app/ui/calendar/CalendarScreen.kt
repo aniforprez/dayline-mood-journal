@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.pager.HorizontalPager
@@ -28,6 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -86,7 +89,7 @@ import kotlin.math.abs
 private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
 
 /** The items before the selected day's block (header, stats, grid), each followed by one list spacing. */
-private const val ITEMS_ABOVE_BLOCK = 3
+internal const val ITEMS_ABOVE_BLOCK = 3
 
 /** What the Calendar screen can do. */
 class CalendarActions(
@@ -409,9 +412,14 @@ private fun DayPager(
     val selectedPage = day.date.toEpochDay().toInt()
     val pagerState = rememberPagerState(initialPage = selectedPage) { today.toEpochDay().toInt() + 1 }
     val animationsEnabled = rememberAnimationsEnabled()
-    // After a change to the chosen day: already at rest on it, nothing; anywhere else, all the way to it.
+    // The page the pager itself last reported as the chosen day: the change that comes back needs no scroll, and a
+    // second swipe already under way is not pulled back to it.
+    val reported = remember { mutableStateOf<Int?>(null) }
+    // After a change to the chosen day from elsewhere: at rest on it, nothing; else all the way to it.
     LaunchedEffect(pagerState, selectedPage) {
-        if (pagerState.restsOn(selectedPage)) return@LaunchedEffect
+        val fromPager = reported.value == selectedPage
+        reported.value = null
+        if (fromPager || pagerState.restsOn(selectedPage)) return@LaunchedEffect
         if (animationsEnabled()) pagerState.animateScrollToPage(selectedPage) else pagerState.scrollToPage(selectedPage)
     }
     val current by rememberUpdatedState(selectedPage)
@@ -419,19 +427,30 @@ private fun DayPager(
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage.takeIf { pagerState.restsOn(pagerState.currentPage) } }
             .filterNotNull()
-            .collect { if (it != current) show(LocalDate.ofEpochDay(it.toLong())) }
+            .collect {
+                if (it != current) {
+                    reported.value = it
+                    show(LocalDate.ofEpochDay(it.toLong()))
+                }
+            }
     }
-    // The rows last known of the days near the chosen one: the day just left stays shown while it slides away, until
-    // the neighbours are read again for the new day.
-    val known = remember { mutableMapOf<LocalDate, List<DayItem>>() }
-    known[day.date] = day.items
-    known.putAll(day.neighbours)
-    known.keys.retainAll { daysBetween(it, day.date) <= 2 }
-    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth(), key = { it }) { page ->
+    // The pager is as tall as the chosen day's page, not the tallest page on screen: a swipe between a long and a short
+    // day would move the list under the header and the grid. Each page is measured at its own height and clipped to it.
+    val heights = remember { mutableStateMapOf<Int, Int>() }
+    val pagerHeight = heights[selectedPage]?.let { with(LocalDensity.current) { Modifier.height(it.toDp()) } }
+    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().then(pagerHeight ?: Modifier), key = {
+        it
+    }) { page ->
         val date = LocalDate.ofEpochDay(page.toLong())
-        // Reads [day] so that the pages are composed again when the rows change.
-        val rows = if (date == day.date) day.items else known[date]
-        SelectedDayContent(rows?.let { SelectedDay(date, it) }, timeFormat, actions.timeline, minHeight)
+        // Reads [day] so the pages are composed again when the rows change; a day it does not hold is blank.
+        val rows = if (date == day.date) day.items else day.neighbours[date]
+        SelectedDayContent(
+            rows?.let { SelectedDay(date, it) },
+            timeFormat,
+            actions.timeline,
+            minHeight,
+            Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { heights[page] = it.height },
+        )
     }
 }
 

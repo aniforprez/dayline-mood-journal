@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -60,6 +61,8 @@ class CalendarSwipeGridTest {
             LocalDate.of(2026, 11, 10) to 1,
             LocalDate.of(2026, 11, 11) to 2,
             LocalDate.of(2026, 11, 12) to 1,
+            LocalDate.of(2026, 11, 14) to 1,
+            LONG_DAY to 14,
         )
     private val queryDelayMillis = AtomicLong(0)
     private lateinit var db: AppDatabase
@@ -218,6 +221,42 @@ class CalendarSwipeGridTest {
         }
     }
 
+    /**
+     * With the list scrolled a little, swiping between a long day and a short one: until the swipe has landed, the
+     * header, stats and grid do not move a pixel (the pager's height is not the tallest visible page's).
+     */
+    private fun assertGridStaysPutWhileSwiping(
+        from: LocalDate,
+        left: Boolean,
+    ) {
+        settleOn(from)
+        rule.onNodeWithTag("calendarList").performTouchInput { swipeUp(startY = centerY, endY = centerY - 150f) }
+        rule.waitForIdle()
+        val baseline = snapshot().tops
+        assertTrue("the list is scrolled: $baseline", baseline[2] != null)
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("selectedDayBlock").performTouchInput { if (left) swipeLeft() else swipeRight() }
+        val frames = mutableListOf<Frame>()
+        repeat(FRAMES) {
+            rule.mainClock.advanceTimeByFrame()
+            runBlocking { delay(FRAME_WAIT_MILLIS) }
+            rule.runOnIdle { }
+            frames += snapshot()
+        }
+        rule.mainClock.autoAdvance = true
+        val before = frames.filter { it.selected == listOf(from.toString()) }
+        assertTrue("some frames are before the swipe lands", before.isNotEmpty())
+        before.forEachIndexed { i, frame -> assertEquals("frame $i: the grid moved", baseline, frame.tops) }
+    }
+
+    @Test
+    fun swipingFromALongDayToAShortOneLeavesTheScrolledListWhereItIs() =
+        assertGridStaysPutWhileSwiping(LONG_DAY, left = false)
+
+    @Test
+    fun swipingFromAShortDayToALongOneLeavesTheScrolledListWhereItIs() =
+        assertGridStaysPutWhileSwiping(LONG_DAY.minusDays(1), left = true)
+
     @Test
     fun swipingBackOverTheStartOfTheMonthNeverBreaksTheGridHeaderOrStats() =
         assertNoFlicker(LocalDate.of(2026, 11, 1), left = false)
@@ -235,6 +274,8 @@ class CalendarSwipeGridTest {
         assertNoFlicker(LocalDate.of(2026, 11, 11), left = false)
 
     private companion object {
+        /** A day taller than the screen, beside a day of one entry. */
+        val LONG_DAY: LocalDate = LocalDate.of(2026, 11, 15)
         const val LOAD_TIMEOUT_MILLIS = 5_000L
         const val FRAMES = 90
         const val FRAME_WAIT_MILLIS = 5L

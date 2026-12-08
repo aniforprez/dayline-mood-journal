@@ -207,6 +207,8 @@ class CalendarSwipeTest {
         swipe(left = true)
         assertTrue("shown $shown", shown.isEmpty())
         heading(today).assertIsDisplayed()
+        // The pager has no page for tomorrow: nothing is composed beside today.
+        rule.onAllNodes(hasTestTag("selectedDate")).assertCountEquals(1)
     }
 
     @Test

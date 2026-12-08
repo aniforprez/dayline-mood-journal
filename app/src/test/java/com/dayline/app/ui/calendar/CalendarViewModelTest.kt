@@ -256,6 +256,27 @@ class CalendarViewModelTest {
         }
 
     @Test
+    fun aDayChangeWithinTheMonthIsOneStateWithBothNeighboursAlreadyThere() =
+        runBlocking {
+            listOf(9, 10, 11, 12).forEach { repo.addEntry(november.atDay(it), LocalTime.of(9, 0), "d$it") }
+            val vm = viewModel()
+            vm.showDay(november.atDay(10))
+            vm.awaitState { it.selected == november.atDay(10) && it.neighbourKeys(november.atDay(9)) != null }
+            val seen = java.util.concurrent.CopyOnWriteArrayList<CalendarUi>()
+            val job = scope.launch { vm.state.collect { seen += it } }
+            seen.clear() // The replayed current state.
+
+            vm.select(november.atDay(11))
+            vm.awaitState { it.selected == november.atDay(11) }
+            withContext(Dispatchers.Default) { kotlinx.coroutines.delay(500) }
+            job.cancel()
+
+            assertEquals(1, seen.size)
+            assertEquals(listOf("e2"), seen.single().neighbourKeys(november.atDay(10)))
+            assertEquals(listOf("e4"), seen.single().neighbourKeys(november.atDay(12)))
+        }
+
+    @Test
     fun theNeighboursOfTheFirstOfAMonthIncludeTheLastOfTheMonthBefore() =
         runBlocking {
             val lastOfOctober = LocalDate.of(2026, 10, 31)

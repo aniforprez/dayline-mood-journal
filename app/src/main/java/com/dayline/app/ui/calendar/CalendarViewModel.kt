@@ -32,7 +32,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -134,29 +133,30 @@ class CalendarViewModel(
     /** Deletions from the timeline whose Undo is still on offer, oldest first. */
     val pendingDeletions: StateFlow<List<DeletedItem>> = deleter.pending
 
-    /** The rows of the day before and the day after the selected one, read apart from the period (it may end there). */
-    private class Beside(
-        val day: LocalDate,
+    /**
+     * The rows of the day before a Month and the day after it, which the period does not hold: the neighbours of its
+     * first and last day. Read once per period, so a day change inside the month restarts nothing.
+     */
+    private class Edges(
+        val period: Period,
         val entries: List<EntryEntity>,
         val checkins: List<MoodCheckinEntity>,
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val beside: Flow<Beside?> =
+    private val edges: Flow<Edges?> =
         // Only the Month body shows neighbours, so Week and Year do not run the queries.
-        combine(
-            selectedDay,
-            cursor.period.map { it.granularity == Granularity.MONTH }.distinctUntilChanged(),
-        ) { day, month ->
-            day.takeIf { month }
-        }.flatMapLatest { day ->
-            if (day == null) {
+        cursor.period.flatMapLatest { period ->
+            if (period.granularity != Granularity.MONTH) {
                 flowOf(null)
             } else {
-                val (before, after) = day.minusDays(1) to day.plusDays(1)
-                combine(repository.entriesBetween(before, after), repository.checkinsBetween(before, after)) { e, c ->
-                    Beside(day, e, c)
-                }
+                val (before, after) = period.start.minusDays(1) to period.end.plusDays(1)
+                combine(
+                    repository.entriesBetween(before, before),
+                    repository.entriesBetween(after, after),
+                    repository.checkinsBetween(before, before),
+                    repository.checkinsBetween(after, after),
+                ) { e1, e2, c1, c2 -> Edges(period, e1 + e2, c1 + c2) }
             }
         }
 
@@ -166,11 +166,11 @@ class CalendarViewModel(
             selectedDay,
             order,
             todayTicker(clock),
-            beside,
-        ) { data, selected, sorting, day, neighbours ->
+            edges,
+        ) { data, selected, sorting, day, edge ->
             // A day chosen in a period that is not loaded yet waits for it, not shown against the old period's data.
             val waiting = selected != null && selected !in data.period && selected in cursor.period.value
-            if (waiting) null else buildUi(data, selected, sorting, day).withNeighbours(neighbours, sorting)
+            if (waiting) null else buildUi(data, selected, sorting, day).withEdges(edge, sorting)
         }.filterNotNull().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyUi())
 
     /** One period back from the one last asked for, so quick taps never lose a step while data loads. */
@@ -220,7 +220,14 @@ class CalendarViewModel(
         val body =
             when (period.granularity) {
                 Granularity.WEEK -> weekBody(period, entriesByDate)
-                Granularity.MONTH -> monthBody(data, selected?.takeIf { it in period }, timelineOrder, entriesByDate)
+                Granularity.MONTH ->
+                    monthBody(
+                        data,
+                        selected?.takeIf { it in period },
+                        timelineOrder,
+                        entriesByDate,
+                        today,
+                    )
                 Granularity.YEAR ->
                     CalendarBody.Year(
                         yearRows(period.start.year, firstDayOfWeek, today),
@@ -238,21 +245,32 @@ class CalendarViewModel(
         )
     }
 
-    /** The Month's neighbouring days' timelines, for the swipe's preview: none after today. */
-    private fun CalendarUi.withNeighbours(
-        beside: Beside?,
+    /** The timeline of [date]: its entries and (if shown) check-ins out of the given lists. */
+    private fun timelineOf(
+        date: LocalDate,
+        entries: List<EntryEntity>,
+        checkins: List<MoodCheckinEntity>,
+        timelineOrder: TimelineOrder,
+    ): List<DayItem> =
+        TimelineBuilder.build(
+            entries.filter { it.date == date },
+            if (showCheckins) checkins.filter { it.date == date } else emptyList(),
+            timelineOrder,
+        )
+
+    /** Adds the neighbour of the Month's first or last day that lies in another month, once [edge] is read. */
+    private fun CalendarUi.withEdges(
+        edge: Edges?,
         timelineOrder: TimelineOrder,
     ): CalendarUi {
         val month = body as? CalendarBody.Month
-        if (month == null || beside == null || beside.day != month.selected) return this
-        val timelines =
-            listOf(beside.day.minusDays(1), beside.day.plusDays(1))
-                .filter { !it.isAfter(today) }
-                .associateWith { date ->
-                    val checkins = if (showCheckins) beside.checkins.filter { it.date == date } else emptyList()
-                    TimelineBuilder.build(beside.entries.filter { it.date == date }, checkins, timelineOrder)
-                }
-        return copy(body = month.copy(neighbours = timelines))
+        val selected = month?.selected
+        if (month == null || selected == null || edge?.period != period) return this
+        val outside =
+            listOf(selected.minusDays(1), selected.plusDays(1))
+                .filter { it !in period && !it.isAfter(today) }
+                .associateWith { timelineOf(it, edge.entries, edge.checkins, timelineOrder) }
+        return if (outside.isEmpty()) this else copy(body = month.copy(neighbours = month.neighbours + outside))
     }
 
     private fun weekBody(
@@ -274,6 +292,7 @@ class CalendarViewModel(
         selected: LocalDate?,
         timelineOrder: TimelineOrder,
         entriesByDate: Map<LocalDate, List<EntryEntity>>,
+        today: LocalDate,
     ): CalendarBody.Month {
         val month = YearMonth.from(data.period.start)
         val days =
@@ -281,17 +300,17 @@ class CalendarViewModel(
                 val date = month.atDay(day)
                 date to CalendarDay(date, entriesByDate[date].orEmpty().size)
             }
-        val items =
-            if (selected == null) {
-                emptyList()
-            } else {
-                val checkins = if (showCheckins) data.checkins.filter { it.date == selected } else emptyList()
-                TimelineBuilder.build(entriesByDate[selected].orEmpty(), checkins, timelineOrder)
-            }
+        val items = selected?.let { timelineOf(it, data.entries, data.checkins, timelineOrder) }.orEmpty()
+        // The days beside the selected one that the period holds, none after today (the others: see [withEdges]).
+        val neighbours =
+            listOfNotNull(selected?.minusDays(1), selected?.plusDays(1))
+                .filter { it in data.period && !it.isAfter(today) }
+                .associateWith { timelineOf(it, data.entries, data.checkins, timelineOrder) }
         return CalendarBody.Month(
             weeks = monthWeeks(month, firstDayOfWeek).map { week -> week.map { date -> days[date] } },
             selected = selected,
             items = items,
+            neighbours = neighbours,
         )
     }
 
