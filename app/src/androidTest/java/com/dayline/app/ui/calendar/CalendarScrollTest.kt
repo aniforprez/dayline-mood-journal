@@ -14,6 +14,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -178,10 +179,6 @@ class CalendarScrollTest {
     fun scrollingTheDayCollapsesTheGridFirstAndScrollingBackRestoresItBeforeTheDayEnds() {
         show()
         val top = gridTop()
-        rule.onNodeWithTag("calendarList").performTouchInput { swipeUp(startY = centerY, endY = centerY - 150f) }
-        rule.waitForIdle()
-        assertTrue("the grid slid up: ${gridTop()} < $top", gridTop() < top)
-        assertEquals("the day waits for the grid: ${dayScroll()}", 0f, dayScroll(), 0.5f)
         repeat(4) { rule.onNodeWithTag("calendarList").performTouchInput { swipeUp() } }
         rule.waitForIdle()
         assertTrue("the grid is away", gridIsOffTheTop())
@@ -190,5 +187,59 @@ class CalendarScrollTest {
         rule.waitForIdle()
         assertEquals("the day is at its top", 0f, dayScroll(), 0.5f)
         assertEquals("the grid is back", top, gridTop(), 0.5f)
+    }
+
+    @Test
+    fun aShortSlowDragOnTheDaySettlesBackAndAFlickCollapsesTheGridAllTheWay() {
+        show()
+        val top = gridTop()
+        rule.onNodeWithTag("calendarList").performTouchInput { swipeUp(startY = centerY, endY = centerY - 60f) }
+        rule.waitForIdle()
+        assertEquals("the grid settles back", top, gridTop(), 0.5f)
+        assertEquals("the day waited for the grid: ${dayScroll()}", 0f, dayScroll(), 0.5f)
+        rule.onNodeWithTag("calendarList").performTouchInput { swipeUp() }
+        rule.waitForIdle()
+        val gridHeight =
+            rule
+                .onNodeWithTag("calendarGrid")
+                .fetchSemanticsNode()
+                .size.height
+        assertTrue("the grid is all the way away: ${gridTop()}", gridTop() <= -gridHeight.toFloat() + 0.5f)
+    }
+
+    @Test
+    fun draggingTheGridCollapsesItAndDraggingTheDayDownBringsItBack() {
+        show()
+        val top = gridTop()
+        rule.onNodeWithTag("calendarGrid").performTouchInput { swipeUp() }
+        rule.waitForIdle()
+        assertTrue("the grid is away: ${gridTop()}", gridIsOffTheTop())
+        rule.onNodeWithTag("selectedDate").assertIsDisplayed()
+        repeat(4) { rule.onNodeWithTag("calendarList").performTouchInput { swipeDown() } }
+        rule.waitForIdle()
+        assertEquals("the grid is back", top, gridTop(), 0.5f)
+    }
+
+    @Test
+    fun onAShortScreenTheDayKeepsRoomAndDraggingTheTopPartRevealsMore() {
+        show(height = 300.dp)
+        // Header, stats and grid are taller than the screen; the day still has its heading in reach.
+        rule.onNodeWithTag("selectedDate").assertIsDisplayed()
+        val before =
+            rule
+                .onNodeWithTag("selectedDate")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        // A quick flick on the gap under the header (the top part's visible height is about 367 px), up to the edge.
+        rule.onRoot().performTouchInput { swipeUp(startY = 340f, endY = 0f) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("selectedDate").assertIsDisplayed()
+        val after =
+            rule
+                .onNodeWithTag("selectedDate")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        assertTrue("the day moved up as the top part went: $after < $before", after < before)
+        assertTrue("the day's heading is at the top of the screen: $after", after < 40f * rule.density.density)
     }
 }

@@ -2,9 +2,13 @@ package com.dayline.app.ui.calendar
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +45,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -50,6 +55,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -276,8 +283,9 @@ private fun CalendarList(
 
 /**
  * The Month: the grid (and in the one-pane layout, the header and the stats above it) over the selected day's pager.
- * Each day scrolls on its own; the top part slides away as the day scrolls up and comes back once the day is at its
- * top again ([TopCollapse]); a day swiped to starts at its top, with the top part as it was.
+ * Each day scrolls on its own; a day swiped to starts at its top. In the one-pane layout the top part slides away as
+ * the day scrolls up (or it is dragged up) and comes back once the day is at its top again ([TopCollapse]), staying
+ * as it was across a swipe to another day. In the two-pane layout the grid stays.
  */
 @Composable
 private fun MonthBody(
@@ -289,9 +297,24 @@ private fun MonthBody(
     modifier: Modifier = Modifier,
 ) {
     val collapse = remember { TopCollapse() }
-    Column(modifier.fillMaxSize().nestedScroll(collapse.connection)) {
+    val minDay = with(LocalDensity.current) { MinDayHeight.roundToPx() }
+    // Only the one-pane layout collapses; in the two-pane layout the grid stays and the day pager fills the rest.
+    val collapsible = if (wide) Modifier else Modifier.nestedScroll(collapse.connection)
+    val topModifier =
+        if (wide) {
+            Modifier
+        } else {
+            // A vertical drag on the top part itself collapses or expands it too, and it settles like a top bar.
+            Modifier
+                .draggable(
+                    rememberDraggableState { collapse.dragBy(it) },
+                    Orientation.Vertical,
+                    onDragStopped = { collapse.settle(it) },
+                ).collapsing(collapse, minDay)
+        }
+    Column(modifier.fillMaxSize().then(collapsible)) {
         Column(
-            Modifier.collapsing(collapse).padding(bottom = Spacing.Md),
+            topModifier.padding(bottom = Spacing.Md),
             verticalArrangement = Arrangement.spacedBy(Spacing.Md),
         ) {
             if (!wide) {
@@ -328,37 +351,72 @@ private class TopCollapse {
     /** How far it has slid up, from 0 to [height]. */
     var offset by mutableFloatStateOf(0f)
 
+    /** Moves the top part by a finger's [dy] (up is negative); returns how much of it was used. */
+    fun dragBy(dy: Float): Float {
+        val next = (offset - dy).coerceIn(0f, height.toFloat())
+        return (offset - next).also { offset = next }
+    }
+
+    /**
+     * Lets go at [velocity] (px/s, up is negative): slides to fully shown or fully away, the way a quick flick points
+     * or, with none, whichever is nearer (a top bar's settle).
+     */
+    suspend fun settle(velocity: Float = 0f) {
+        val away =
+            when {
+                velocity < -FLICK_SPEED -> true
+                velocity > FLICK_SPEED -> false
+                else -> offset > height / 2f
+            }
+        val target = if (away) height.toFloat() else 0f
+        animate(offset, target, animationSpec = Motion.spec(Motion.PAGE_MILLIS)) { value, _ -> offset = value }
+    }
+
     val connection =
         object : NestedScrollConnection {
             override fun onPreScroll(
                 available: Offset,
                 source: NestedScrollSource,
-            ): Offset {
-                if (available.y >= 0f) return Offset.Zero
-                val next = (offset - available.y).coerceAtMost(height.toFloat())
-                return Offset(0f, (offset - next).also { offset = next })
-            }
+            ): Offset = if (available.y < 0f) Offset(0f, dragBy(available.y)) else Offset.Zero
 
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource,
-            ): Offset {
-                if (available.y <= 0f) return Offset.Zero
-                val next = (offset - available.y).coerceAtLeast(0f)
-                return Offset(0f, (offset - next).also { offset = next })
+            ): Offset = if (available.y > 0f) Offset(0f, dragBy(available.y)) else Offset.Zero
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity {
+                settle(available.y)
+                return Velocity.Zero
             }
         }
 }
 
-/** Lays the content out at its full height, [TopCollapse.offset] of it slid up and clipped away. */
-private fun Modifier.collapsing(collapse: TopCollapse): Modifier =
+/**
+ * Lays the content out at its full height, [TopCollapse.offset] of it slid up and clipped away. It never takes the
+ * space the day needs: at most all but [minRest] pixels of the height it is given are shown, so a short screen or a
+ * large font still leaves the day some room (the rest of the top part is reached by sliding it).
+ */
+private fun Modifier.collapsing(
+    collapse: TopCollapse,
+    minRest: Int,
+): Modifier =
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
         collapse.height = placeable.height
         val slid = collapse.offset.coerceIn(0f, placeable.height.toFloat()).roundToInt()
-        layout(placeable.width, placeable.height - slid) { placeable.place(0, -slid) }
+        val shown = (placeable.height - slid).coerceAtMost((constraints.maxHeight - minRest).coerceAtLeast(0))
+        layout(placeable.width, shown) { placeable.place(0, -slid) }
     }.clipToBounds()
+
+/** A release faster than this (px/s) slides the top part the way it points, whatever its position. */
+private const val FLICK_SPEED = 800f
+
+/** The least the day area keeps below the top part, so its heading and a row are in reach. */
+private val MinDayHeight = 160.dp
 
 /**
  * The selected day's heading and timeline as one block, which can be swiped to the next or the previous day (a
@@ -366,8 +424,7 @@ private fun Modifier.collapsing(collapse: TopCollapse): Modifier =
  * where the day appears or goes) fades like a page ([Motion.PAGE_MILLIS]) with the heading staying where it is: a new
  * pager for the new day replaces the old one, so no day between is passed through. With animations off it changes at
  * once. The block fills the space below the top part; a long day scrolls to its last row and the bottom padding, no
- * further. [day] is null when no day of the shown period is
- * chosen: the block is then empty.
+ * further. [day] is null when no day of the shown period is chosen: the block is then empty.
  */
 @Composable
 private fun SelectedDayBlock(
