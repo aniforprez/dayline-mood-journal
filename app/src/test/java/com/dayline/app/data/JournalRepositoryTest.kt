@@ -207,14 +207,14 @@ class JournalRepositoryTest {
         }
 
     @Test
-    fun findEntryAndCheckinMatchExactly() =
+    fun getEntryAndCheckinReturnTheRowOrNull() =
         runTest {
             val id = repo.addEntry(day, LocalTime.of(9, 0), "a")
             val cid = repo.addCheckin(day, LocalTime.of(9, 0), 3)
-            assertEquals(id, db.entryDao().find(day, LocalTime.of(9, 0), "a")?.id)
-            assertNull(db.entryDao().find(day, LocalTime.of(9, 0), "b"))
-            assertEquals(cid, db.moodCheckinDao().find(day, LocalTime.of(9, 0), 3)?.id)
-            assertNull(db.moodCheckinDao().find(day, LocalTime.of(9, 0), 4))
+            assertEquals("a", db.entryDao().get(id)?.text)
+            assertNull(db.entryDao().get(id + 1))
+            assertEquals(3, db.moodCheckinDao().get(cid)?.level)
+            assertNull(db.moodCheckinDao().get(cid + 1))
         }
 
     @Test

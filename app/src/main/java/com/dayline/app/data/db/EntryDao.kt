@@ -9,7 +9,6 @@ import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
-import java.time.LocalTime
 
 @Suppress("TooManyFunctions") // One DAO per table; each function is one query.
 @Dao
@@ -25,9 +24,6 @@ interface EntryDao {
 
     @Query("SELECT * FROM entries WHERE date = :date ORDER BY time ASC, id ASC")
     fun forDate(date: LocalDate): Flow<List<EntryEntity>>
-
-    @Query("SELECT * FROM entries ORDER BY date DESC, time DESC, id DESC")
-    fun all(): Flow<List<EntryEntity>>
 
     /**
      * Runs a query built by `JournalRepository.search` (a variable number of LIKE clauses, all values bound as
@@ -50,11 +46,4 @@ interface EntryDao {
 
     @Query("SELECT COUNT(*) FROM entries")
     suspend fun count(): Int
-
-    @Query("SELECT * FROM entries WHERE date = :date AND time = :time AND text = :text LIMIT 1")
-    suspend fun find(
-        date: LocalDate,
-        time: LocalTime,
-        text: String,
-    ): EntryEntity?
 }

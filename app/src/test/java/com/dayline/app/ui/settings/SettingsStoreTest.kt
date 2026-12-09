@@ -143,11 +143,11 @@ class SettingsStoreTest {
         }
 
     @Test
-    fun theLockSettingIsAFlowOfItsOwn() =
+    fun theLockSettingIsStored() =
         runTest {
-            assertEquals(false, store.lockEnabled().first())
+            assertEquals(false, store.settings().first().lockEnabled)
             store.setLockEnabled(true)
-            assertEquals(true, store.lockEnabled().first())
+            assertEquals(true, store.settings().first().lockEnabled)
         }
 
     @Test

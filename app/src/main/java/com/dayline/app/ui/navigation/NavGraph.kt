@@ -1,6 +1,5 @@
 package com.dayline.app.ui.navigation
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -326,8 +325,6 @@ fun NavGraph(
                                 composable(Routes.SEARCH) { entry ->
                                     search({ close(entry) }, { open(entry, Routes.day(it)) })
                                 }
-                                // A placeholder; a later task replaces it.
-                                composable(Routes.LOCK) { EmptyScreen() }
                                 composable(Routes.ONBOARDING) { onboarding { navController.leaveOnboarding() } }
                             }
                         }
@@ -430,9 +427,4 @@ private fun NavHostController.follow(
         }
         DeepLinkRequest.Home -> openTab(Routes.HOME)
     }
-}
-
-@Composable
-private fun EmptyScreen() {
-    Box(Modifier.fillMaxSize())
 }

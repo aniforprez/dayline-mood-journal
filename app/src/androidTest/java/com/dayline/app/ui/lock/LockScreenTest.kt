@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.biometric.BiometricManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -148,7 +147,6 @@ class MainActivityLockTest {
     @Test
     fun withoutAScreenLockTheAppOpensAndExplainsTheLockIsInactive() {
         credential.secure = false
-        credential.result = BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
         givenLock(on = true)
         launch()
         rule.waitUntil(TIMEOUT_MILLIS) { shown("lockInactiveDialog") }
@@ -159,8 +157,7 @@ class MainActivityLockTest {
     }
 
     @Test
-    fun anOddCredentialResultOnAPhoneWithAScreenLockKeepsTheGateUpWithNoJournalText() {
-        credential.result = BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE
+    fun aPhoneWithAScreenLockKeepsTheGateUpWithNoJournalText() {
         runBlocking {
             services.database.clearAllTables()
             services.repository.addEntry(LocalDate.now(), LocalTime.of(0, 1), "not for strangers")

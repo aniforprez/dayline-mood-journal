@@ -98,9 +98,6 @@ class SettingsStore(
 
     suspend fun setReminderLastFired(isoDate: String) = write { it[REMINDER_LAST_FIRED] = isoDate }
 
-    /** Only the app lock's on/off, for what must hide journal data while the lock is on (the widgets). */
-    fun lockEnabled(): Flow<Boolean> = settings().map { it.lockEnabled }.distinctUntilChanged()
-
     suspend fun setLockEnabled(enabled: Boolean) = write { it[LOCK_ENABLED] = enabled }
 
     suspend fun setRelockAfter(value: RelockAfter) = write { it[RELOCK_AFTER] = value.name }

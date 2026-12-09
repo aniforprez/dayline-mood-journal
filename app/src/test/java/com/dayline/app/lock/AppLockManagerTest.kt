@@ -2,7 +2,6 @@ package com.dayline.app.lock
 
 import android.content.ActivityNotFoundException
 import android.content.Context
-import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -45,20 +44,14 @@ private class TestClock(
     }
 }
 
-/** A device credential that answers [result] and records each prompt, which the test completes by hand. */
+/** A device credential that records each prompt, which the test completes by hand. */
 private class FakeCredential(
-    var result: Int = BiometricManager.BIOMETRIC_SUCCESS,
     var secure: Boolean = true,
 ) : DeviceCredential {
     val prompted = mutableListOf<Int>()
     private var pending: (() -> Unit)? = null
 
     override fun isDeviceSecure(context: Context): Boolean = secure
-
-    override fun canAuthenticate(
-        context: Context,
-        authenticators: Int,
-    ): Int = result
 
     override fun authenticate(
         activity: FragmentActivity,
@@ -303,43 +296,13 @@ class AppLockManagerTest {
         val lock = manager()
         assertTrue(lock.canEnable(context))
         credential.secure = false
-        credential.result = BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
         assertFalse(lock.canEnable(context))
     }
 
     @Test
-    fun anOddBiometricStateDoesNotStopTheLockFromBeingTurnedOnWhenThePhoneHasAScreenLock() {
+    fun aColdStartOnAPhoneWithAScreenLockIsLockedAndNeverInactive() {
         val lock = manager()
-        oddResults.forEach {
-            credential.result = it
-            assertTrue("canEnable with $it", lock.canEnable(context))
-        }
+        assertTrue(lock.isLocked().value)
+        assertTrue(lock.canEnable(context))
     }
-
-    @Test
-    fun anOddBiometricStateKeepsAColdStartLocked() {
-        oddResults.forEach {
-            credential.result = it
-            val lock = manager()
-            assertTrue("locked with $it", lock.isLocked().value)
-            assertTrue("a phone with a screen lock is never inactive ($it)", lock.canEnable(context))
-        }
-    }
-
-    @Test
-    fun withNoScreenLockTheLockCannotBeEnabledWhateverTheBiometricsSay() {
-        credential.secure = false
-        val lock = manager()
-        listOf(BiometricManager.BIOMETRIC_SUCCESS, BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE).forEach {
-            credential.result = it
-            assertFalse(lock.canEnable(context))
-        }
-    }
-
-    private val oddResults =
-        listOf(
-            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE,
-            BiometricManager.BIOMETRIC_STATUS_UNKNOWN,
-            BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED,
-        )
 }

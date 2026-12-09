@@ -13,7 +13,6 @@ object Routes {
     const val SETTINGS = "settings"
     const val DAY = "day"
     const val SEARCH = "search"
-    const val LOCK = "lock"
     const val ONBOARDING = "onboarding"
 
     /** Name of the ISO-8601 date argument of [DAY_PATTERN]. */

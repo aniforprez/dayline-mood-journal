@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
-import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -29,12 +28,6 @@ import java.time.ZoneOffset
 
 /** The phone's own screen lock, which the app lock asks for; tests put a stand-in in its place. */
 interface DeviceCredential {
-    /** A `BiometricManager.BIOMETRIC_*` result: whether [authenticators] can be used on this phone now. */
-    fun canAuthenticate(
-        context: Context,
-        authenticators: Int,
-    ): Int
-
     /** Whether the phone has a screen lock at all, whatever state its biometrics are in. */
     fun isDeviceSecure(context: Context): Boolean
 
@@ -48,11 +41,6 @@ interface DeviceCredential {
 
 /** The system's biometric and screen-lock prompt. The app has no PIN of its own. */
 object SystemDeviceCredential : DeviceCredential {
-    override fun canAuthenticate(
-        context: Context,
-        authenticators: Int,
-    ): Int = BiometricManager.from(context).canAuthenticate(authenticators)
-
     override fun isDeviceSecure(context: Context): Boolean =
         context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
