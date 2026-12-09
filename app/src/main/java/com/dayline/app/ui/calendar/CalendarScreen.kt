@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -85,7 +86,11 @@ import com.dayline.app.ui.navigation.LocalAppLayout
 import com.dayline.app.ui.navigation.LocalBottomBarPadding
 import com.dayline.app.ui.navigation.tabBottomPadding
 import com.dayline.app.ui.theme.Spacing
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -299,6 +304,8 @@ private fun MonthBody(
     modifier: Modifier = Modifier,
 ) {
     val collapse = remember { TopCollapse() }
+    // Its debounced settle (after a scroll with no fling) is cancelled with the screen, with this scope.
+    collapse.scope = rememberCoroutineScope()
     val minDay = with(LocalDensity.current) { MinDayHeight.roundToPx() }
     // Only the one-pane layout collapses; in the two-pane layout the grid stays and the day pager fills the rest.
     val collapsible = if (wide) Modifier else Modifier.nestedScroll(collapse.connection)
@@ -423,23 +430,47 @@ internal class TopCollapse {
         }
     }
 
+    /** Where a debounced settle runs (set by the screen); without one nothing settles by itself. */
+    var scope: CoroutineScope? = null
+
+    private var quietSettle: Job? = null
+
+    /**
+     * A nested scroll's step. A mouse wheel, the keyboard or a screen reader's scroll action send steps and no fling,
+     * so nothing else would settle the top part: a moment after the last step that moved it, it settles. A fling's
+     * or a drag's own settle takes over (it bumps [owner]), as does a newer step.
+     */
+    private fun scrolledBy(dy: Float): Float {
+        val used = dragBy(dy)
+        if (used != 0f) {
+            quietSettle?.cancel()
+            quietSettle =
+                scope?.launch {
+                    delay(QUIET_SETTLE_MILLIS)
+                    settle()
+                }
+        }
+        return used
+    }
+
     val connection =
         object : NestedScrollConnection {
             override fun onPreScroll(
                 available: Offset,
                 source: NestedScrollSource,
-            ): Offset = if (available.y < 0f) Offset(0f, dragBy(available.y)) else Offset.Zero
+            ): Offset = if (available.y < 0f) Offset(0f, scrolledBy(available.y)) else Offset.Zero
 
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource,
-            ): Offset = if (available.y > 0f) Offset(0f, dragBy(available.y)) else Offset.Zero
+            ): Offset = if (available.y > 0f) Offset(0f, scrolledBy(available.y)) else Offset.Zero
 
             override suspend fun onPostFling(
                 consumed: Velocity,
                 available: Velocity,
             ): Velocity {
+                quietSettle?.cancel()
                 settle(available.y)
                 return Velocity.Zero
             }
@@ -495,6 +526,9 @@ internal fun CollapsingTopLayout(
         }
     }
 }
+
+/** How long after the last step of a scroll without a fling the top part settles. */
+private const val QUIET_SETTLE_MILLIS = 150L
 
 /** A release faster than this (px/s) slides the top part the way it points, whatever its position. */
 private const val FLICK_SPEED = 800f

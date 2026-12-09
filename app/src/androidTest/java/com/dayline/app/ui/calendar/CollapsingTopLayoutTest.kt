@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
@@ -49,6 +51,7 @@ class CollapsingTopLayoutTest {
     ) {
         rule.setContent {
             scope = rememberCoroutineScope()
+            collapse.scope = scope
             Box(Modifier.size(360.dp, 640.dp)) {
                 CollapsingTopLayout(
                     collapse = collapse,
@@ -152,7 +155,38 @@ class CollapsingTopLayoutTest {
         rule.onNodeWithTag("row11").assertIsDisplayed()
     }
 
+    @Test
+    fun aScrollThroughNestedScrollWithNoFlingSettlesByItselfAfterAMoment() {
+        show(rows = 12)
+        // A mouse wheel, the keyboard or a screen reader's scroll action: scroll events and no fling.
+        rule.runOnUiThread {
+            collapse.connection.onPreScroll(
+                Offset(0f, -(100 * density)),
+                NestedScrollSource.UserInput,
+            )
+        }
+        assertTrue(collapse.moving)
+        rule.waitUntil(SETTLE_WAIT_MILLIS) { !collapse.moving }
+        rule.waitForIdle()
+        val full = collapse.height.toFloat()
+        assertTrue("fully open or shut: ${collapse.offset} of $full", collapse.offset == 0f || collapse.offset == full)
+        val shown = if (collapse.offset == 0f) full else 0f
+        assertEquals((total - shown).toDouble(), dayHeight.toDouble(), 1.0)
+    }
+
+    @Test
+    fun afterADragAndItsSettleTheListStillScrollsToItsLastRow() {
+        show(rows = 12)
+        dragBy(-(40 * density))
+        rule.runOnUiThread { scope.launch { collapse.settle() } }
+        rule.waitForIdle()
+        assertFalse(collapse.moving)
+        rule.onNodeWithTag("list").performScrollToNode(hasTestTag("row11"))
+        rule.onNodeWithTag("row11").assertIsDisplayed()
+    }
+
     private companion object {
+        const val SETTLE_WAIT_MILLIS = 5_000L
         const val DRAG_FRAMES = 6
         val ROW_HEIGHT = 40.dp
     }
