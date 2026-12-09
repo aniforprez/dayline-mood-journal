@@ -33,6 +33,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Release code, debug-signed and profileable, installed beside the real app so profiling never touches its data.
+        create("profiling") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".profiling"
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
