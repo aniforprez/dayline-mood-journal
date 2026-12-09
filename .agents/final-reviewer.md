@@ -17,6 +17,6 @@ Focus on what per-task reviews can't see:
 - the plan's Review Focus items, end to end
 - leftover TODOs or placeholders
 - dead code
-- breaches of the `AGENTS.md` rules (settings only in `SettingsStore`, no Realm in the app, no network, all data on device)
+- breaches of the `AGENTS.md` rules (settings only in `SettingsStore`, no network, all data on device)
 
 Report findings as Critical, Important or Minor. Each gives file:line, the defect, and the concrete scenario where it fails. End with a one-line summary of the counts.
