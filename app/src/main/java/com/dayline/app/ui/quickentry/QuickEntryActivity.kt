@@ -45,6 +45,10 @@ class QuickEntryActivity : FragmentActivity() {
     private var draft by mutableStateOf<String?>(null)
     private var draftRead by mutableStateOf(false)
 
+    // Whether a draft was waiting when the drawer last started or stopped; only that decides if the reminder's drawer
+    // goes behind the gate, so what is typed in a drawer that is up never raises one.
+    private var draftWaiting by mutableStateOf(false)
+
     private val lock: LockViewModel by viewModels { LockViewModel.factory(applicationContext) }
 
     private val fromReminder: Boolean get() = intent.action == ReminderActions.ACTION_WRITE
@@ -61,6 +65,7 @@ class QuickEntryActivity : FragmentActivity() {
         // keeps [draft] in step, so a drawer that appears again after an unlock starts from the latest text.
         lifecycleScope.launch {
             draft = withContext(Dispatchers.IO) { services.draftStore.read(QUICK_ENTRY_DRAFT_ID) }
+            draftWaiting = draft != null
             draftRead = true
         }
         val settingsFlow = services.settingsStore.settings()
@@ -70,7 +75,7 @@ class QuickEntryActivity : FragmentActivity() {
             settings?.let {
                 DaylineTheme(themeMode = it.themeMode, colorTheme = it.colorTheme) {
                     // A saved draft is journal text, so the drawer holds it behind the gate even from the reminder.
-                    val behindLock = !fromReminder || draft != null
+                    val behindLock = !fromReminder || draftWaiting
                     when {
                         gate == null || !draftRead -> Unit
                         gate.locked && behindLock -> LockScreen(onUnlock = { lock.unlock(this) })
@@ -91,6 +96,13 @@ class QuickEntryActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         lock.refresh()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // The drawer has just kept its text as the draft: from now on it is something to hold behind the gate. Not
+        // while the drawer is up, or Clear's Undo and More would swap it for the gate under the user's finger.
+        draftWaiting = draft != null
     }
 
     /** Keeps the text as the draft, or none for blank text. Not once Save or More has taken it. */

@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -118,6 +120,23 @@ class DeepLinkThroughLockTest {
         assertFalse(shown("entryText"))
         credential.succeed()
         await { !shown("lockScreen") && shown("entryText") }
+    }
+
+    @Test
+    fun clearAndUndoInTheRemindersDrawerNeverSwapItForTheGate() {
+        givenLock(on = true)
+        launch(ReminderActions.writeIntent(context))
+        await { shown("entryText") }
+        rule.onNodeWithTag("entryText").performTextInput("abc")
+        rule.onNodeWithText("Clear").performClick()
+        await { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Undo").performClick()
+        await { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() }
+        // A draft now exists, but the drawer was opened without the gate and stays that way while it is resumed.
+        Thread.sleep(SETTLE_MILLIS)
+        assertFalse(shown("lockScreen"))
+        assertFalse(credential.prompted)
+        assertTrue(shown("entryText"))
     }
 
     @Test
@@ -259,5 +278,6 @@ class DeepLinkThroughLockTest {
 
     private companion object {
         const val TIMEOUT_MILLIS = 10_000L
+        const val SETTLE_MILLIS = 700L
     }
 }
