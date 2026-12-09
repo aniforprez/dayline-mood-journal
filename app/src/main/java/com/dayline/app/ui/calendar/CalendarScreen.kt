@@ -38,11 +38,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -300,19 +302,7 @@ private fun MonthBody(
     val minDay = with(LocalDensity.current) { MinDayHeight.roundToPx() }
     // Only the one-pane layout collapses; in the two-pane layout the grid stays and the day pager fills the rest.
     val collapsible = if (wide) Modifier else Modifier.nestedScroll(collapse.connection)
-    val topModifier =
-        if (wide) {
-            Modifier
-        } else {
-            // A vertical drag on the top part itself collapses or expands it too, and it settles like a top bar.
-            Modifier
-                .draggable(
-                    rememberDraggableState { collapse.dragBy(it) },
-                    Orientation.Vertical,
-                    onDragStopped = { collapse.settle(it) },
-                ).collapsing(collapse, minDay)
-        }
-    Column(modifier.fillMaxSize().then(collapsible)) {
+    val topPart: @Composable (Modifier) -> Unit = { topModifier ->
         Column(
             topModifier.padding(bottom = Spacing.Md),
             verticalArrangement = Arrangement.spacedBy(Spacing.Md),
@@ -323,10 +313,35 @@ private fun MonthBody(
             }
             CalendarGrid(body, state, actions)
         }
+    }
+    val dayArea: @Composable (Modifier) -> Unit = { dayModifier ->
         if (state.loaded) {
             val day = body.selected?.let { SelectedDay(it, body.items, body.neighbours) }
-            SelectedDayBlock(day, state.today, timeFormat, actions, Modifier.weight(1f))
+            SelectedDayBlock(day, state.today, timeFormat, actions, dayModifier)
         }
+    }
+    if (wide) {
+        Column(modifier.fillMaxSize()) {
+            topPart(Modifier)
+            dayArea(Modifier.weight(1f))
+        }
+    } else {
+        CollapsingTopLayout(
+            collapse,
+            minDay,
+            modifier = modifier.fillMaxSize().then(collapsible),
+            top = {
+                // A vertical drag on the top part itself collapses or expands it too, and it settles like a top bar.
+                topPart(
+                    Modifier.draggable(
+                        rememberDraggableState { collapse.dragBy(it) },
+                        Orientation.Vertical,
+                        onDragStopped = { collapse.settle(it) },
+                    ),
+                )
+            },
+            day = { dayArea(Modifier.fillMaxSize()) },
+        )
     }
 }
 
@@ -350,6 +365,15 @@ internal class TopCollapse {
 
     /** How far it has slid up, from 0 to [height]. */
     var offset by mutableFloatStateOf(0f)
+
+    /** The most of the top part that may show, so the day keeps its room; set when it is laid out. */
+    var maxShown = Int.MAX_VALUE
+
+    /** How many pixels of the top part have slid up. */
+    fun slid(): Int = offset.coerceIn(0f, height.toFloat()).roundToInt()
+
+    /** How many pixels of the top part show (its lower end is where the day starts). */
+    fun shown(): Int = (height - slid()).coerceAtMost(maxShown)
 
     /** Bumped by every drag and every settle, so a running settle can tell that something else has taken over. */
     private var owner = 0
@@ -411,21 +435,50 @@ internal class TopCollapse {
 }
 
 /**
- * Lays the content out at its full height, [TopCollapse.offset] of it slid up and clipped away. It never takes the
- * space the day needs: at most all but [minRest] pixels of the height it is given are shown, so a short screen or a
- * large font still leaves the day some room (the rest of the top part is reached by sliding it).
+ * The one-pane Month: the [top] part at its full height with [TopCollapse.offset] of it slid up and clipped away,
+ * and the [day] area under it. It never takes the space the day needs: at most all but [minRest] pixels are shown of
+ * the top part, so a short screen or a large font still leaves the day some room (the rest of the top part is
+ * reached by sliding it).
+ *
+ * The offset is read only when placing and drawing, never when measuring: the day is measured once at the full
+ * height (as when the top part is all the way away) and moved down by what the top part shows, its lower end below
+ * the window until the top part has slid away. A drag frame then only re-places and re-draws; it does not measure
+ * the day's text again.
  */
-private fun Modifier.collapsing(
+@Composable
+internal fun CollapsingTopLayout(
     collapse: TopCollapse,
     minRest: Int,
-): Modifier =
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
-        collapse.height = placeable.height
-        val slid = collapse.offset.coerceIn(0f, placeable.height.toFloat()).roundToInt()
-        val shown = (placeable.height - slid).coerceAtMost((constraints.maxHeight - minRest).coerceAtLeast(0))
-        layout(placeable.width, shown) { placeable.place(0, -slid) }
-    }.clipToBounds()
+    top: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    day: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            Box(
+                Modifier.drawWithContent {
+                    // Only what the top part shows: its lower part would otherwise draw over the day.
+                    val slid = collapse.slid()
+                    clipRect(top = slid.toFloat(), bottom = (slid + collapse.shown()).toFloat()) {
+                        this@drawWithContent.drawContent()
+                    }
+                },
+            ) { top() }
+            day()
+        },
+        modifier = modifier.clipToBounds(),
+    ) { measurables, constraints ->
+        val total = constraints.maxHeight
+        val topPlaceable = measurables[0].measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        collapse.height = topPlaceable.height
+        collapse.maxShown = (total - minRest).coerceAtLeast(0)
+        val dayPlaceable = measurables.getOrNull(1)?.measure(Constraints.fixed(constraints.maxWidth, total))
+        layout(constraints.maxWidth, total) {
+            topPlaceable.place(0, -collapse.slid())
+            dayPlaceable?.place(0, collapse.shown())
+        }
+    }
+}
 
 /** A release faster than this (px/s) slides the top part the way it points, whatever its position. */
 private const val FLICK_SPEED = 800f
