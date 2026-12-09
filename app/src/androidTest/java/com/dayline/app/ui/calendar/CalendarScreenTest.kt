@@ -36,10 +36,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -345,7 +345,7 @@ class CalendarScreenTest {
     @Test
     fun theSelectedDaysTimelineShowsBelowTheGridWithNoNowNode() {
         show()
-        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
+        collapseTop()
         rule.onNodeWithText("Walked by the river").assertIsDisplayed()
         rule.onAllNodesWithTag("nowNode").assertCountEquals(0)
         rule.onAllNodesWithTag("timelineEntry").assertCountEquals(1)
@@ -360,7 +360,7 @@ class CalendarScreenTest {
             )
         state = ui(items = items)
         show()
-        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
+        collapseTop()
         rule.onAllNodesWithTag("timelineCheckin").assertCountEquals(1)
         // The entry's linked mood shows no face on the Calendar.
         rule.onAllNodesWithTag("entryMood", useUnmergedTree = true).assertCountEquals(0)
@@ -395,7 +395,7 @@ class CalendarScreenTest {
     @Test
     fun tappingAnEntryInTheTimelineOpensIt() {
         show()
-        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
+        collapseTop()
         rule.onNodeWithText("Walked by the river").performClick()
         assertEquals(listOf(1L), openedEntries)
     }
@@ -404,7 +404,7 @@ class CalendarScreenTest {
     fun aSelectedDayWithNothingSaysSo() {
         state = ui(selected = emptyDay, items = emptyList())
         show()
-        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
+        collapseTop()
         rule.onNodeWithTag("emptySelectedDay").assertIsDisplayed()
     }
 
@@ -466,12 +466,15 @@ class CalendarScreenTest {
     @Test
     fun longPressingATimelineEntryOffersDeleteAndItReachesTheCallback() {
         show()
-        rule.onNodeWithTag("calendarList").performScrollToIndex(BLOCK_INDEX)
+        collapseTop()
         rule.onNodeWithText("Walked by the river").performTouchInput { longClick() }
         rule.onNodeWithText("Delete").performClick()
         assertEquals(listOf("e1"), deleted.map { it.key })
         assertTrue(openedEntries.isEmpty())
     }
+
+    /** Scrolls the day by touch, which slides the header, the stats and the grid away first. */
+    private fun collapseTop() = repeat(4) { rule.onNodeWithTag("calendarList").performTouchInput { swipeUp() } }
 
     private fun scrollToEnd() =
         rule.onNodeWithTag("calendarList").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
@@ -496,7 +499,7 @@ class CalendarScreenTest {
         state = ui(selected = from, items = emptyList())
         show()
         // The header, the stats and the grid come first, then the selected day's block.
-        rule.onNodeWithTag("calendarList").performScrollToIndex(3)
+        collapseTop()
         val before = headingLeft(from)
         rule.mainClock.autoAdvance = false
         state = ui(selected = to, items = emptyList())
@@ -577,7 +580,7 @@ class CalendarScreenTest {
         val both = listOf(entry(1, "First", LocalTime.of(8, 0)), entry(2, "Second", LocalTime.of(9, 0)))
         state = ui(items = both)
         show()
-        rule.onNodeWithTag("calendarList").performScrollToIndex(3)
+        collapseTop()
         val full = rule.onNodeWithText("Second").getUnclippedBoundsInRoot().height
         rule.mainClock.autoAdvance = false
         state = ui(items = both.take(1))
@@ -729,8 +732,6 @@ class CalendarScreenTest {
     }
 
     private companion object {
-        /** The day block's index in the list (a scroll to a node in it would scroll its pager instead). */
-        const val BLOCK_INDEX = ITEMS_ABOVE_BLOCK
         const val FRAME_MILLIS = 16L
     }
 }

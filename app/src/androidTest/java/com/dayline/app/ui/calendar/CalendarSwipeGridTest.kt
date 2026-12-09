@@ -38,6 +38,7 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
  * The real Calendar swiped to a day it has never shown, on a paused clock, frame by frame: the month grid (every
@@ -278,6 +279,47 @@ class CalendarSwipeGridTest {
                 .minBy { kotlin.math.abs(it.positionInRoot.x) }
                 .positionInRoot.y
         assertTrue("the short day's heading is on screen: $shown >= $listTop", shown >= listTop)
+    }
+
+    @Test
+    fun afterReadingFarDownALongDayTheNextDayStartsAtTheTopOfTheDayArea() {
+        settleOn(LONG_DAY)
+        repeat(3) { rule.onNodeWithTag("calendarList").performTouchInput { swipeUp() } }
+        rule.waitForIdle()
+        val readingTop =
+            rule
+                .onNodeWithTag("selectedDayBlock")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        rule.onNodeWithTag("selectedDayBlock").performTouchInput { swipeRight() }
+        rule.waitUntil(LOAD_TIMEOUT_MILLIS) { snapshot().selected == listOf(LONG_DAY.minusDays(1).toString()) }
+        rule.waitForIdle()
+        val blockTop =
+            rule
+                .onNodeWithTag("selectedDayBlock")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        assertEquals("the top part stays as collapsed as it was", readingTop, blockTop, 0.5f)
+        val heading =
+            rule
+                .onAllNodes(tagged("selectedDate"))
+                .fetchSemanticsNodes()
+                .minBy { kotlin.math.abs(it.positionInRoot.x) }
+        val headingTop = heading.positionInRoot.y
+        // The heading's own top padding is Spacing.Sm.
+        val slack = 12 * rule.density.density
+        assertTrue(
+            "the heading $headingTop is at the top of the day area $blockTop",
+            abs(headingTop - blockTop) < slack,
+        )
+        val scroll =
+            rule
+                .onAllNodes(tagged("calendarList"))
+                .fetchSemanticsNodes()
+                .minBy { kotlin.math.abs(it.positionInRoot.x) }
+                .config[SemanticsProperties.VerticalScrollAxisRange]
+                .value()
+        assertEquals("the new day is not scrolled", 0f, scroll, 0.5f)
     }
 
     @Test

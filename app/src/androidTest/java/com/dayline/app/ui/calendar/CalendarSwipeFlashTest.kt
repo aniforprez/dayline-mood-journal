@@ -9,10 +9,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -106,7 +106,7 @@ class CalendarSwipeFlashTest {
         rule.waitUntil(
             LOAD_TIMEOUT_MILLIS,
         ) { rule.onAllNodesWithTag("calendarList").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("calendarList").performScrollToIndex(3)
+        repeat(4) { rule.onNodeWithTag("calendarList").performTouchInput { swipeUp() } }
         rule.waitUntil(LOAD_TIMEOUT_MILLIS) { day in visibleDays() }
     }
 

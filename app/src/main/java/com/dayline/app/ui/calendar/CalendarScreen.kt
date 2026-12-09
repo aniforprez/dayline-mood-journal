@@ -7,18 +7,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
@@ -27,9 +23,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -37,10 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -49,8 +49,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -84,12 +83,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Keeps a snackbar above the + button, which rises above the bar into the content. */
 private val SnackbarGap = BottomBarMetrics.BUTTON_PROTRUSION + Spacing.Sm
-
-/** The items before the selected day's block (header, stats, grid), each followed by one list spacing. */
-internal const val ITEMS_ABOVE_BLOCK = 3
 
 /** What the Calendar screen can do. */
 class CalendarActions(
@@ -162,8 +159,9 @@ private fun rememberFactory(firstDay: DayOfWeek): ViewModelProvider.Factory {
 /**
  * Stateless Calendar, the journal view (no mood emoji or colour on it, except the neutral check-in rows of the
  * Month's timeline): the header (title, Week / Month / Year, the period with its arrows), days written and the
- * entry count, then the period's body. The whole screen is one scrolling list, so a large font or landscape never
- * clips anything. [firstDay] is the first weekday of the year view.
+ * entry count, then the period's body. Week and Year are one scrolling list; the Month's top part (header, stats,
+ * grid) slides away as its selected day scrolls, so a large font or landscape never clips anything.
+ * [firstDay] is the first weekday of the year view.
  */
 @Suppress("UnstableCollections") // The pending list holds a few items; the state's lists are small.
 @Composable
@@ -187,16 +185,10 @@ fun CalendarContent(
                     Spacer(Modifier.height(Spacing.Sm))
                     CalendarStats(state, stacked = true)
                 },
-                main = {
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        CalendarList(state, actions, timeFormat, firstDay, viewportHeight = maxHeight, wide = true)
-                    }
-                },
+                main = { CalendarList(state, actions, timeFormat, firstDay, wide = true) },
             )
         } else {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                CalendarList(state, actions, timeFormat, firstDay, viewportHeight = maxHeight, wide = false)
-            }
+            CalendarList(state, actions, timeFormat, firstDay, wide = false)
         }
         // Floats over the list, so a bar never changes the list's size or scroll; the gap starts at the bar's top.
         SnackbarHost(
@@ -248,8 +240,8 @@ private fun CalendarStats(
 }
 
 /**
- * The header, the stats and the period's body, as one scrolling list [viewportHeight] tall. In the [wide] layout the
- * header and the stats are in the side pane, and the list holds only the body.
+ * The period's body. Week and Year are one scrolling list (in the [wide] layout the header and the stats are in the
+ * side pane, and the list holds only the body); the Month is a [MonthBody].
  */
 @Composable
 private fun CalendarList(
@@ -257,46 +249,60 @@ private fun CalendarList(
     actions: CalendarActions,
     timeFormat: TimeOfDayFormatter,
     firstDay: DayOfWeek,
-    viewportHeight: Dp,
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    // The bottom padding clears the + button and the bar, which the content draws under.
-    val bottomPadding = tabBottomPadding(Spacing.Md)
-    // The measured heights of the items above the selected day's block; the last value stays while they scroll away.
-    var headerPx by remember { mutableIntStateOf(0) }
-    var statsPx by remember { mutableIntStateOf(0) }
-    var gridPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    val measured = gridPx > 0 && (wide || (headerPx > 0 && statsPx > 0))
-    val minBlockHeight =
-        if (measured) {
-            // In whole pixels, rounded the way the layout rounds each of them, so the content fits to the pixel.
-            with(density) {
-                val above = if (wide) 0 else headerPx + statsPx
-                val items = if (wide) 1 else ITEMS_ABOVE_BLOCK
-                val left =
-                    viewportHeight.roundToPx() - above - gridPx -
-                        Spacing.Md.roundToPx() * items - bottomPadding.roundToPx()
-                left.coerceAtLeast(0).toDp()
+    when (val body = state.body) {
+        is CalendarBody.Month -> MonthBody(body, state, actions, timeFormat, wide, modifier)
+        else ->
+            LazyColumn(
+                modifier = modifier.fillMaxSize().testTag("calendarList"),
+                // The bottom padding clears the + button and the bar, which the content draws under.
+                contentPadding = PaddingValues(bottom = tabBottomPadding(Spacing.Md)),
+                verticalArrangement = Arrangement.spacedBy(Spacing.Md),
+            ) {
+                if (!wide) {
+                    item { CalendarHeader(state, actions) }
+                    item { CalendarStats(state) }
+                }
+                when (body) {
+                    is CalendarBody.Week -> weekItems(body, state.today, actions)
+                    is CalendarBody.Year -> item { YearBody(body, state, firstDay, actions) }
+                    is CalendarBody.Month -> Unit
+                }
             }
-        } else {
-            0.dp
+    }
+}
+
+/**
+ * The Month: the grid (and in the one-pane layout, the header and the stats above it) over the selected day's pager.
+ * Each day scrolls on its own; the top part slides away as the day scrolls up and comes back once the day is at its
+ * top again ([TopCollapse]); a day swiped to starts at its top, with the top part as it was.
+ */
+@Composable
+private fun MonthBody(
+    body: CalendarBody.Month,
+    state: CalendarUi,
+    actions: CalendarActions,
+    timeFormat: TimeOfDayFormatter,
+    wide: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val collapse = remember { TopCollapse() }
+    Column(modifier.fillMaxSize().nestedScroll(collapse.connection)) {
+        Column(
+            Modifier.collapsing(collapse).padding(bottom = Spacing.Md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.Md),
+        ) {
+            if (!wide) {
+                CalendarHeader(state, actions)
+                CalendarStats(state)
+            }
+            CalendarGrid(body, state, actions)
         }
-    LazyColumn(
-        modifier = modifier.fillMaxSize().testTag("calendarList"),
-        contentPadding = PaddingValues(bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Spacing.Md),
-    ) {
-        if (!wide) {
-            item { CalendarHeader(state, actions, Modifier.onSizeChanged { headerPx = it.height }) }
-            item { CalendarStats(state, Modifier.onSizeChanged { statsPx = it.height }) }
-        }
-        when (val body = state.body) {
-            is CalendarBody.Week -> weekItems(body, state.today, actions)
-            is CalendarBody.Month ->
-                monthItems(body, state, actions, timeFormat, minBlockHeight) { gridPx = it }
-            is CalendarBody.Year -> item { YearBody(body, state, firstDay, actions) }
+        if (state.loaded) {
+            val day = body.selected?.let { SelectedDay(it, body.items, body.neighbours) }
+            SelectedDayBlock(day, state.today, timeFormat, actions, Modifier.weight(1f))
         }
     }
 }
@@ -309,34 +315,59 @@ private data class SelectedDay(
     val neighbours: Map<LocalDate, List<DayItem>> = emptyMap(),
 )
 
-private fun LazyListScope.monthItems(
-    body: CalendarBody.Month,
-    state: CalendarUi,
-    actions: CalendarActions,
-    timeFormat: TimeOfDayFormatter,
-    minBlockHeight: Dp,
-    onGridHeight: (Int) -> Unit,
-) {
-    item { CalendarGrid(body, state, actions, Modifier.onSizeChanged { onGridHeight(it.height) }) }
-    if (state.loaded) {
-        item(key = "selectedDay") {
-            val day = body.selected?.let { SelectedDay(it, body.items, body.neighbours) }
-            SelectedDayBlock(day, state.today, timeFormat, actions, minBlockHeight)
+/**
+ * Slides the top part away as the day under it scrolls up, then back as the day scrolls down to its top, like a top
+ * bar's exit-until-collapsed scrolling: the day scrolls only when the top part is away (up) or the day is not at its
+ * top (down).
+ */
+@Stable
+private class TopCollapse {
+    /** The top part's full height, set when it is laid out. */
+    var height = 0
+
+    /** How far it has slid up, from 0 to [height]. */
+    var offset by mutableFloatStateOf(0f)
+
+    val connection =
+        object : NestedScrollConnection {
+            override fun onPreScroll(
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (available.y >= 0f) return Offset.Zero
+                val next = (offset - available.y).coerceAtMost(height.toFloat())
+                return Offset(0f, (offset - next).also { offset = next })
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (available.y <= 0f) return Offset.Zero
+                val next = (offset - available.y).coerceAtLeast(0f)
+                return Offset(0f, (offset - next).also { offset = next })
+            }
         }
-    }
 }
+
+/** Lays the content out at its full height, [TopCollapse.offset] of it slid up and clipped away. */
+private fun Modifier.collapsing(collapse: TopCollapse): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+        collapse.height = placeable.height
+        val slid = collapse.offset.coerceIn(0f, placeable.height.toFloat()).roundToInt()
+        layout(placeable.width, placeable.height - slid) { placeable.place(0, -slid) }
+    }.clipToBounds()
 
 /**
  * The selected day's heading and timeline as one block, which can be swiped to the next or the previous day (a
  * [DayPager]). A change of one day slides; any other change (a far day tapped in the grid, Today, another period,
  * where the day appears or goes) fades like a page ([Motion.PAGE_MILLIS]) with the heading staying where it is: a new
  * pager for the new day replaces the old one, so no day between is passed through. With animations off it changes at
- * once. The block is at least [minHeight] tall: the space left in the list's
- * viewport below the header, the stats and the grid (and the list's spacing and bottom padding). A short or empty day
- * then fills the screen exactly and the list cannot scroll; a long day scrolls to its last row and the bottom
- * padding, no further. Changing to a shorter day shortens the content, which the size transition eases while the
- * list settles at the nearest valid scroll position (2026-12-05, user; it was a whole viewport, which let everything
- * scroll off the top). [day] is null when no day of the shown period is chosen: the block is then empty.
+ * once. The block fills the space below the top part; a long day scrolls to its last row and the bottom padding, no
+ * further. [day] is null when no day of the shown period is
+ * chosen: the block is then empty.
  */
 @Composable
 private fun SelectedDayBlock(
@@ -344,18 +375,13 @@ private fun SelectedDayBlock(
     today: LocalDate,
     timeFormat: TimeOfDayFormatter,
     actions: CalendarActions,
-    minHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     val jumps = remember { Jumps() }
     val shown = Shown(jumps.epochOf(day?.date), day)
     val content: @Composable (Shown) -> Unit = { s ->
-        if (s.day == null) {
-            Spacer(Modifier.fillMaxWidth().height(minHeight))
-        } else {
-            DayPager(s.day, today, timeFormat, actions, minHeight)
-        }
+        if (s.day != null) DayPager(s.day, today, timeFormat, actions)
     }
     Box(modifier.testTag("selectedDayBlock").dayActions(day, today, actions.onShowDay)) {
         if (!animationsEnabled()) {
@@ -407,7 +433,6 @@ private fun DayPager(
     today: LocalDate,
     timeFormat: TimeOfDayFormatter,
     actions: CalendarActions,
-    minHeight: Dp,
 ) {
     val selectedPage = day.date.toEpochDay().toInt()
     val pagerState = rememberPagerState(initialPage = selectedPage) { today.toEpochDay().toInt() + 1 }
@@ -434,27 +459,12 @@ private fun DayPager(
                 }
             }
     }
-    // The pager is as tall as the chosen day's page, not the tallest page on screen: a swipe between a long and a short
-    // day would move the list under the header and the grid. Each page is measured at its own height and clipped to it.
-    val heights = remember { mutableStateMapOf<Int, Int>() }
-    val pagerHeight = heights[selectedPage]?.let { with(LocalDensity.current) { Modifier.height(it.toDp()) } }
-    // Top, not the default centre: a short page in a pager still as tall as a long one would sit below a gap.
-    HorizontalPager(
-        state = pagerState,
-        modifier = Modifier.fillMaxWidth().then(pagerHeight ?: Modifier),
-        verticalAlignment = Alignment.Top,
-        key = { it },
-    ) { page ->
+    // Each page scrolls on its own, so a day swiped to starts at its top, whatever the one it came from showed.
+    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), key = { it }) { page ->
         val date = LocalDate.ofEpochDay(page.toLong())
         // Reads [day] so the pages are composed again when the rows change; a day it does not hold is blank.
         val rows = if (date == day.date) day.items else day.neighbours[date]
-        SelectedDayContent(
-            rows?.let { SelectedDay(date, it) },
-            timeFormat,
-            actions.timeline,
-            minHeight,
-            Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { heights[page] = it.height },
-        )
+        rows?.let { SelectedDayPage(SelectedDay(date, it), timeFormat, actions.timeline) }
     }
 }
 
@@ -513,18 +523,18 @@ private fun daysBetween(
     to: LocalDate?,
 ): Long = if (from == null || to == null) 0L else abs(ChronoUnit.DAYS.between(from, to))
 
+/** One day's page: its own list, with room below for the + button and the bar, which the content draws under. */
 @Composable
-private fun SelectedDayContent(
-    day: SelectedDay?,
+private fun SelectedDayPage(
+    day: SelectedDay,
     timeFormat: TimeOfDayFormatter,
     actions: TimelineActions,
-    minHeight: Dp,
-    modifier: Modifier = Modifier,
 ) {
-    if (day == null) {
-        Spacer(modifier.fillMaxWidth().height(minHeight))
-    } else {
-        SelectedDayColumn(day, timeFormat, actions, modifier.heightIn(min = minHeight))
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("calendarList"),
+        contentPadding = PaddingValues(bottom = tabBottomPadding(Spacing.Md)),
+    ) {
+        item { SelectedDayColumn(day, timeFormat, actions) }
     }
 }
 

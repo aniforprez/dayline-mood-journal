@@ -26,10 +26,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.up
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -154,10 +154,10 @@ class CalendarSwipeTest {
 
     private fun block() = rule.onNodeWithTag("selectedDayBlock")
 
-    private fun showBlockAtTop() = rule.onNodeWithTag("calendarList").performScrollToIndex(3)
+    /** Scrolls the day by touch until the header, the stats and the grid have slid away (the day area is small). */
+    private fun showBlockAtTop() = repeat(4) { rule.onNodeWithTag("calendarList").performTouchInput { swipeUp() } }
 
     private fun swipe(left: Boolean) {
-        showBlockAtTop()
         block().performTouchInput { if (left) swipeLeft() else swipeRight() }
         rule.waitForIdle()
     }
@@ -353,6 +353,8 @@ class CalendarSwipeTest {
     /** Presses the day section and drags it [dp] sideways (negative: left), slowly, short of a change; holds it. */
     private fun holdDrag(dp: Float) {
         showBlockAtTop()
+        // Let the collapse settle: the day area's position is read when the finger goes down.
+        rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         val px = with(rule.density) { dp.dp.toPx() }
         block().performTouchInput {

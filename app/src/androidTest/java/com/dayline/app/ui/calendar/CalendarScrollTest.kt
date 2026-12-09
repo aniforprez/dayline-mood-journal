@@ -12,10 +12,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dayline.app.data.db.EntryEntity
@@ -28,6 +30,7 @@ import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.ThemeMode
 import com.dayline.app.ui.theme.DaylineTheme
 import com.dayline.app.ui.theme.Spacing
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -107,24 +110,24 @@ class CalendarScrollTest {
         return range.value() < range.maxValue()
     }
 
-    private fun scrollToEnd() =
+    /** Scrolls by touch (the grid slides away first), then to the day's end. */
+    private fun scrollToEnd() {
+        repeat(4) { rule.onNodeWithTag("calendarList").performTouchInput { swipeUp() } }
         rule.onNodeWithTag("calendarList").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
-
-    /** True when the grid is above the top edge: scrolled partly or wholly out (a lazy list drops it from the tree). */
-    private fun gridIsOffTheTop(): Boolean {
-        val nodes = rule.onAllNodesWithTag("calendarGrid").fetchSemanticsNodes()
-        return nodes.isEmpty() || !nodes.single().layoutInfo.isPlaced || nodes.single().boundsInRoot.top < 0f
     }
 
+    /** True when the grid is above the top edge: slid partly or wholly away. */
+    private fun gridIsOffTheTop(): Boolean = gridTop() < 0f
+
     @Test
-    fun anEmptyDayLeavesNothingToScrollAndTheGridStaysOnScreen() {
+    fun anEmptyDayLeavesNothingToScrollToAndTheGridIsOnScreenAtFirst() {
         state = ui(emptyDay, emptyList())
         show()
         assertFalse("can scroll forward at the top", canScrollForward())
+        rule.onNodeWithTag("calendarGrid").assertIsDisplayed()
         scrollToEnd()
         rule.waitForIdle()
-        assertFalse("the grid is scrolled off the top", gridIsOffTheTop())
-        rule.onNodeWithTag("calendarGrid").assertIsDisplayed()
+        assertFalse("can scroll forward", canScrollForward())
         rule.onNodeWithTag("emptySelectedDay").assertIsDisplayed()
     }
 
@@ -152,9 +155,40 @@ class CalendarScrollTest {
         assertTrue("the grid is scrolled off the top", gridIsOffTheTop())
         state = ui(emptyDay, emptyList())
         rule.waitForIdle()
-        assertFalse("the grid is scrolled off the top", gridIsOffTheTop())
-        rule.onNodeWithTag("calendarGrid").assertIsDisplayed()
+        // The top part stays as collapsed as it was; the new day starts at its top.
+        rule.onNodeWithTag("selectedDate").assertIsDisplayed()
         rule.onNodeWithTag("emptySelectedDay").assertIsDisplayed()
         assertFalse(canScrollForward())
+    }
+
+    private fun gridTop() =
+        rule
+            .onNodeWithTag("calendarGrid")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+
+    private fun dayScroll() =
+        rule
+            .onNodeWithTag("calendarList")
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+            .value()
+
+    @Test
+    fun scrollingTheDayCollapsesTheGridFirstAndScrollingBackRestoresItBeforeTheDayEnds() {
+        show()
+        val top = gridTop()
+        rule.onNodeWithTag("calendarList").performTouchInput { swipeUp(startY = centerY, endY = centerY - 150f) }
+        rule.waitForIdle()
+        assertTrue("the grid slid up: ${gridTop()} < $top", gridTop() < top)
+        assertEquals("the day waits for the grid: ${dayScroll()}", 0f, dayScroll(), 0.5f)
+        repeat(4) { rule.onNodeWithTag("calendarList").performTouchInput { swipeUp() } }
+        rule.waitForIdle()
+        assertTrue("the grid is away", gridIsOffTheTop())
+        assertTrue("the day scrolled: ${dayScroll()}", dayScroll() > 0f)
+        repeat(8) { rule.onNodeWithTag("calendarList").performTouchInput { swipeDown() } }
+        rule.waitForIdle()
+        assertEquals("the day is at its top", 0f, dayScroll(), 0.5f)
+        assertEquals("the grid is back", top, gridTop(), 0.5f)
     }
 }

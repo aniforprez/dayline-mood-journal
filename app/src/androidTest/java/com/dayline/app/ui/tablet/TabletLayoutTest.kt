@@ -54,9 +54,9 @@ class TabletLayoutTest {
     @Test
     fun calendarOnAPortraitTabletShowsTheWholeMonthAndItsDay() {
         show(portraitTablet) { Screens.Calendar(it) }
-        val list = bounds("calendarList")
+        val day = bounds("selectedDayBlock")
         val grid = bounds("calendarGrid")
-        assertTrue("the whole grid is on screen: $grid", grid.top >= list.top && grid.bottom <= list.bottom)
+        assertTrue("the whole grid is on screen, above the day: $grid", grid.top >= 0f && grid.bottom <= day.top + 1f)
         rule.onNodeWithTag("calendarDay_2026-11-30").assertIsDisplayed()
         rule.onNodeWithTag("calendarDay_2026-11-10").assertIsDisplayed()
         assertTrue("the grid stops growing: ${grid.width.dp()} dp", grid.width.dp() <= 640.5f)
