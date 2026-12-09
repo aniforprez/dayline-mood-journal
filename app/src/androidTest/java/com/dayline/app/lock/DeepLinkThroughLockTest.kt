@@ -133,8 +133,12 @@ class DeepLinkThroughLockTest {
         rule.onNodeWithText("Undo").performClick()
         await { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() }
         // A draft now exists, but the drawer was opened without the gate and stays that way while it is resumed.
-        Thread.sleep(SETTLE_MILLIS)
-        assertFalse(shown("lockScreen"))
+        // Checked every frame or so for a moment, so a swap fails the test as soon as it happens.
+        val until = System.currentTimeMillis() + SETTLE_MILLIS
+        while (System.currentTimeMillis() < until) {
+            assertFalse("the gate replaced the drawer", shown("lockScreen"))
+            Thread.sleep(POLL_MILLIS)
+        }
         assertFalse(credential.prompted)
         assertTrue(shown("entryText"))
     }
@@ -279,5 +283,6 @@ class DeepLinkThroughLockTest {
     private companion object {
         const val TIMEOUT_MILLIS = 10_000L
         const val SETTLE_MILLIS = 700L
+        const val POLL_MILLIS = 50L
     }
 }

@@ -382,8 +382,16 @@ internal class TopCollapse {
     fun dragBy(dy: Float): Float {
         owner++
         val next = (offset - dy).coerceIn(0f, height.toFloat())
+        if (next != offset) moving = true
         return (offset - next).also { offset = next }
     }
+
+    /**
+     * True from the first frame a drag (or a nested scroll) moves the top part until its settle has ended. The day is
+     * measured at the full height meanwhile, so a frame only re-places it; at rest it is measured at what is visible.
+     */
+    var moving by mutableStateOf(false)
+        private set
 
     /** Thrown inside a settle's animation to stop it once a finger or a newer settle has taken over. */
     private class TakenOver : RuntimeException()
@@ -401,6 +409,7 @@ internal class TopCollapse {
             }
         val target = if (away) height.toFloat() else 0f
         val mine = ++owner
+        if (target != offset) moving = true
         try {
             animate(offset, target, animationSpec = Motion.spec(Motion.PAGE_MILLIS)) { value, _ ->
                 if (owner != mine) throw TakenOver()
@@ -408,6 +417,9 @@ internal class TopCollapse {
             }
         } catch (_: TakenOver) {
             // A drag (or a newer settle) is moving the part now; the animation must not write over it.
+        } finally {
+            // Only the mover that is still the latest ends the movement (also when this settle is cancelled).
+            if (owner == mine) moving = false
         }
     }
 
@@ -440,10 +452,11 @@ internal class TopCollapse {
  * the top part, so a short screen or a large font still leaves the day some room (the rest of the top part is
  * reached by sliding it).
  *
- * The offset is read only when placing and drawing, never when measuring: the day is measured once at the full
- * height (as when the top part is all the way away) and moved down by what the top part shows, its lower end below
- * the window until the top part has slid away. A drag frame then only re-places and re-draws; it does not measure
- * the day's text again.
+ * While the top part [moves][TopCollapse.moving] (a drag, a nested scroll, a settle) the offset is read only when
+ * placing and drawing, never when measuring: the day is measured at the full height (as when the top part is all the
+ * way away) and moved down by what the top part shows, its lower end below the window. A drag frame then only
+ * re-places and re-draws; it does not measure the day's text again. At rest the day is measured at what is visible,
+ * so its list scrolls to the last row and a screen reader or the keyboard can reach all of it.
  */
 @Composable
 internal fun CollapsingTopLayout(
@@ -472,7 +485,10 @@ internal fun CollapsingTopLayout(
         val topPlaceable = measurables[0].measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
         collapse.height = topPlaceable.height
         collapse.maxShown = (total - minRest).coerceAtLeast(0)
-        val dayPlaceable = measurables.getOrNull(1)?.measure(Constraints.fixed(constraints.maxWidth, total))
+        // Moving: the full height, whatever the offset (not read here), so a frame only re-places the day. At rest:
+        // what is visible, so the day's list scrolls to its last row and a screen reader sees all it can reach.
+        val dayHeight = if (collapse.moving) total else total - collapse.shown()
+        val dayPlaceable = measurables.getOrNull(1)?.measure(Constraints.fixed(constraints.maxWidth, dayHeight))
         layout(constraints.maxWidth, total) {
             topPlaceable.place(0, -collapse.slid())
             dayPlaceable?.place(0, collapse.shown())
