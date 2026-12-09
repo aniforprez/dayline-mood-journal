@@ -10,14 +10,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.center
+import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.moveBy
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.up
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +62,7 @@ class CollapsingTopLayoutTest {
                 CollapsingTopLayout(
                     collapse = collapse,
                     minRest = minRest,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().nestedScroll(collapse.connection).trackPointers(collapse),
                     top = { Box(Modifier.fillMaxWidth().height(topHeight).testTag("top")) },
                     day = {
                         Box(
@@ -172,6 +178,31 @@ class CollapsingTopLayoutTest {
         assertTrue("fully open or shut: ${collapse.offset} of $full", collapse.offset == 0f || collapse.offset == full)
         val shown = if (collapse.offset == 0f) full else 0f
         assertEquals((total - shown).toDouble(), dayHeight.toDouble(), 1.0)
+    }
+
+    @Test
+    fun aFingerThatRestsMidScrollKeepsTheTopPartWhereItIsAndItSettlesAfterTheRelease() {
+        show(rows = 12)
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("list").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -60 * density), delayMillis = 50)
+        }
+        rule.mainClock.advanceTimeBy(100)
+        assertTrue("the finger moved the top part", collapse.moving)
+        val held = collapse.offset
+        assertTrue("part way: $held of ${collapse.height}", held > 0f && held < collapse.height)
+        // The finger rests for far longer than the quiet settle.
+        rule.mainClock.advanceTimeBy(300)
+        assertTrue("it settled under a resting finger", collapse.moving)
+        assertEquals(held, collapse.offset, 0f)
+        rule.onNodeWithTag("list").performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(600)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertFalse(collapse.moving)
+        val full = collapse.height.toFloat()
+        assertTrue("fully open or shut: ${collapse.offset} of $full", collapse.offset == 0f || collapse.offset == full)
     }
 
     @Test

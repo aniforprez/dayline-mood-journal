@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -336,7 +338,7 @@ private fun MonthBody(
         CollapsingTopLayout(
             collapse,
             minDay,
-            modifier = modifier.fillMaxSize().then(collapsible),
+            modifier = modifier.fillMaxSize().then(collapsible).trackPointers(collapse),
             top = {
                 // A vertical drag on the top part itself collapses or expands it too, and it settles like a top bar.
                 topPart(
@@ -442,15 +444,33 @@ internal class TopCollapse {
      */
     private fun scrolledBy(dy: Float): Float {
         val used = dragBy(dy)
-        if (used != 0f) {
-            quietSettle?.cancel()
-            quietSettle =
-                scope?.launch {
-                    delay(QUIET_SETTLE_MILLIS)
-                    settle()
-                }
-        }
+        if (used != 0f) settleWhenQuiet()
         return used
+    }
+
+    /** Whether a finger is down on the month; set by [trackPointers]. */
+    private var pointerDown = false
+
+    /**
+     * The settle a moment after the last step, but never under a resting finger: it is skipped while a pointer is
+     * down, and started again when the last one lifts if nothing else (the drag's stop or the fling) has moved or
+     * settled the part by then.
+     */
+    private fun settleWhenQuiet() {
+        quietSettle?.cancel()
+        val seen = owner
+        quietSettle =
+            scope?.launch {
+                delay(QUIET_SETTLE_MILLIS)
+                if (!pointerDown && owner == seen) settle()
+            }
+    }
+
+    /** A change in whether any pointer is down. */
+    fun pointersChanged(anyDown: Boolean) {
+        if (anyDown == pointerDown) return
+        pointerDown = anyDown
+        if (!anyDown && moving) settleWhenQuiet()
     }
 
     val connection =
@@ -526,6 +546,17 @@ internal fun CollapsingTopLayout(
         }
     }
 }
+
+/** Tells [collapse] whether a finger is down anywhere in this container, watching without consuming anything. */
+internal fun Modifier.trackPointers(collapse: TopCollapse): Modifier =
+    pointerInput(collapse) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                collapse.pointersChanged(event.changes.any { it.pressed })
+            }
+        }
+    }
 
 /** How long after the last step of a scroll without a fling the top part settles. */
 private const val QUIET_SETTLE_MILLIS = 150L
