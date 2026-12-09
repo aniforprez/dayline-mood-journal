@@ -1,5 +1,8 @@
 package com.dayline.app.ui.editor
 
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -134,13 +137,26 @@ class EditorShortDrawerTest {
     @Test
     fun systemBackWithTextAsksAndKeepsTheText() {
         show("My words")
-        InstrumentationRegistry
-            .getInstrumentation()
-            .uiAutomation
-            .executeShellCommand(
-                "input keyevent KEYCODE_BACK",
-            ).close()
+        systemBack()
         assertAskedAndStillOpen("My words")
+    }
+
+    /**
+     * The real system Back, sent once the sheet's window is the one with input focus: a key sent while the activity's
+     * window still has it (the sheet's window takes focus a moment after it is added, longer on a loaded emulator)
+     * goes to the activity and is lost, and nothing answers it. Injected directly, which returns once the key has
+     * been dispatched, so no `input` process has to start first.
+     */
+    private fun systemBack() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        rule.waitUntil(TIMEOUT) {
+            // The sheet's compose root is the view of its own window.
+            (rule.onNodeWithTag("drawerSheet").fetchSemanticsNode().root as? View)?.hasWindowFocus() == true
+        }
+        val now = SystemClock.uptimeMillis()
+        listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach {
+            automation.injectInputEvent(KeyEvent(now, now, it, KeyEvent.KEYCODE_BACK, 0), true)
+        }
     }
 
     @Test

@@ -527,8 +527,17 @@ class CalendarSwipeTest {
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("calendarDay_$cell").performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(400)
+        // The press highlight is a platform ripple drawn on the render thread in real time, which the test clock does
+        // not drive: how far it has spread by the capture depends on how busy the device is. So wait, for up to
+        // five seconds, until it has reached the indicator, and check the corner at that same moment.
+        val until = System.currentTimeMillis() + RIPPLE_WAIT_MILLIS
+        var pressedInside = pixel(cell, 24.dp, 4.dp)
+        while (same(inside, pressedInside) && System.currentTimeMillis() < until) {
+            Thread.sleep(FRAME_MILLIS)
+            rule.mainClock.advanceTimeByFrame()
+            pressedInside = pixel(cell, 24.dp, 4.dp)
+        }
         val pressedCorner = pixel(cell, 4.dp, 4.dp)
-        val pressedInside = pixel(cell, 24.dp, 4.dp)
         rule.onNodeWithTag("calendarDay_$cell").performTouchInput { up() }
         rule.mainClock.autoAdvance = true
         assertTrue("the cell corner is not highlighted: $corner vs $pressedCorner", same(corner, pressedCorner))
@@ -548,6 +557,7 @@ class CalendarSwipeTest {
 
     private companion object {
         const val FRAME_MILLIS = 16L
+        const val RIPPLE_WAIT_MILLIS = 5_000L
         const val FIRST_FRAMES = 4
     }
 }
