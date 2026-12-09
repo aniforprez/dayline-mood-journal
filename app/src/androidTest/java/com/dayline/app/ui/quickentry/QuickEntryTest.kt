@@ -156,7 +156,7 @@ class QuickEntryTest {
     }
 
     @Test
-    fun saveAndMoreDeleteTheDraft() {
+    fun saveDeletesTheDraftAndMoreLeavesItToTheEditorThatTakesTheText() {
         services.draftStore.write(QUICK_ENTRY_DRAFT_ID, "saved words")
         open()
         rule.onNodeWithText("Save").performClick()
@@ -166,7 +166,8 @@ class QuickEntryTest {
         open()
         rule.onNodeWithText("More").performClick()
         rule.waitUntil(TIMEOUT_MILLIS) { closed() }
-        assertNull(draft())
+        // The app's editor stores the text as its own draft and then lets this one go; More does not.
+        rule.waitUntil(TIMEOUT_MILLIS) { draft() == null }
     }
 
     @Test

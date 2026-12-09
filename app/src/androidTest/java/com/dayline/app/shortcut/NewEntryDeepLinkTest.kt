@@ -16,9 +16,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.DaylineApp
 import com.dayline.app.MainActivity
 import com.dayline.app.services
+import com.dayline.app.ui.quickentry.QUICK_ENTRY_DRAFT_ID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,6 +76,7 @@ class NewEntryDeepLinkTest {
     @After
     fun cleanUp() {
         scenario?.close()
+        services.draftStore.delete(QUICK_ENTRY_DRAFT_ID)
         runBlocking {
             services.database.clearAllTables()
             services.settingsStore.setOnboardingDone(true)
@@ -100,6 +103,27 @@ class NewEntryDeepLinkTest {
         checkNotNull(scenario).recreate()
         rule.waitForIdle()
         assertFalse(editorOpen())
+    }
+
+    @Test
+    fun aLinkWithTextWhileAnEditorIsOpenWaitsForItToCloseAndThenOpensWithTheText() {
+        givenData()
+        launch(DeepLinks.newEntryIntent(context))
+        awaitEditor()
+        // As the quick drawer's More leaves it: the text in the link and in the quick draft.
+        services.draftStore.write(QUICK_ENTRY_DRAFT_ID, "queued words")
+        InstrumentationRegistry
+            .getInstrumentation()
+            .targetContext
+            .startActivity(DeepLinks.newEntryIntent(context, "queued words"))
+        rule.waitForIdle()
+        // Still the first editor, with nothing in it: the text is held, not dropped.
+        assertTrue(rule.onAllNodesWithText("queued words").fetchSemanticsNodes().isEmpty())
+        assertEquals("queued words", services.draftStore.read(QUICK_ENTRY_DRAFT_ID))
+        rule.onNodeWithContentDescription("Back").performClick()
+        awaitText("queued words")
+        // The editor that took the text stored its own draft and let the quick one go.
+        rule.waitUntil(TIMEOUT_MILLIS) { services.draftStore.read(QUICK_ENTRY_DRAFT_ID) == null }
     }
 
     @Test

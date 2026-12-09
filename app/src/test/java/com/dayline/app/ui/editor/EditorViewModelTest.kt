@@ -26,6 +26,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -197,6 +198,24 @@ class EditorViewModelTest {
             assertTrue("leaving it asks to discard", ui.hasChanges)
             assertTrue(ui.canSave)
             assertEquals(0, repo.entryCount())
+        }
+
+    @Test
+    fun theEditorThatTakesTheQuickDraftsTextStoresItsOwnDraftThenDeletesTheQuickOne() =
+        runBlocking {
+            drafts.write(QUICK_ENTRY_DRAFT_ID, "carried over")
+            val handle = SavedStateHandle()
+            ready(vm(handle = handle, initialText = "carried over"))
+            assertEquals("carried over", drafts.read(handle.get<String>("draftId")!!))
+            assertNull(drafts.read(QUICK_ENTRY_DRAFT_ID))
+        }
+
+    @Test
+    fun aNewerQuickDraftIsNotDeletedByAnEditorThatTookAnOlderText() =
+        runBlocking {
+            drafts.write(QUICK_ENTRY_DRAFT_ID, "written later")
+            ready(vm(initialText = "carried over"))
+            assertEquals("written later", drafts.read(QUICK_ENTRY_DRAFT_ID))
         }
 
     @Test

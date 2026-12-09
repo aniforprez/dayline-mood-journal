@@ -103,8 +103,10 @@ class QuickEntryActivity : FragmentActivity() {
 
     private fun more(text: String) {
         if (saving) return
+        // The draft stays until the editor has stored the text as its own (see EditorViewModel), so a link held
+        // behind the gate or an open editor, or lost with the process, costs nothing.
+        keepDraft(text)
         saving = true
-        services.draftStore.delete(QUICK_ENTRY_DRAFT_ID)
         startActivity(DeepLinks.newEntryIntent(this, text))
         finish()
     }

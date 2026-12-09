@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -171,6 +172,10 @@ fun NavGraph(
         if (deepLink != null) {
             // The graph is set while the Scaffold's content is composed, a pass after this effect first runs.
             navController.currentBackStackEntryFlow.first()
+            // Text carried in waits for the open editor to close: it must never be dropped.
+            if (deepLink is DeepLinkRequest.NewEntry && deepLink.text.isNotEmpty()) {
+                snapshotFlow { drawer.open }.first { it == null }
+            }
             navController.follow(deepLink, drawer, LocalDate.now(clock))
             consumeLink()
         }
