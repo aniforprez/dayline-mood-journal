@@ -2,9 +2,9 @@
 
 **Status (2026-12-09):** development is essentially complete. Tasks 1–16 and 18–23 are built, reviewed and merged. Open: Task 17 (opt-in cloud backup), the final review, and the steps before the first Play Store release. The full per-task history is in git (`git log` and earlier versions of this file).
 
-**Goal:** an Android journal + mood tracker that replaces Writeaday, local-first and free.
+**Goal:** an Android journal + mood tracker, local-first and free.
 
-**Architecture:** native Kotlin + Jetpack Compose, Room for storage behind one repository, one ViewModel per screen, a single-activity nav host, settings in DataStore (`SettingsStore`), widgets in Jetpack Glance. No Realm dependency: Writeaday data came in once through a throwaway converter outside the repo, as a Dayline JSON backup.
+**Architecture:** native Kotlin + Jetpack Compose, Room for storage behind one repository, one ViewModel per screen, a single-activity nav host, settings in DataStore (`SettingsStore`), widgets in Jetpack Glance.
 
 **Spec:** `docs/superpowers/specs/2026-11-16-journal-mood-design.md`. Where they differ, the Spec Deviations below win.
 
@@ -27,7 +27,6 @@
 - **Day boundaries** use the system zone when written; the stored date never changes.
 - **App lock** adds "Re-lock after" (immediately, 5 min, 15 min, app restart); it fails closed unless the phone has no screen lock at all.
 - **JSON import merges** (duplicates skipped, existing data wins, re-import changes nothing).
-- **Writeaday import** via an external converter producing a Dayline JSON backup.
 - **Timelines:** Home and Day share one open timeline; a linked check-in appears only on its entry; Home's "How are you feeling now?" is a node at the end of today's timeline; a `timelineOrder` setting (oldest/newest first).
 - **Home's strip** is the current week (week start setting), not the last seven days.
 - **No donations.** **Export** uses the system "save to" picker.
@@ -42,7 +41,6 @@
 | 1–4 | Scaffold and tooling; Room data layer; domain rules (day overview, effective mood); theme, settings store and navigation shell. |
 | 5–9g | Home (week strip, today's timeline, now prompt), Day timeline and editor drawer, Calendar, Mood (grid, trend, mix), Search, style and motion passes, simple save, floating undo, editor polish. |
 | 10–11 | Settings, themes and daily reminder; JSON export/import (merge). |
-| 12 | Writeaday converter (outside the repo). |
 | 13–14f | Reminder actions; shortcuts, tile, onboarding and deep links; drawn faces and Dayline palette; quick-entry and mood drawers; Day/Search transitions; week start setting; Home day pager. |
 | 16, 16a | Device-credential app lock gating every way in; the reminder's Write opens the quick-entry drawer. |
 | 15 | Glance widgets: Write, Mood, Mood check-in, Mood + write, Week strip, Today's entries; resizable; midnight refresh. |
