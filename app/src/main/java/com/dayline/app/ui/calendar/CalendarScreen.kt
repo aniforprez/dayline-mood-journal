@@ -344,18 +344,25 @@ private data class SelectedDay(
  * top (down).
  */
 @Stable
-private class TopCollapse {
+internal class TopCollapse {
     /** The top part's full height, set when it is laid out. */
     var height = 0
 
     /** How far it has slid up, from 0 to [height]. */
     var offset by mutableFloatStateOf(0f)
 
+    /** Bumped by every drag and every settle, so a running settle can tell that something else has taken over. */
+    private var owner = 0
+
     /** Moves the top part by a finger's [dy] (up is negative); returns how much of it was used. */
     fun dragBy(dy: Float): Float {
+        owner++
         val next = (offset - dy).coerceIn(0f, height.toFloat())
         return (offset - next).also { offset = next }
     }
+
+    /** Thrown inside a settle's animation to stop it once a finger or a newer settle has taken over. */
+    private class TakenOver : RuntimeException()
 
     /**
      * Lets go at [velocity] (px/s, up is negative): slides to fully shown or fully away, the way a quick flick points
@@ -369,7 +376,15 @@ private class TopCollapse {
                 else -> offset > height / 2f
             }
         val target = if (away) height.toFloat() else 0f
-        animate(offset, target, animationSpec = Motion.spec(Motion.PAGE_MILLIS)) { value, _ -> offset = value }
+        val mine = ++owner
+        try {
+            animate(offset, target, animationSpec = Motion.spec(Motion.PAGE_MILLIS)) { value, _ ->
+                if (owner != mine) throw TakenOver()
+                offset = value
+            }
+        } catch (_: TakenOver) {
+            // A drag (or a newer settle) is moving the part now; the animation must not write over it.
+        }
     }
 
     val connection =

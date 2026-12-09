@@ -230,8 +230,11 @@ class CalendarScrollTest {
                 .onNodeWithTag("selectedDate")
                 .fetchSemanticsNode()
                 .positionInRoot.y
-        // A quick flick on the gap under the header (the top part's visible height is about 367 px), up to the edge.
-        rule.onRoot().performTouchInput { swipeUp(startY = 340f, endY = 0f) }
+        // A quick flick from the middle of the part of the grid that shows (it ends where the day starts), up to the
+        // edge; derived from the grid's bounds, so another density or font scale moves it along.
+        val grid = rule.onNodeWithTag("calendarGrid").fetchSemanticsNode().boundsInRoot
+        val startY = (grid.top + (minOf(grid.bottom, before) - grid.top) / 2f).coerceAtLeast(1f)
+        rule.onRoot().performTouchInput { swipeUp(startY = startY, endY = 0f) }
         rule.waitForIdle()
         rule.onNodeWithTag("selectedDate").assertIsDisplayed()
         val after =
