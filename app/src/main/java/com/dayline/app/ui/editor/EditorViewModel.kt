@@ -114,14 +114,16 @@ class EditorViewModel(
             Bundle()
         }
         if (entryId == null) {
-            if (initialText.isNotEmpty() && !restored) {
-                // Text carried in (the quick drawer's More) is an unsaved draft like any typed text.
+            // Text carried in (the quick drawer's More) is taken only while the quick draft still holds exactly it:
+            // a link that waited (behind the gate or an open editor) may meet a draft the tile's drawer has saved,
+            // cleared or rewritten meanwhile, and taking the text then would duplicate or resurrect it.
+            if (initialText.isNotEmpty() && !restored && drafts.read(QUICK_ENTRY_DRAFT_ID) == initialText) {
+                // An unsaved draft like any typed text.
                 synchronized(lock) { ui = ui.copy(text = initialText).derive() }
                 persistDraft()
-                // Its own draft is stored now, so the quick drawer's draft is no longer the only copy. Only that
-                // text: a newer quick draft written meanwhile is not ours to delete.
+                // Its own draft is stored now, so the quick drawer's draft is no longer the only copy.
                 saveDraft()
-                if (drafts.read(QUICK_ENTRY_DRAFT_ID) == initialText) drafts.delete(QUICK_ENTRY_DRAFT_ID)
+                drafts.delete(QUICK_ENTRY_DRAFT_ID)
             }
             applyDraft(null)?.let { synchronized(lock) { ui = it.derive() } }
             // A restored draft may be for another date than the one the screen was opened on.

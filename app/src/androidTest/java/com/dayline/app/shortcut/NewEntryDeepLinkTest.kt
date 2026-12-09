@@ -93,6 +93,8 @@ class NewEntryDeepLinkTest {
     @Test
     fun aLinkWithTextOpensTheEditorWithThatTextAndOnlyOnce() {
         givenData()
+        // As the quick drawer's More leaves it: the text in the link and in the quick draft.
+        services.draftStore.write(QUICK_ENTRY_DRAFT_ID, "carried over words")
         launch(DeepLinks.newEntryIntent(context, "carried over words"))
         awaitEditor()
         rule.onNodeWithTag("entryText").assertTextContains("carried over words")

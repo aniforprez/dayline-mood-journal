@@ -192,6 +192,7 @@ class EditorViewModelTest {
     @Test
     fun aNewEntryWithAnInitialTextStartsWithItAndCountsAsChanged() =
         runBlocking {
+            drafts.write(QUICK_ENTRY_DRAFT_ID, "carried over")
             val vm = vm(initialText = "carried over")
             val ui = ready(vm)
             assertEquals("carried over", ui.text)
@@ -211,16 +212,24 @@ class EditorViewModelTest {
         }
 
     @Test
-    fun aNewerQuickDraftIsNotDeletedByAnEditorThatTookAnOlderText() =
+    fun aNewerQuickDraftIsNotDeletedNorTakenByAnEditorWithAnOlderText() =
         runBlocking {
             drafts.write(QUICK_ENTRY_DRAFT_ID, "written later")
-            ready(vm(initialText = "carried over"))
+            assertEquals("", ready(vm(initialText = "carried over")).text)
             assertEquals("written later", drafts.read(QUICK_ENTRY_DRAFT_ID))
+        }
+
+    @Test
+    fun aHeldTextWhoseQuickDraftWasSavedOrClearedMeanwhileIsNotTakenAgain() =
+        runBlocking {
+            // The tile's drawer saved (or cleared) the draft while the link waited: a second Save would duplicate it.
+            assertEquals("", ready(vm(initialText = "carried over")).text)
         }
 
     @Test
     fun anInitialTextSurvivesRestoringTheStateAfterProcessDeath() =
         runBlocking {
+            drafts.write(QUICK_ENTRY_DRAFT_ID, "carried over")
             val handle = SavedStateHandle()
             val first = vm(handle = handle, initialText = "carried over")
             ready(first)
