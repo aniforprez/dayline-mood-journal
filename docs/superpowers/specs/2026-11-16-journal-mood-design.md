@@ -6,12 +6,9 @@
 
 ## Intent and why
 
-You have used Writeaday for 5+ years and are paying for plain function. It is buggy
-(the Android quick actions do not work, and visiting settings trips the security
-lock) and it has no mood charts. This app keeps the parts you liked — the today
-feed and the weekly summary — and adds the mood side, without the paywall and
-without the bugs. It is local-first: no account, no server, no subscription, no
-ads.
+A plain daily journal with a mood side: a today feed, a weekly summary and mood
+charts, with quick actions that work and a lock that stays out of the way. It is
+local-first: no account, no server, no subscription, no ads.
 
 ## Goals
 
@@ -30,8 +27,7 @@ ads.
 - Daily reminder at a time the user picks (time only, no day scheduling).
 - App lock using the device credential (biometrics / device PIN-pattern-password).
   Off by default; set from Settings after setup.
-- Import a Writeaday `.realm` backup (entries and moods) and export/import a JSON
-  backup for moving devices or reinstalling.
+- Export/import a JSON backup for moving devices or reinstalling.
 - An app shortcut / quick-settings tile that jumps straight into a new entry.
 - Built robust enough for anyone, not just the author.
 
@@ -56,7 +52,7 @@ ads.
 
 - Android only.
 - Native Kotlin + Jetpack Compose.
-- Room for storage; the Realm SDK is used only by the one-shot Writeaday importer.
+- Room for storage.
 - No server, no account, no ads, no subscription.
 - No custom server syncs or stores entries. Data leaves the device only through the
   user's JSON export, Android's own cloud backup (opt-in, off by default), or
@@ -75,9 +71,7 @@ and the app is Android-only today.
 
 ### Storage
 
-**Chosen: Room, with the Realm SDK only inside the importer.** Keeping Realm would
-make the import a file copy, but it ties the new app to the database being left and
-adds weight. Room keeps the app on a supported stack and makes the import explicit.
+**Chosen: Room.** It keeps the app on a supported, first-party stack.
 
 ### Lock
 
@@ -116,20 +110,12 @@ check-in, or attach a check-in to an entry.
 
 ## Migration and data portability
 
-- **Writeaday import:** first run and from Settings. The user picks a `.realm`
-  file; the app reads it with the Realm SDK, maps entries and moods into Room, and
-  shows a count to confirm before writing anything. Writeaday's Realm schema is
-  learned from the user's actual file during development. Photos are skipped for
-  now.
 - **JSON export:** one file containing entries, check-ins, day moods, and a format
   version. Android's share sheet chooses the destination.
 - **JSON import:** restores the export file, for a new device or a reinstall.
 
 ## Decisions made during brainstorming
 
-- The app replaces Writeaday rather than cloning it: today's feed and the week
-  strip are kept; the paywall, dead quick actions, spurious lock, and missing mood
-  charts are not.
 - Four-tab bottom navigation (Today / Calendar / Mood / Settings). Calendar and
   Mood are both kept even though each shows a month grid: Calendar is for finding
   and backfilling days, Mood is for the emoji grid and the trend.
