@@ -2,7 +2,6 @@ package com.dayline.app
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,9 +16,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.dayline.app.lock.LockUi
 import com.dayline.app.lock.LockViewModel
+import com.dayline.app.lock.keepOutOfScreenshotsWhileTheLockIsOn
 import com.dayline.app.shortcut.DeepLinkRequest
 import com.dayline.app.shortcut.DeepLinks
 import com.dayline.app.ui.calendar.LocalWeekStart
@@ -30,7 +29,6 @@ import com.dayline.app.ui.navigation.NavGraph
 import com.dayline.app.ui.onboarding.OnboardingViewModel
 import com.dayline.app.ui.settings.AppSettings
 import com.dayline.app.ui.theme.DaylineTheme
-import kotlinx.coroutines.launch
 
 /** Hosts the Compose UI behind the app lock. Extends [FragmentActivity] because BiometricPrompt requires it. */
 class MainActivity : FragmentActivity() {
@@ -53,7 +51,7 @@ class MainActivity : FragmentActivity() {
         // must still carry an open editor's state.
         editorSessions.keepInSavedState(savedStateRegistry)
         enableEdgeToEdge()
-        keepOutOfScreenshotsWhileTheLockIsOn()
+        keepOutOfScreenshotsWhileTheLockIsOn(lock)
         val settingsFlow = services.settingsStore.settings()
         // Only for a fresh start: an activity restored after its process was killed gets its original launch intent
         // again, whose "handled" mark died with the process, and must not repeat the link.
@@ -93,19 +91,6 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-
-    /** Whenever the lock is on (not only while locked), so that Recents never shows a thumbnail of the journal. */
-    private fun keepOutOfScreenshotsWhileTheLockIsOn() {
-        lifecycleScope.launch {
-            lock.state.collect {
-                if (it?.enabled == true) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                } else if (it != null) {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
             }
         }

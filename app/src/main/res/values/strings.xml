@@ -140,6 +140,7 @@
   <string name="editor_mood_new_heading">New check-in at %1$s</string>
   <string name="editor_mood_new_option">New check-in: %1$s</string>
   <string name="editor_mood_clear">Clear</string>
+  <string name="editor_mood_clear_described">Clear mood %1$s, %2$s</string>
   <string name="editor_mood_undo">Undo</string>
   <string name="editor_mood_cleared">%1$s at %2$s will be deleted when you save</string>
   <string name="editor_mood_option">%1$s at %2$s</string>
@@ -250,6 +251,8 @@
   <string name="quick_entry_clear">Clear</string>
   <string name="quick_entry_more">More</string>
   <string name="quick_entry_saved">Saved</string>
+  <string name="quick_entry_save_failed">Couldn\'t save. Your text is still here.</string>
+  <string name="quick_entry_undo_clear">Undo</string>
   <string name="shortcut_new_entry_short">New entry</string>
   <string name="shortcut_new_entry_long">Write a new entry</string>
   <string name="shortcut_mood_short">Mood</string>

@@ -57,6 +57,8 @@ fun QuickEntryDrawer(
     modifier: Modifier = Modifier,
 ) {
     var text by rememberSaveable { mutableStateOf(initialText) }
+    // What Clear wiped, for its Undo; typing something else ends the Undo.
+    var cleared by rememberSaveable { mutableStateOf<String?>(null) }
     val currentOnDraft by rememberUpdatedState(onDraft)
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { currentOnDraft(text) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -75,7 +77,10 @@ fun QuickEntryDrawer(
             }
             EntryTextField(
                 text = text,
-                onTextChange = { text = it },
+                onTextChange = {
+                    text = it
+                    if (it.isNotEmpty()) cleared = null
+                },
                 // Long text scrolls inside the card, so Save and More are never pushed off the sheet.
                 modifier = Modifier.fillMaxWidth().heightIn(max = QuickTextMaxHeight).focusRequester(focus),
                 minHeight = QuickTextMinHeight,
@@ -88,12 +93,27 @@ fun QuickEntryDrawer(
                 if (text.isNotEmpty()) {
                     TextButton(
                         onClick = {
+                            cleared = text
                             text = ""
                             onDraft("")
                         },
                         modifier = Modifier.heightIn(min = MinTouchTarget),
                     ) {
                         Text(stringResource(R.string.quick_entry_clear))
+                    }
+                } else {
+                    // Clear is one tap away from More; until something is typed it can be taken back.
+                    cleared?.let { before ->
+                        TextButton(
+                            onClick = {
+                                text = before
+                                cleared = null
+                                onDraft(before)
+                            },
+                            modifier = Modifier.heightIn(min = MinTouchTarget),
+                        ) {
+                            Text(stringResource(R.string.quick_entry_undo_clear))
+                        }
                     }
                 }
                 TextButton(onClick = { onMore(text) }, modifier = Modifier.heightIn(min = MinTouchTarget)) {

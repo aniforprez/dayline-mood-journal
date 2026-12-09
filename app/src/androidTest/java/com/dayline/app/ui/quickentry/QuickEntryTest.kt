@@ -1,12 +1,14 @@
 package com.dayline.app.ui.quickentry
 
 import android.content.Context
+import android.view.WindowManager
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,6 +21,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.DaylineApp
 import com.dayline.app.MainActivity
+import com.dayline.app.lock.FakeDeviceCredential
+import com.dayline.app.lock.SystemDeviceCredential
 import com.dayline.app.shortcut.DeepLinks
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -153,6 +157,43 @@ class QuickEntryTest {
         systemBack()
         rule.waitUntil(TIMEOUT_MILLIS) { closed() }
         assertNull(draft())
+    }
+
+    @Test
+    fun undoAfterClearBringsTheTextAndTheDraftBackAndTypingEndsTheUndo() {
+        services.draftStore.write(QUICK_ENTRY_DRAFT_ID, "old words")
+        open()
+        rule.onNodeWithText("Undo").assertDoesNotExist()
+        rule.onNodeWithText("Clear").performClick()
+        // The sheet is a window of its own, which the rule does not wait for.
+        rule.waitUntil(TIMEOUT_MILLIS) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitUntil(TIMEOUT_MILLIS) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() }
+        field().assertTextContains("old words")
+        assertEquals("old words", draft())
+        rule.onNodeWithText("Clear").performClick()
+        rule.waitUntil(TIMEOUT_MILLIS) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+        field().performTextInput("new")
+        rule.waitUntil(TIMEOUT_MILLIS) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun theDrawerIsKeptOutOfScreenshotsWhileTheLockIsOn() {
+        runBlocking { services.settingsStore.setLockEnabled(true) }
+        services.appLock.credential = FakeDeviceCredential()
+        try {
+            scenario = ActivityScenario.launch(DeepLinks.quickEntryIntent(context))
+            rule.waitUntil(TIMEOUT_MILLIS) { secure() }
+        } finally {
+            runBlocking { services.settingsStore.setLockEnabled(false) }
+            services.appLock.credential = SystemDeviceCredential
+        }
+    }
+
+    private fun secure(): Boolean {
+        var flags = 0
+        checkNotNull(scenario).onActivity { flags = it.window.attributes.flags }
+        return flags and WindowManager.LayoutParams.FLAG_SECURE != 0
     }
 
     @Test
