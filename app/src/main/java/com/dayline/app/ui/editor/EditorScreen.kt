@@ -48,8 +48,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -519,7 +521,11 @@ private fun LinkedMoodRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(onClick = onClear, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+        val describe = stringResource(R.string.editor_mood_clear_described, name, timeFormat.format(mood.time))
+        TextButton(
+            onClick = onClear,
+            modifier = Modifier.heightIn(min = MinTouchTarget).semantics { contentDescription = describe },
+        ) {
             Text(stringResource(R.string.editor_mood_clear))
         }
     }
@@ -546,7 +552,12 @@ private fun ClearedMoodNote(
             stringResource(R.string.editor_mood_cleared, name, timeFormat.format(mood.time)),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+            // The note appears when Clear is tapped (and that button goes), so it is announced instead of silence.
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .padding(vertical = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
         )
         TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = MinTouchTarget)) {
             Text(stringResource(R.string.editor_mood_undo))

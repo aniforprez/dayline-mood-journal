@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -17,6 +19,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -311,6 +315,19 @@ class EditorScreenTest {
         rule.onAllNodesWithTag("checkinOption").assertCountEquals(0)
         rule.onNodeWithContentDescription("New check-in: Good").assertDoesNotExist()
         rule.onNodeWithTag("moodClearedNote").assertDoesNotExist()
+    }
+
+    @Test
+    fun clearNamesTheMoodItClearsAndTheWarningIsAnnouncedWhenItAppears() {
+        ui = linkedUi()
+        show()
+        rule.onNode(hasText("Clear") and hasContentDescription("Clear mood Good, ", substring = true)).assertExists()
+        rule.onNodeWithText("Clear").performClick()
+        rule
+            .onNode(
+                hasText("will be deleted when you save", substring = true) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+            ).assertExists()
     }
 
     @Test
