@@ -20,6 +20,9 @@ interface MoodCheckinDao {
     @Query("DELETE FROM mood_checkins WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM mood_checkins WHERE id = :id AND entryId IS NULL")
+    suspend fun deleteByIdIfUnlinked(id: Long)
+
     @Query("SELECT * FROM mood_checkins WHERE date = :date ORDER BY time ASC, id ASC")
     fun forDate(date: LocalDate): Flow<List<MoodCheckinEntity>>
 
@@ -56,11 +59,4 @@ interface MoodCheckinDao {
 
     @Query("SELECT COUNT(*) FROM mood_checkins")
     suspend fun count(): Int
-
-    @Query("SELECT * FROM mood_checkins WHERE date = :date AND time = :time AND level = :level LIMIT 1")
-    suspend fun find(
-        date: LocalDate,
-        time: LocalTime,
-        level: Int,
-    ): MoodCheckinEntity?
 }

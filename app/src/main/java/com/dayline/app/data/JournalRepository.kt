@@ -208,6 +208,9 @@ class JournalRepository(
     /** Deletes the check-in with [id]; does nothing if it is already gone. */
     suspend fun deleteCheckinById(id: Long) = checkins.deleteById(id)
 
+    /** Deletes the check-in with [id] only while no entry has taken it (an Undo must not delete an entry's mood). */
+    suspend fun deleteCheckinIfUnlinked(id: Long) = checkins.deleteByIdIfUnlinked(id)
+
     suspend fun setDayMood(
         date: LocalDate,
         level: Int,

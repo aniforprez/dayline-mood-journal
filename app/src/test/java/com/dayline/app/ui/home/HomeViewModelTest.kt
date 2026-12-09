@@ -619,6 +619,21 @@ class HomeViewModelTest {
             assertEquals(listOf(3), repo.checkinsFor(monday).first().map { it.level })
         }
 
+    @Test
+    fun undoKeepsACheckinThatAnEntryHasTakenSince() =
+        runBlocking {
+            val vm = main.track(HomeViewModel(repo, clock()))
+            vm.checkIn(4).join()
+            val id = vm.confirmations.first().checkinId
+            // The user attached it to a new entry before tapping Undo.
+            val entry = repo.addEntry(monday, LocalTime.of(9, 30), "walk", checkinId = id)
+
+            vm.undoCheckIn(id).join()
+
+            assertEquals(entry, repo.getCheckin(id)!!.entryId)
+            assertEquals(listOf(4), repo.checkinsFor(monday).first().map { it.level })
+        }
+
     private companion object {
         const val SIGNAL = "SIGNAL"
     }

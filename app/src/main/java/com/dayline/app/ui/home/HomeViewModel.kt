@@ -178,8 +178,8 @@ class HomeViewModel(
     /** Goes back to the day's mood following its check-ins. */
     fun clearDayMood(date: LocalDate): Job = viewModelScope.launch { repository.clearDayMood(date) }
 
-    /** Deletes the check-in with [id] only; does nothing if it is already gone. */
-    fun undoCheckIn(id: Long): Job = viewModelScope.launch { repository.deleteCheckinById(id) }
+    /** Deletes the check-in with [id] only; does nothing if it is gone already or an entry has taken it since. */
+    fun undoCheckIn(id: Long): Job = viewModelScope.launch { repository.deleteCheckinIfUnlinked(id) }
 
     fun delete(item: DayItem): Job = deleter.delete(item)
 
