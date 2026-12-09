@@ -32,22 +32,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -88,11 +83,7 @@ import com.dayline.app.ui.navigation.LocalAppLayout
 import com.dayline.app.ui.navigation.LocalBottomBarPadding
 import com.dayline.app.ui.navigation.tabBottomPadding
 import com.dayline.app.ui.theme.Spacing
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -306,12 +297,22 @@ private fun MonthBody(
     modifier: Modifier = Modifier,
 ) {
     val collapse = remember { TopCollapse() }
-    // Its debounced settle (after a scroll with no fling) is cancelled with the screen, with this scope.
-    collapse.scope = rememberCoroutineScope()
     val minDay = with(LocalDensity.current) { MinDayHeight.roundToPx() }
     // Only the one-pane layout collapses; in the two-pane layout the grid stays and the day pager fills the rest.
     val collapsible = if (wide) Modifier else Modifier.nestedScroll(collapse.connection)
-    val topPart: @Composable (Modifier) -> Unit = { topModifier ->
+    val topModifier =
+        if (wide) {
+            Modifier
+        } else {
+            // A vertical drag on the top part itself collapses or expands it too, and it settles like a top bar.
+            Modifier
+                .draggable(
+                    rememberDraggableState { collapse.dragBy(it) },
+                    Orientation.Vertical,
+                    onDragStopped = { collapse.settle(it) },
+                ).collapsing(collapse, minDay)
+        }
+    Column(modifier.fillMaxSize().then(collapsible)) {
         Column(
             topModifier.padding(bottom = Spacing.Md),
             verticalArrangement = Arrangement.spacedBy(Spacing.Md),
@@ -322,35 +323,10 @@ private fun MonthBody(
             }
             CalendarGrid(body, state, actions)
         }
-    }
-    val dayArea: @Composable (Modifier) -> Unit = { dayModifier ->
         if (state.loaded) {
             val day = body.selected?.let { SelectedDay(it, body.items, body.neighbours) }
-            SelectedDayBlock(day, state.today, timeFormat, actions, dayModifier)
+            SelectedDayBlock(day, state.today, timeFormat, actions, Modifier.weight(1f))
         }
-    }
-    if (wide) {
-        Column(modifier.fillMaxSize()) {
-            topPart(Modifier)
-            dayArea(Modifier.weight(1f))
-        }
-    } else {
-        CollapsingTopLayout(
-            collapse,
-            minDay,
-            modifier = modifier.fillMaxSize().then(collapsible).trackPointers(collapse),
-            top = {
-                // A vertical drag on the top part itself collapses or expands it too, and it settles like a top bar.
-                topPart(
-                    Modifier.draggable(
-                        rememberDraggableState { collapse.dragBy(it) },
-                        Orientation.Vertical,
-                        onDragStopped = { collapse.settle(it) },
-                    ),
-                )
-            },
-            day = { dayArea(Modifier.fillMaxSize()) },
-        )
     }
 }
 
@@ -375,15 +351,6 @@ internal class TopCollapse {
     /** How far it has slid up, from 0 to [height]. */
     var offset by mutableFloatStateOf(0f)
 
-    /** The most of the top part that may show, so the day keeps its room; set when it is laid out. */
-    var maxShown = Int.MAX_VALUE
-
-    /** How many pixels of the top part have slid up. */
-    fun slid(): Int = offset.coerceIn(0f, height.toFloat()).roundToInt()
-
-    /** How many pixels of the top part show (its lower end is where the day starts). */
-    fun shown(): Int = (height - slid()).coerceAtMost(maxShown)
-
     /** Bumped by every drag and every settle, so a running settle can tell that something else has taken over. */
     private var owner = 0
 
@@ -391,16 +358,8 @@ internal class TopCollapse {
     fun dragBy(dy: Float): Float {
         owner++
         val next = (offset - dy).coerceIn(0f, height.toFloat())
-        if (next != offset) moving = true
         return (offset - next).also { offset = next }
     }
-
-    /**
-     * True from the first frame a drag (or a nested scroll) moves the top part until its settle has ended. The day is
-     * measured at the full height meanwhile, so a frame only re-places it; at rest it is measured at what is visible.
-     */
-    var moving by mutableStateOf(false)
-        private set
 
     /** Thrown inside a settle's animation to stop it once a finger or a newer settle has taken over. */
     private class TakenOver : RuntimeException()
@@ -418,7 +377,6 @@ internal class TopCollapse {
             }
         val target = if (away) height.toFloat() else 0f
         val mine = ++owner
-        if (target != offset) moving = true
         try {
             animate(offset, target, animationSpec = Motion.spec(Motion.PAGE_MILLIS)) { value, _ ->
                 if (owner != mine) throw TakenOver()
@@ -426,51 +384,7 @@ internal class TopCollapse {
             }
         } catch (_: TakenOver) {
             // A drag (or a newer settle) is moving the part now; the animation must not write over it.
-        } finally {
-            // Only the mover that is still the latest ends the movement (also when this settle is cancelled).
-            if (owner == mine) moving = false
         }
-    }
-
-    /** Where a debounced settle runs (set by the screen); without one nothing settles by itself. */
-    var scope: CoroutineScope? = null
-
-    private var quietSettle: Job? = null
-
-    /**
-     * A nested scroll's step. A mouse wheel, the keyboard or a screen reader's scroll action send steps and no fling,
-     * so nothing else would settle the top part: a moment after the last step that moved it, it settles. A fling's
-     * or a drag's own settle takes over (it bumps [owner]), as does a newer step.
-     */
-    private fun scrolledBy(dy: Float): Float {
-        val used = dragBy(dy)
-        if (used != 0f) settleWhenQuiet()
-        return used
-    }
-
-    /** Whether a finger is down on the month; set by [trackPointers]. */
-    private var pointerDown = false
-
-    /**
-     * The settle a moment after the last step, but never under a resting finger: it is skipped while a pointer is
-     * down, and started again when the last one lifts if nothing else (the drag's stop or the fling) has moved or
-     * settled the part by then.
-     */
-    private fun settleWhenQuiet() {
-        quietSettle?.cancel()
-        val seen = owner
-        quietSettle =
-            scope?.launch {
-                delay(QUIET_SETTLE_MILLIS)
-                if (!pointerDown && owner == seen) settle()
-            }
-    }
-
-    /** A change in whether any pointer is down. */
-    fun pointersChanged(anyDown: Boolean) {
-        if (anyDown == pointerDown) return
-        pointerDown = anyDown
-        if (!anyDown && moving) settleWhenQuiet()
     }
 
     val connection =
@@ -478,19 +392,18 @@ internal class TopCollapse {
             override fun onPreScroll(
                 available: Offset,
                 source: NestedScrollSource,
-            ): Offset = if (available.y < 0f) Offset(0f, scrolledBy(available.y)) else Offset.Zero
+            ): Offset = if (available.y < 0f) Offset(0f, dragBy(available.y)) else Offset.Zero
 
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource,
-            ): Offset = if (available.y > 0f) Offset(0f, scrolledBy(available.y)) else Offset.Zero
+            ): Offset = if (available.y > 0f) Offset(0f, dragBy(available.y)) else Offset.Zero
 
             override suspend fun onPostFling(
                 consumed: Velocity,
                 available: Velocity,
             ): Velocity {
-                quietSettle?.cancel()
                 settle(available.y)
                 return Velocity.Zero
             }
@@ -498,68 +411,21 @@ internal class TopCollapse {
 }
 
 /**
- * The one-pane Month: the [top] part at its full height with [TopCollapse.offset] of it slid up and clipped away,
- * and the [day] area under it. It never takes the space the day needs: at most all but [minRest] pixels are shown of
- * the top part, so a short screen or a large font still leaves the day some room (the rest of the top part is
- * reached by sliding it).
- *
- * While the top part [moves][TopCollapse.moving] (a drag, a nested scroll, a settle) the offset is read only when
- * placing and drawing, never when measuring: the day is measured at the full height (as when the top part is all the
- * way away) and moved down by what the top part shows, its lower end below the window. A drag frame then only
- * re-places and re-draws; it does not measure the day's text again. At rest the day is measured at what is visible,
- * so its list scrolls to the last row and a screen reader or the keyboard can reach all of it.
+ * Lays the content out at its full height, [TopCollapse.offset] of it slid up and clipped away. It never takes the
+ * space the day needs: at most all but [minRest] pixels of the height it is given are shown, so a short screen or a
+ * large font still leaves the day some room (the rest of the top part is reached by sliding it).
  */
-@Composable
-internal fun CollapsingTopLayout(
+private fun Modifier.collapsing(
     collapse: TopCollapse,
     minRest: Int,
-    top: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    day: @Composable () -> Unit,
-) {
-    Layout(
-        content = {
-            Box(
-                Modifier.drawWithContent {
-                    // Only what the top part shows: its lower part would otherwise draw over the day.
-                    val slid = collapse.slid()
-                    clipRect(top = slid.toFloat(), bottom = (slid + collapse.shown()).toFloat()) {
-                        this@drawWithContent.drawContent()
-                    }
-                },
-            ) { top() }
-            day()
-        },
-        modifier = modifier.clipToBounds(),
-    ) { measurables, constraints ->
-        val total = constraints.maxHeight
-        val topPlaceable = measurables[0].measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-        collapse.height = topPlaceable.height
-        collapse.maxShown = (total - minRest).coerceAtLeast(0)
-        // Moving: the full height, whatever the offset (not read here), so a frame only re-places the day. At rest:
-        // what is visible, so the day's list scrolls to its last row and a screen reader sees all it can reach.
-        val dayHeight = if (collapse.moving) total else total - collapse.shown()
-        val dayPlaceable = measurables.getOrNull(1)?.measure(Constraints.fixed(constraints.maxWidth, dayHeight))
-        layout(constraints.maxWidth, total) {
-            topPlaceable.place(0, -collapse.slid())
-            dayPlaceable?.place(0, collapse.shown())
-        }
-    }
-}
-
-/** Tells [collapse] whether a finger is down anywhere in this container, watching without consuming anything. */
-internal fun Modifier.trackPointers(collapse: TopCollapse): Modifier =
-    pointerInput(collapse) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                collapse.pointersChanged(event.changes.any { it.pressed })
-            }
-        }
-    }
-
-/** How long after the last step of a scroll without a fling the top part settles. */
-private const val QUIET_SETTLE_MILLIS = 150L
+): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+        collapse.height = placeable.height
+        val slid = collapse.offset.coerceIn(0f, placeable.height.toFloat()).roundToInt()
+        val shown = (placeable.height - slid).coerceAtMost((constraints.maxHeight - minRest).coerceAtLeast(0))
+        layout(placeable.width, shown) { placeable.place(0, -slid) }
+    }.clipToBounds()
 
 /** A release faster than this (px/s) slides the top part the way it points, whatever its position. */
 private const val FLICK_SPEED = 800f
