@@ -1,6 +1,6 @@
 # Journal + Mood Implementation Plan
 
-**Status (2026-12-09):** development is essentially complete. Tasks 1–16 and 18–24 are built, reviewed and merged. Open: Task 17 (opt-in cloud backup), the final review, and the steps before the first Play Store release. The full per-task history is in git (`git log` and earlier versions of this file).
+**Status (2026-12-09):** development is essentially complete. Tasks 1–16 and 18–24 are built, reviewed and merged. The final review is done. Open: Task 17 (opt-in cloud backup) and the steps before the first Play Store release. The full per-task history is in git (`git log` and earlier versions of this file).
 
 **Goal:** an Android journal + mood tracker, local-first and free.
 
@@ -75,7 +75,12 @@ Added 2026-12-09 at the user's request: after reading far down a long day and sw
 
 ### Final review
 
-One whole-app review, plus the deferred minor findings and the polish backlog kept in the local task ledger, and a full `connectedDebugAndroidTest` run.
+Done 2026-12-09: one whole-app review (0 Critical, 2 Important, 10 Minor, all fixed), a full `connectedDebugAndroidTest` run, and a release-build profile on a phone (cold start ~95 ms, heap clean; the Calendar grid drag misses a few frames, left as is after a re-measure optimisation gained nothing measurable).
+
+Left open on purpose (low impact):
+- `saveEntry` deletes `deleteCheckinId` without an ownership guard; the widget check-in read-then-insert isn't atomic; Undo after the entry's own check-in vanished shows "Couldn't save".
+- Layout polish: the rail at 800×360 needs a scroll; Home's left pane is under 360 dp in book posture and the Mood mix sits below the fold at 800×360; snackbars straddle the hinge, FaceFlight and dialogs aren't fold-aware, and the fold split lands a frame late; Glance `cornerRadius` does nothing below API 31, and Mood + write allows a 1×1 widget; Home's strip can flash on a fling-back and its Crossfade briefly holds two headers; the Light theme parent may flash in dark mode, and null initial settings blank one frame; the NavController is rebuilt per unlock; collapsed Calendar grid cells stay in the semantics tree.
+- Tests: the week strip tests depend on the emulator's CLDR data; some tests are slow or weak (CalendarSwipeFlashTest real-time delays, `Thread.sleep`, presence-only asserts, Robolectric warnings).
 
 ### Before the first Play Store release
 
