@@ -1,6 +1,6 @@
 # Journal + Mood Implementation Plan
 
-**Status (2026-12-09):** development is essentially complete. Tasks 1–16 and 18–23 are built, reviewed and merged. Open: Task 17 (opt-in cloud backup), the final review, and the steps before the first Play Store release. The full per-task history is in git (`git log` and earlier versions of this file).
+**Status (2026-12-09):** development is essentially complete. Tasks 1–16 and 18–24 are built, reviewed and merged. Open: Task 17 (opt-in cloud backup), the final review, and the steps before the first Play Store release. The full per-task history is in git (`git log` and earlier versions of this file).
 
 **Goal:** an Android journal + mood tracker, local-first and free.
 
