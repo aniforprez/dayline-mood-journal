@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.os.Bundle
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.savedstate.SavedStateRegistry
 
 /**
  * The editor view models of the drawer, one per opening ("session"), kept across configuration changes (this holder
@@ -24,6 +25,16 @@ class EditorSessions : ViewModel() {
 
     /** The sessions whose view model is alive; a test hook. */
     val liveSessions: Set<Long> get() = live.keys.toSet()
+
+    /**
+     * Ties these sessions to [registry] for good: gives them the state saved before the process died, and puts their
+     * state into every later save. Called from the activity's `onCreate`, not from a composable, so that a save
+     * still has the editor's state while the lock gate has taken the whole app out of the composition.
+     */
+    fun keepInSavedState(registry: SavedStateRegistry) {
+        restore(registry.consumeRestoredStateForKey(SAVED_STATE_KEY))
+        registry.registerSavedStateProvider(SAVED_STATE_KEY) { saveState() }
+    }
 
     /** The state saved before the process died; used once, by the sessions asked for after it. */
     fun restore(state: Bundle?): EditorSessions {
@@ -56,15 +67,26 @@ class EditorSessions : ViewModel() {
         live.keys.toList().forEach(::release)
     }
 
-    /** The state of every live session, to go with the activity's saved state. */
+    /**
+     * The state of every live session, to go with the activity's saved state, and of every restored one nobody has
+     * asked for yet (the app behind the lock gate), so a second save before the unlock loses nothing.
+     */
     fun saveState(): Bundle {
         val bundle = Bundle()
+        restored?.let { old ->
+            old.keySet().filter { it.toLongOrNull() !in live }.forEach { bundle.putBundle(it, old.getBundle(it)) }
+        }
         live.forEach { (session, entry) -> bundle.putBundle(session.toString(), entry.snapshot()) }
         return bundle
     }
 
     override fun onCleared() {
         releaseAll()
+    }
+
+    companion object {
+        /** The key of the sessions' state in the activity's saved state. */
+        const val SAVED_STATE_KEY = "dayline.editorSessions"
     }
 
     /** The handle's plain values (strings, numbers, flags), after the view model has written its draft text. */

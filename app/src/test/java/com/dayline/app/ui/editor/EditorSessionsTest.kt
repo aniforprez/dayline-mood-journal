@@ -109,6 +109,22 @@ class EditorSessionsTest {
     }
 
     @Test
+    fun aRestoredSessionNobodyHasAskedForYetIsSavedAgain() {
+        // The app was restored behind the lock gate and saved again before the unlock opened the editor.
+        val sessions = EditorSessions()
+        sessions.open(1).onTextChange("typed before the first death")
+        val firstDeath = roundTrip(sessions.saveState())
+
+        val whileLocked = EditorSessions()
+        whileLocked.restore(firstDeath)
+        val secondDeath = roundTrip(whileLocked.saveState())
+
+        val afterUnlock = EditorSessions()
+        afterUnlock.restore(secondDeath)
+        assertEquals("typed before the first death", afterUnlock.open(1).ui.text)
+    }
+
+    @Test
     fun aReleasedSessionIsNotSavedAndNotRestored() {
         val sessions = EditorSessions()
         sessions.open(1).onTextChange("first")

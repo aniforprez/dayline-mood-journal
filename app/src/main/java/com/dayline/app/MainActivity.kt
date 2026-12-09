@@ -23,6 +23,7 @@ import com.dayline.app.lock.LockViewModel
 import com.dayline.app.shortcut.DeepLinkRequest
 import com.dayline.app.shortcut.DeepLinks
 import com.dayline.app.ui.calendar.LocalWeekStart
+import com.dayline.app.ui.editor.EditorSessions
 import com.dayline.app.ui.lock.LockInactiveDialog
 import com.dayline.app.ui.lock.LockScreen
 import com.dayline.app.ui.navigation.NavGraph
@@ -43,8 +44,14 @@ class MainActivity : FragmentActivity() {
 
     private val lock: LockViewModel by viewModels { LockViewModel.factory(applicationContext) }
 
+    // The editor's view models; the graph gets this same holder (the activity is its view model owner).
+    private val editorSessions: EditorSessions by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Here and not in the graph: the lock gate takes the graph out of the composition, and a save taken then
+        // must still carry an open editor's state.
+        editorSessions.keepInSavedState(savedStateRegistry)
         enableEdgeToEdge()
         keepOutOfScreenshotsWhileTheLockIsOn()
         val settingsFlow = services.settingsStore.settings()

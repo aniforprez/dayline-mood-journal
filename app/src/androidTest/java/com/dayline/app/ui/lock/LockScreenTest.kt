@@ -2,6 +2,7 @@ package com.dayline.app.ui.lock
 
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.compose.ui.test.assertIsDisplayed
@@ -20,11 +21,13 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.dayline.app.DaylineApp
 import com.dayline.app.MainActivity
 import com.dayline.app.lock.FakeDeviceCredential
 import com.dayline.app.lock.SystemDeviceCredential
 import com.dayline.app.shortcut.DeepLinks
+import com.dayline.app.ui.editor.EditorSessions
 import com.dayline.app.ui.settings.ColorTheme
 import com.dayline.app.ui.settings.RelockAfter
 import com.dayline.app.ui.settings.ThemeMode
@@ -243,6 +246,26 @@ class MainActivityLockTest {
         credential.succeed()
         awaitAcrossRecreate { !shown("lockScreen") && anywhere("kept for later") }
     }
+
+    @Test
+    fun aSaveWhileTheGateIsUpStillCarriesTheOpenEditorsState() {
+        writing("kept through a second save")
+        services.appLock.relock()
+        rule.waitUntil(TIMEOUT_MILLIS) { shown("lockScreen") && credential.prompted }
+        rule.waitForIdle()
+        // What the system takes when the user leaves without unlocking; process death then restores from it.
+        var sessions: Bundle? = null
+        checkNotNull(scenario).onActivity {
+            val saved = Bundle()
+            InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(it, saved)
+            sessions = saved.findBundle(EditorSessions.SAVED_STATE_KEY)
+        }
+        assertTrue("no editor state was saved behind the gate", sessions?.isEmpty == false)
+    }
+
+    @Suppress("DEPRECATION") // Bundle.get is the only untyped read, to walk the registry's nesting.
+    private fun Bundle.findBundle(key: String): Bundle? =
+        getBundle(key) ?: keySet().firstNotNullOfOrNull { (get(it) as? Bundle)?.findBundle(key) }
 
     @Test
     fun leavingTheAppAndComingBackLocksThroughTheRealProcessLifecycle() {
